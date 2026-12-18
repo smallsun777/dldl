@@ -1,33 +1,118 @@
 import { TileType } from '../types';
-import { createOffscreenCanvas } from './pixelArt';
 
+export const TILE_PX = 40;
 const tileCache = new Map<string, HTMLCanvasElement>();
 
-function makeTile(draw: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
-  const c = createOffscreenCanvas(16, 16);
+function makeTile(draw: (ctx: CanvasRenderingContext2D, S: number) => void): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = TILE_PX;
+  c.height = TILE_PX;
   const ctx = c.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
-  draw(ctx);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  draw(ctx, TILE_PX);
   return c;
+}
+
+function drawRoofTile(
+  ctx: CanvasRenderingContext2D,
+  S: number,
+  topCol: string,
+  midCol: string,
+  darkCol: string,
+  eaveCol: string
+): void {
+  const g = ctx.createLinearGradient(0, 0, 0, S);
+  g.addColorStop(0, darkCol);
+  g.addColorStop(0.55, midCol);
+  g.addColorStop(1, topCol);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+
+  // Curved Chinese glazed tile ribs
+  for (let x = 4; x < S; x += 8) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, S - 5);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(x + 2, 1);
+    ctx.lineTo(x + 2, S - 6);
+    ctx.stroke();
+  }
+
+  // Horizontal tile tiers
+  ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+  ctx.lineWidth = 1.2;
+  for (const y of [11, 22, 33]) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    for (let x = 0; x <= S; x += 8) {
+      ctx.quadraticCurveTo(x + 4, y + 2.5, x + 8, y);
+    }
+    ctx.stroke();
+  }
+
+  // Ornate eave trim at bottom edge
+  const eg = ctx.createLinearGradient(0, S - 6, 0, S);
+  eg.addColorStop(0, eaveCol);
+  eg.addColorStop(1, darkCol);
+  ctx.fillStyle = eg;
+  ctx.fillRect(0, S - 6, S, 6);
+
+  // Small decorative circular eaves caps (瓦当)
+  ctx.fillStyle = '#fef3c7';
+  for (let x = 4; x < S; x += 8) {
+    ctx.beginPath();
+    ctx.arc(x, S - 3, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function buildTiles(): void {
   if (tileCache.size > 0) return;
 
-  // Grass
+  // Lush jade Xianxia grass
   tileCache.set(
     'grass',
-    makeTile((ctx) => {
-      ctx.fillStyle = '#387544';
-      ctx.fillRect(0, 0, 16, 16);
-      ctx.fillStyle = '#438850';
-      ctx.fillRect(2, 3, 2, 1);
-      ctx.fillRect(10, 6, 2, 1);
-      ctx.fillRect(5, 12, 2, 1);
-      ctx.fillStyle = '#2d6238';
-      ctx.fillRect(12, 2, 1, 2);
-      ctx.fillRect(4, 8, 1, 2);
-      ctx.fillRect(13, 13, 2, 1);
+    makeTile((ctx, S) => {
+      const g = ctx.createLinearGradient(0, 0, S, S);
+      g.addColorStop(0, '#5a9e5c');
+      g.addColorStop(0.5, '#4c8e51');
+      g.addColorStop(1, '#3f7e46');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, S, S);
+
+      // Soft painterly patches
+      ctx.fillStyle = 'rgba(134, 214, 120, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(12, 13, 8, 5, 0.3, 0, Math.PI * 2);
+      ctx.ellipse(30, 29, 7, 4, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Delicate grass tufts
+      ctx.strokeStyle = '#73be6d';
+      ctx.lineWidth = 1.3;
+      ctx.lineCap = 'round';
+      const tufts = [
+        [9, 14],
+        [27, 10],
+        [17, 31],
+        [33, 25],
+      ];
+      for (const [tx, ty] of tufts) {
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.quadraticCurveTo(tx - 2, ty - 4, tx - 3, ty - 5);
+        ctx.moveTo(tx, ty);
+        ctx.quadraticCurveTo(tx + 2, ty - 4, tx + 3, ty - 5);
+        ctx.stroke();
+      }
     })
   );
 
@@ -36,89 +121,150 @@ function buildTiles(): void {
     'flower',
     makeTile((ctx) => {
       ctx.drawImage(tileCache.get('grass')!, 0, 0);
-      // Small yellow & pink blossoms
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(3, 4, 2, 2);
-      ctx.fillStyle = '#fef08a';
-      ctx.fillRect(3, 4, 1, 1);
-      ctx.fillStyle = '#f472b6';
-      ctx.fillRect(11, 10, 2, 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(11, 10, 1, 1);
-      ctx.fillStyle = '#60a5fa';
-      ctx.fillRect(6, 12, 2, 1);
+      const blossoms = [
+        { x: 10, y: 12, pet: '#fbcfe8', cor: '#f59e0b' },
+        { x: 28, y: 27, pet: '#fef08a', cor: '#f97316' },
+        { x: 16, y: 29, pet: '#bae6fd', cor: '#facc15' },
+        { x: 30, y: 11, pet: '#f9a8d4', cor: '#fde047' },
+      ];
+      for (const b of blossoms) {
+        ctx.fillStyle = b.pet;
+        for (let a = 0; a < 5; a++) {
+          const ang = (Math.PI * 2 * a) / 5;
+          ctx.beginPath();
+          ctx.arc(b.x + Math.cos(ang) * 2.4, b.y + Math.sin(ang) * 2.4, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = b.cor;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     })
   );
 
-  // Deep grass (forest encounter zone)
+  // Deep grass (forest encounter tall grass)
   tileCache.set(
     'deep_grass',
-    makeTile((ctx) => {
-      ctx.fillStyle = '#245232';
-      ctx.fillRect(0, 0, 16, 16);
-      ctx.fillStyle = '#1b4027';
-      for (let x = 1; x < 15; x += 3) {
-        ctx.fillRect(x, 3, 2, 4);
-        ctx.fillRect(x + 1, 10, 2, 4);
-      }
-      ctx.fillStyle = '#2f6b41';
-      for (let x = 2; x < 15; x += 4) {
-        ctx.fillRect(x, 2, 1, 3);
-        ctx.fillRect(x - 1, 9, 1, 3);
+    makeTile((ctx, S) => {
+      const g = ctx.createLinearGradient(0, 0, 0, S);
+      g.addColorStop(0, '#2e6a45');
+      g.addColorStop(1, '#1e4e33');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, S, S);
+
+      for (let row = 0; row < 3; row++) {
+        const by = 12 + row * 12;
+        for (let bx = 5 + (row % 2) * 4; bx < S - 2; bx += 9) {
+          ctx.fillStyle = '#153a24';
+          ctx.beginPath();
+          ctx.moveTo(bx - 3, by + 3);
+          ctx.quadraticCurveTo(bx - 1, by - 7, bx, by - 9);
+          ctx.quadraticCurveTo(bx + 2, by - 5, bx + 4, by + 3);
+          ctx.fill();
+
+          ctx.fillStyle = '#44945f';
+          ctx.beginPath();
+          ctx.moveTo(bx - 1.5, by + 2);
+          ctx.quadraticCurveTo(bx, by - 6, bx + 1.5, by - 8);
+          ctx.quadraticCurveTo(bx + 3, by - 4, bx + 3, by + 2);
+          ctx.fill();
+        }
       }
     })
   );
 
-  // Dirt path
+  // Warm Xianxia dirt path
   tileCache.set(
     'path',
-    makeTile((ctx) => {
-      ctx.fillStyle = '#a88459';
-      ctx.fillRect(0, 0, 16, 16);
-      ctx.fillStyle = '#bd9769';
-      ctx.fillRect(1, 2, 4, 2);
-      ctx.fillRect(9, 10, 4, 2);
-      ctx.fillStyle = '#8b6a44';
-      ctx.fillRect(5, 7, 2, 1);
-      ctx.fillRect(12, 4, 2, 1);
-      ctx.fillRect(3, 13, 2, 1);
+    makeTile((ctx, S) => {
+      const g = ctx.createLinearGradient(0, 0, S, S);
+      g.addColorStop(0, '#cfb082');
+      g.addColorStop(0.5, '#c29f6d');
+      g.addColorStop(1, '#b38d5b');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, S, S);
+
+      ctx.fillStyle = 'rgba(255, 244, 214, 0.25)';
+      ctx.beginPath();
+      ctx.ellipse(14, 15, 9, 5, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(29, 30, 8, 4, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Smooth pebbles
+      const pebbles = [
+        [9, 10, 2.2],
+        [28, 13, 1.8],
+        [16, 28, 2.4],
+        [32, 32, 1.6],
+      ];
+      for (const [px, py, r] of pebbles) {
+        ctx.fillStyle = '#9c7849';
+        ctx.beginPath();
+        ctx.ellipse(px, py, r * 1.3, r * 0.9, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     })
   );
 
-  // Stone plaza floor
+  // Carved courtyard stone plaza
   tileCache.set(
     'stone',
-    makeTile((ctx) => {
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(0, 0, 16, 16);
-      ctx.fillStyle = '#78889e';
-      ctx.fillRect(1, 1, 6, 6);
-      ctx.fillRect(9, 1, 6, 6);
-      ctx.fillRect(1, 9, 6, 6);
-      ctx.fillRect(9, 9, 6, 6);
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(0, 7, 16, 1);
-      ctx.fillRect(7, 0, 1, 16);
-      ctx.fillRect(0, 15, 16, 1);
-      ctx.fillRect(15, 0, 1, 16);
+    makeTile((ctx, S) => {
+      const g = ctx.createLinearGradient(0, 0, S, S);
+      g.addColorStop(0, '#b5bfd0');
+      g.addColorStop(1, '#8c99ad');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, S, S);
+
+      const blocks = [
+        [2, 2, 17, 17],
+        [21, 2, 17, 17],
+        [2, 21, 17, 17],
+        [21, 21, 17, 17],
+      ];
+      for (const [bx, by, bw, bh] of blocks) {
+        const bg = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+        bg.addColorStop(0, '#cbd5e1');
+        bg.addColorStop(1, '#94a3b8');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 3);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(bx + 2, by + 1.5);
+        ctx.lineTo(bx + bw - 2, by + 1.5);
+        ctx.stroke();
+      }
     })
   );
 
-  // Ruin floor
+  // Ancient ruin floor
   tileCache.set(
     'ruin_floor',
-    makeTile((ctx) => {
-      ctx.fillStyle = '#3b3f54';
-      ctx.fillRect(0, 0, 16, 16);
-      ctx.fillStyle = '#4c526d';
-      ctx.fillRect(1, 1, 6, 6);
-      ctx.fillRect(9, 9, 6, 6);
-      ctx.fillStyle = '#2d3142';
-      ctx.fillRect(0, 8, 16, 1);
-      ctx.fillRect(8, 0, 1, 16);
-      ctx.fillStyle = '#6366f1';
-      ctx.fillRect(3, 3, 1, 1);
-      ctx.fillRect(11, 11, 1, 1);
+    makeTile((ctx, S) => {
+      const g = ctx.createLinearGradient(0, 0, S, S);
+      g.addColorStop(0, '#4f5775');
+      g.addColorStop(1, '#363c54');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, S, S);
+
+      ctx.strokeStyle = '#25293b';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(2, 2, 17, 17);
+      ctx.strokeRect(21, 21, 17, 17);
+      ctx.strokeRect(21, 2, 17, 17);
+      ctx.strokeRect(2, 21, 17, 17);
+
+      // Subtle spirit rune dot
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.45)';
+      ctx.beginPath();
+      ctx.arc(10.5, 10.5, 2, 0, Math.PI * 2);
+      ctx.arc(29.5, 29.5, 2, 0, Math.PI * 2);
+      ctx.fill();
     })
   );
 
@@ -127,122 +273,180 @@ function buildTiles(): void {
     'ruin_pillar',
     makeTile((ctx) => {
       ctx.drawImage(tileCache.get('ruin_floor')!, 0, 0);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(3, 1, 10, 14);
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(4, 2, 8, 12);
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(4, 2, 8, 2);
-      ctx.fillRect(5, 4, 2, 9);
-      ctx.fillStyle = '#818cf8';
-      ctx.fillRect(7, 6, 2, 4);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(20, 35, 12, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const pg = ctx.createLinearGradient(10, 4, 30, 35);
+      pg.addColorStop(0, '#94a3b8');
+      pg.addColorStop(0.5, '#64748b');
+      pg.addColorStop(1, '#334155');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.roundRect(10, 5, 20, 30, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Carved rune glow
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(20, 12);
+      ctx.lineTo(20, 26);
+      ctx.moveTo(15, 19);
+      ctx.lineTo(25, 19);
+      ctx.stroke();
     })
   );
 
-  // Wall
+  // Classical whitewashed wall with dark mahogany beams
   tileCache.set(
     'wall',
-    makeTile((ctx) => {
-      ctx.fillStyle = '#d6c7b2';
-      ctx.fillRect(0, 0, 16, 16);
-      ctx.fillStyle = '#7c5338';
-      ctx.fillRect(0, 0, 16, 2);
-      ctx.fillRect(0, 14, 16, 2);
-      ctx.fillRect(0, 0, 2, 16);
-      ctx.fillRect(14, 0, 2, 16);
-      ctx.fillStyle = '#bfa98d';
-      ctx.fillRect(3, 5, 10, 1);
-      ctx.fillRect(3, 10, 10, 1);
+    makeTile((ctx, S) => {
+      const wg = ctx.createLinearGradient(0, 0, 0, S);
+      wg.addColorStop(0, '#f3ebd8');
+      wg.addColorStop(1, '#dfd2b5');
+      ctx.fillStyle = wg;
+      ctx.fillRect(0, 0, S, S);
+
+      // Timber frame
+      ctx.fillStyle = '#6d442b';
+      ctx.fillRect(0, 0, S, 4);
+      ctx.fillRect(0, S - 4, S, 4);
+      ctx.fillRect(0, 0, 4, S);
+      ctx.fillRect(S - 4, 0, 4, S);
+
+      // Lattice window motif
+      ctx.strokeStyle = '#8b5a3c';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(10, 10, 20, 20);
+      ctx.beginPath();
+      ctx.moveTo(20, 10);
+      ctx.lineTo(20, 30);
+      ctx.moveTo(10, 20);
+      ctx.lineTo(30, 20);
+      ctx.stroke();
     })
   );
 
-  // Roof red
   tileCache.set(
     'roof_red',
-    makeTile((ctx) => {
-      ctx.fillStyle = '#991b1b';
-      ctx.fillRect(0, 0, 16, 16);
-      ctx.fillStyle = '#dc2626';
-      ctx.fillRect(0, 2, 16, 3);
-      ctx.fillRect(0, 8, 16, 3);
-      ctx.fillStyle = '#7f1d1d';
-      ctx.fillRect(0, 14, 16, 2);
-      for (let x = 2; x < 16; x += 4) {
-        ctx.fillRect(x, 0, 1, 16);
-      }
-    })
+    makeTile((ctx, S) => drawRoofTile(ctx, S, '#e04f3e', '#b83227', '#7f1d1d', '#f59e0b'))
   );
 
-  // Roof blue (Wuhun Hall)
   tileCache.set(
     'roof_blue',
-    makeTile((ctx) => {
-      ctx.fillStyle = '#1e3a8a';
-      ctx.fillRect(0, 0, 16, 16);
-      ctx.fillStyle = '#2563eb';
-      ctx.fillRect(0, 2, 16, 3);
-      ctx.fillRect(0, 8, 16, 3);
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(0, 14, 16, 2);
-      for (let x = 2; x < 16; x += 4) {
-        ctx.fillStyle = '#172554';
-        ctx.fillRect(x, 0, 1, 14);
-      }
-    })
+    makeTile((ctx, S) => drawRoofTile(ctx, S, '#3b73d8', '#1e4ea8', '#172554', '#facc15'))
   );
 
-  // Tree
+  tileCache.set(
+    'roof_gold',
+    makeTile((ctx, S) => drawRoofTile(ctx, S, '#fbbf24', '#d97706', '#78350f', '#fef08a'))
+  );
+
+  // Lush hand-painted Xianxia Tree
   tileCache.set(
     'tree',
     makeTile((ctx) => {
       ctx.drawImage(tileCache.get('grass')!, 0, 0);
+      // Soft canopy ground shadow
+      ctx.fillStyle = 'rgba(15, 38, 22, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(20, 34, 14, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
       // Trunk
-      ctx.fillStyle = '#5c3a21';
-      ctx.fillRect(6, 10, 4, 6);
-      ctx.fillStyle = '#7c4e2d';
-      ctx.fillRect(7, 10, 1, 6);
-      // Canopy
-      ctx.fillStyle = '#14532d';
-      ctx.fillRect(2, 2, 12, 9);
-      ctx.fillRect(4, 1, 8, 11);
-      ctx.fillStyle = '#166534';
-      ctx.fillRect(3, 3, 10, 7);
-      ctx.fillStyle = '#22c55e';
-      ctx.fillRect(4, 3, 5, 3);
-      ctx.fillRect(8, 5, 3, 2);
+      const tg = ctx.createLinearGradient(15, 22, 25, 35);
+      tg.addColorStop(0, '#8c5835');
+      tg.addColorStop(1, '#4f2f1a');
+      ctx.fillStyle = tg;
+      ctx.beginPath();
+      ctx.moveTo(16, 35);
+      ctx.quadraticCurveTo(17, 26, 17, 21);
+      ctx.lineTo(23, 21);
+      ctx.quadraticCurveTo(23, 26, 25, 35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#331d0f';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Sculpted layered foliage puffs
+      const puffs = [
+        { x: 13, y: 18, r: 9.5, c1: '#3ea357', c2: '#1a5a32' },
+        { x: 27, y: 18, r: 9.5, c1: '#3ea357', c2: '#1a5a32' },
+        { x: 20, y: 13, r: 12, c1: '#65ca6e', c2: '#22723f' },
+      ];
+      for (const p of puffs) {
+        const fg = ctx.createRadialGradient(p.x - 3, p.y - 4, 2, p.x, p.y, p.r);
+        fg.addColorStop(0, p.c1);
+        fg.addColorStop(1, p.c2);
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#144426';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
     })
   );
 
-  // Water (2 frames)
+  // Shimmering Water (2 frames)
   for (let f = 0; f < 2; f++) {
     tileCache.set(
       `water_${f}`,
-      makeTile((ctx) => {
-        ctx.fillStyle = '#1d4ed8';
-        ctx.fillRect(0, 0, 16, 16);
-        ctx.fillStyle = '#3b82f6';
-        ctx.fillRect(f * 2 + 1, 3, 5, 2);
-        ctx.fillRect((1 - f) * 2 + 7, 10, 6, 2);
-        ctx.fillStyle = '#93c5fd';
-        ctx.fillRect(f * 2 + 2, 3, 2, 1);
-        ctx.fillRect((1 - f) * 2 + 9, 10, 2, 1);
+      makeTile((ctx, S) => {
+        const wg = ctx.createLinearGradient(0, 0, S, S);
+        wg.addColorStop(0, '#2e8bc0');
+        wg.addColorStop(1, '#1d5e96');
+        ctx.fillStyle = wg;
+        ctx.fillRect(0, 0, S, S);
+
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        const ox = f * 4;
+        ctx.beginPath();
+        ctx.moveTo(4 + ox, 11);
+        ctx.quadraticCurveTo(12 + ox, 8, 20 + ox, 11);
+        ctx.moveTo(14 - ox, 27);
+        ctx.quadraticCurveTo(22 - ox, 24, 31 - ox, 27);
+        ctx.stroke();
       })
     );
   }
 
-  // Meditation mat
+  // Meditation cushion (金色流苏蒲团)
   tileCache.set(
     'mat',
     makeTile((ctx) => {
       ctx.drawImage(tileCache.get('grass')!, 0, 0);
-      ctx.fillStyle = '#78350f';
-      ctx.fillRect(2, 3, 12, 10);
-      ctx.fillStyle = '#d97706';
-      ctx.fillRect(3, 4, 10, 8);
-      ctx.fillStyle = '#fef08a';
-      ctx.fillRect(5, 6, 6, 4);
-      ctx.fillStyle = '#b45309';
-      ctx.fillRect(7, 7, 2, 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(20, 24, 15, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const mg = ctx.createRadialGradient(18, 19, 2, 20, 21, 14);
+      mg.addColorStop(0, '#fde68a');
+      mg.addColorStop(0.6, '#d97706');
+      mg.addColorStop(1, '#78350f');
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.ellipse(20, 21, 14, 9.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(20, 21, 8, 5, 0, 0, Math.PI * 2);
+      ctx.stroke();
     })
   );
 
@@ -252,17 +456,26 @@ function buildTiles(): void {
       `awakening_circle_${f}`,
       makeTile((ctx) => {
         ctx.drawImage(tileCache.get('stone')!, 0, 0);
-        ctx.fillStyle = f === 0 ? '#facc15' : '#fef08a';
-        ctx.fillRect(4, 1, 8, 1);
-        ctx.fillRect(4, 14, 8, 1);
-        ctx.fillRect(1, 4, 1, 8);
-        ctx.fillRect(14, 4, 1, 8);
-        ctx.fillRect(3, 3, 10, 1);
-        ctx.fillRect(3, 12, 10, 1);
-        ctx.fillStyle = f === 0 ? '#38bdf8' : '#7dd3fc';
-        ctx.fillRect(6, 6, 4, 4);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(7, 7, 2, 2);
+        const aura = ctx.createRadialGradient(20, 20, 2, 20, 20, 18);
+        aura.addColorStop(0, f === 0 ? 'rgba(253, 224, 71, 0.85)' : 'rgba(125, 211, 252, 0.85)');
+        aura.addColorStop(1, 'rgba(250, 204, 21, 0)');
+        ctx.fillStyle = aura;
+        ctx.fillRect(0, 0, 40, 40);
+
+        ctx.strokeStyle = f === 0 ? '#facc15' : '#fef08a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(20, 20, 15, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = f === 0 ? '#38bdf8' : '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(20, 6);
+        ctx.lineTo(32, 27);
+        ctx.lineTo(8, 27);
+        ctx.closePath();
+        ctx.stroke();
       })
     );
   }
@@ -273,32 +486,74 @@ function buildTiles(): void {
       `campfire_${f}`,
       makeTile((ctx) => {
         ctx.drawImage(tileCache.get('path')!, 0, 0);
+        // Logs
         ctx.fillStyle = '#5c3a21';
-        ctx.fillRect(3, 11, 10, 2);
-        ctx.fillRect(5, 10, 6, 4);
+        ctx.beginPath();
+        ctx.roundRect(8, 27, 24, 6, 3);
+        ctx.fill();
+        ctx.fillStyle = '#7c4e2d';
+        ctx.beginPath();
+        ctx.roundRect(12, 24, 16, 6, 3);
+        ctx.fill();
+
+        // Warm glow & flame
+        const fg = ctx.createRadialGradient(20, 22, 1, 20, 20, 14);
+        fg.addColorStop(0, '#fef08a');
+        fg.addColorStop(0.45, '#f97316');
+        fg.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = fg;
+        ctx.fillRect(4, 4, 32, 32);
+
         ctx.fillStyle = '#ef4444';
-        ctx.fillRect(5, 6 + f, 6, 5);
-        ctx.fillStyle = '#f97316';
-        ctx.fillRect(6, 4 + f, 4, 6);
+        ctx.beginPath();
+        ctx.moveTo(13, 27);
+        ctx.quadraticCurveTo(14, 12 - f * 2, 20, 9 - f * 2);
+        ctx.quadraticCurveTo(26, 13 - f * 2, 27, 27);
+        ctx.closePath();
+        ctx.fill();
+
         ctx.fillStyle = '#fde047';
-        ctx.fillRect(7, 6 - f, 2, 4);
+        ctx.beginPath();
+        ctx.moveTo(16, 26);
+        ctx.quadraticCurveTo(18, 16 + f, 20, 14 - f);
+        ctx.quadraticCurveTo(22, 17 + f, 24, 26);
+        ctx.closePath();
+        ctx.fill();
       })
     );
   }
 
-  // Signpost
+  // Wooden Signpost
   tileCache.set(
     'sign',
     makeTile((ctx) => {
       ctx.drawImage(tileCache.get('stone')!, 0, 0);
-      ctx.fillStyle = '#78350f';
-      ctx.fillRect(7, 9, 2, 6);
-      ctx.fillRect(3, 3, 10, 7);
-      ctx.fillStyle = '#b45309';
-      ctx.fillRect(4, 4, 8, 5);
-      ctx.fillStyle = '#fef3c7';
-      ctx.fillRect(5, 5, 6, 1);
-      ctx.fillRect(5, 7, 4, 1);
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(20, 35, 9, 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#6b3e1b';
+      ctx.fillRect(17, 21, 6, 14);
+      const sg = ctx.createLinearGradient(7, 7, 33, 23);
+      sg.addColorStop(0, '#d97706');
+      sg.addColorStop(1, '#92400e');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.roundRect(7, 8, 26, 15, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(12, 13);
+      ctx.lineTo(28, 13);
+      ctx.moveTo(12, 18);
+      ctx.lineTo(23, 18);
+      ctx.stroke();
     })
   );
 
@@ -308,164 +563,221 @@ function buildTiles(): void {
       `portal_${f}`,
       makeTile((ctx) => {
         ctx.drawImage(tileCache.get('path')!, 0, 0);
-        ctx.fillStyle = f === 0 ? '#a855f7' : '#38bdf8';
-        ctx.fillRect(3, 3, 10, 10);
-        ctx.fillStyle = f === 0 ? '#fde047' : '#e0f2fe';
-        ctx.fillRect(5, 5, 6, 6);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(7, 7, 2, 2);
+        const pg = ctx.createRadialGradient(20, 20, 2, 20, 20, 17);
+        pg.addColorStop(0, '#ffffff');
+        pg.addColorStop(0.35, f === 0 ? '#7dd3fc' : '#e879f9');
+        pg.addColorStop(0.75, f === 0 ? 'rgba(56, 189, 248, 0.55)' : 'rgba(168, 85, 247, 0.55)');
+        pg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = pg;
+        ctx.fillRect(0, 0, 40, 40);
+
+        ctx.strokeStyle = f === 0 ? '#fef08a' : '#bae6fd';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(20, 20, 13, 10, f * 0.5, 0, Math.PI * 2);
+        ctx.stroke();
       })
     );
   }
 
-  // Treasure chest (closed)
+  // Ornate Chest (Closed)
   tileCache.set(
     'chest_closed',
     makeTile((ctx) => {
       ctx.drawImage(tileCache.get('grass')!, 0, 0);
-      ctx.fillStyle = '#451a03';
-      ctx.fillRect(2, 4, 12, 10);
-      ctx.fillStyle = '#92400e';
-      ctx.fillRect(3, 5, 10, 8);
-      ctx.fillStyle = '#b45309';
-      ctx.fillRect(3, 5, 10, 3);
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(20, 33, 13, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const cg = ctx.createLinearGradient(8, 12, 32, 32);
+      cg.addColorStop(0, '#d97706');
+      cg.addColorStop(1, '#78350f');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.roundRect(8, 12, 24, 20, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
       // Gold trim & clasp
       ctx.fillStyle = '#facc15';
-      ctx.fillRect(2, 8, 12, 1);
-      ctx.fillRect(4, 4, 1, 10);
-      ctx.fillRect(11, 4, 1, 10);
-      ctx.fillRect(7, 7, 2, 3);
+      ctx.fillRect(8, 20, 24, 3);
+      ctx.fillRect(12, 12, 3, 20);
+      ctx.fillRect(25, 12, 3, 20);
+      ctx.beginPath();
+      ctx.roundRect(17, 18, 6, 7, 2);
+      ctx.fill();
     })
   );
 
-  // Treasure chest (open)
+  // Chest Open
   tileCache.set(
     'chest_open',
     makeTile((ctx) => {
       ctx.drawImage(tileCache.get('grass')!, 0, 0);
-      ctx.fillStyle = '#451a03';
-      ctx.fillRect(2, 2, 12, 4);
-      ctx.fillRect(2, 7, 12, 7);
-      ctx.fillStyle = '#78350f';
-      ctx.fillRect(3, 3, 10, 2);
+      ctx.fillStyle = '#5c2d0c';
+      ctx.beginPath();
+      ctx.roundRect(8, 8, 24, 10, 3);
+      ctx.fill();
       ctx.fillStyle = '#1e293b';
-      ctx.fillRect(3, 7, 10, 3);
+      ctx.fillRect(10, 17, 20, 6);
       ctx.fillStyle = '#92400e';
-      ctx.fillRect(3, 10, 10, 3);
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(4, 2, 1, 12);
-      ctx.fillRect(11, 2, 1, 12);
+      ctx.beginPath();
+      ctx.roundRect(8, 21, 24, 11, 3);
+      ctx.fill();
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(12, 8, 3, 24);
+      ctx.fillRect(25, 8, 3, 24);
     })
   );
 
-  // Glowing spirit herb (2 frames)
+  // Glowing Spirit Herb (2 frames)
   for (let f = 0; f < 2; f++) {
     tileCache.set(
       `herb_glow_${f}`,
       makeTile((ctx) => {
         ctx.drawImage(tileCache.get('grass')!, 0, 0);
-        ctx.fillStyle = '#16a34a';
-        ctx.fillRect(7, 9, 2, 5);
-        ctx.fillRect(4, 10, 3, 2);
-        ctx.fillRect(9, 10, 3, 2);
+        const aura = ctx.createRadialGradient(20, 18, 2, 20, 18, 16);
+        aura.addColorStop(0, f === 0 ? 'rgba(250, 204, 21, 0.7)' : 'rgba(251, 113, 133, 0.7)');
+        aura.addColorStop(1, 'rgba(250, 204, 21, 0)');
+        ctx.fillStyle = aura;
+        ctx.fillRect(2, 2, 36, 36);
+
+        // Jade leaves
+        ctx.fillStyle = '#22c55e';
+        ctx.beginPath();
+        ctx.ellipse(14, 26, 6, 3, -0.4, 0, Math.PI * 2);
+        ctx.ellipse(26, 26, 6, 3, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(18.5, 19, 3, 11);
+
+        // Blossom crown
         ctx.fillStyle = f === 0 ? '#facc15' : '#fb7185';
-        ctx.fillRect(5, 5, 6, 4);
-        ctx.fillStyle = '#fef08a';
-        ctx.fillRect(6, 4, 4, 3);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(f === 0 ? 3 : 11, 3, 2, 2);
+        for (let a = 0; a < 6; a++) {
+          const ang = (Math.PI * 2 * a) / 6 + f * 0.25;
+          ctx.beginPath();
+          ctx.arc(20 + Math.cos(ang) * 5, 16 + Math.sin(ang) * 4, 3.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#fef9c3';
+        ctx.beginPath();
+        ctx.arc(20, 16, 3.2, 0, Math.PI * 2);
+        ctx.fill();
       })
     );
   }
 
-  // Wooden bridge
+  // Carved Red-Timber Bridge
   tileCache.set(
     'bridge',
-    makeTile((ctx) => {
-      ctx.fillStyle = '#1d4ed8';
-      ctx.fillRect(0, 0, 16, 16);
-      ctx.fillStyle = '#78350f';
-      ctx.fillRect(0, 1, 16, 14);
-      ctx.fillStyle = '#b45309';
-      for (let x = 1; x < 16; x += 3) {
-        ctx.fillRect(x, 2, 2, 12);
+    makeTile((ctx, S) => {
+      ctx.drawImage(tileCache.get('water_0')!, 0, 0);
+      const bg = ctx.createLinearGradient(0, 4, 0, S - 4);
+      bg.addColorStop(0, '#9a582b');
+      bg.addColorStop(0.5, '#b86f39');
+      bg.addColorStop(1, '#7c4119');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 4, S, S - 8);
+
+      ctx.strokeStyle = '#5c2d0c';
+      ctx.lineWidth = 1.4;
+      for (let x = 6; x < S; x += 7) {
+        ctx.beginPath();
+        ctx.moveTo(x, 5);
+        ctx.lineTo(x, S - 5);
+        ctx.stroke();
       }
-      ctx.fillStyle = '#fde047';
-      ctx.fillRect(0, 1, 16, 1);
-      ctx.fillRect(0, 14, 16, 1);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(0, 3, S, 3);
+      ctx.fillRect(0, S - 6, S, 3);
     })
   );
 
-  // Sand
+  // Warm Golden Sand
   tileCache.set(
     'sand',
-    makeTile((ctx) => {
-      ctx.fillStyle = '#e7c98f';
-      ctx.fillRect(0, 0, 16, 16);
-      ctx.fillStyle = '#d4b170';
-      ctx.fillRect(3, 4, 2, 1);
-      ctx.fillRect(10, 11, 2, 1);
+    makeTile((ctx, S) => {
+      const sg = ctx.createLinearGradient(0, 0, S, S);
+      sg.addColorStop(0, '#f3d8a3');
+      sg.addColorStop(1, '#dfb977');
+      ctx.fillStyle = sg;
+      ctx.fillRect(0, 0, S, S);
+      ctx.fillStyle = 'rgba(180, 130, 60, 0.25)';
+      ctx.beginPath();
+      ctx.arc(10, 13, 2, 0, Math.PI * 2);
+      ctx.arc(29, 28, 2.2, 0, Math.PI * 2);
+      ctx.fill();
     })
   );
 
-  // Gold roof (Shrek / Forge / Palace)
-  tileCache.set(
-    'roof_gold',
-    makeTile((ctx) => {
-      ctx.fillStyle = '#92400e';
-      ctx.fillRect(0, 0, 16, 16);
-      ctx.fillStyle = '#d97706';
-      ctx.fillRect(0, 2, 16, 3);
-      ctx.fillRect(0, 8, 16, 3);
-      ctx.fillStyle = '#fde047';
-      ctx.fillRect(0, 14, 16, 2);
-      for (let x = 2; x < 16; x += 4) {
-        ctx.fillStyle = '#78350f';
-        ctx.fillRect(x, 0, 1, 14);
-      }
-    })
-  );
-
-  // Monolith
+  // Immortal Monolith
   tileCache.set(
     'monolith',
     makeTile((ctx) => {
       ctx.drawImage(tileCache.get('stone')!, 0, 0);
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(4, 1, 8, 14);
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(5, 2, 6, 12);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(7, 4, 2, 6);
-      ctx.fillStyle = '#fef08a';
-      ctx.fillRect(6, 11, 4, 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath();
+      ctx.ellipse(20, 35, 11, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const mg = ctx.createLinearGradient(11, 4, 29, 34);
+      mg.addColorStop(0, '#475569');
+      mg.addColorStop(1, '#1e293b');
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.moveTo(12, 34);
+      ctx.lineTo(13, 8);
+      ctx.quadraticCurveTo(20, 3, 27, 8);
+      ctx.lineTo(28, 34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(20, 11);
+      ctx.lineTo(20, 26);
+      ctx.moveTo(16, 16);
+      ctx.lineTo(24, 16);
+      ctx.stroke();
     })
   );
 
-  // Ice Spring (2 frames) & Fire Spring (2 frames)
+  // Ice Spring & Fire Spring (2 frames)
   for (let f = 0; f < 2; f++) {
     tileCache.set(
       `ice_spring_${f}`,
-      makeTile((ctx) => {
-        ctx.fillStyle = '#0284c7';
-        ctx.fillRect(0, 0, 16, 16);
-        ctx.fillStyle = '#38bdf8';
-        ctx.fillRect(f * 2 + 2, 4, 6, 2);
-        ctx.fillRect((1 - f) * 2 + 6, 11, 6, 2);
-        ctx.fillStyle = '#e0f2fe';
-        ctx.fillRect(f * 3 + 4, 4, 2, 1);
+      makeTile((ctx, S) => {
+        const g = ctx.createRadialGradient(20, 20, 4, 20, 20, 28);
+        g.addColorStop(0, '#7dd3fc');
+        g.addColorStop(1, '#0369a1');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, S, S);
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.78)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(20, 16 + f * 3, 11, 4, 0, 0, Math.PI * 2);
+        ctx.stroke();
       })
     );
     tileCache.set(
       `fire_spring_${f}`,
-      makeTile((ctx) => {
-        ctx.fillStyle = '#b91c1c';
-        ctx.fillRect(0, 0, 16, 16);
-        ctx.fillStyle = '#f97316';
-        ctx.fillRect(f * 2 + 2, 4, 6, 2);
-        ctx.fillRect((1 - f) * 2 + 6, 11, 6, 2);
-        ctx.fillStyle = '#fde047';
-        ctx.fillRect(f * 3 + 4, 4, 2, 1);
+      makeTile((ctx, S) => {
+        const g = ctx.createRadialGradient(20, 20, 4, 20, 20, 28);
+        g.addColorStop(0, '#fb923c');
+        g.addColorStop(1, '#991b1b');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, S, S);
+        ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(20, 20 - f * 3, 11, 4, 0, 0, Math.PI * 2);
+        ctx.stroke();
       })
     );
   }

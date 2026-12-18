@@ -12,6 +12,10 @@ import { getCurrentQuest } from '../systems/quest';
 import { ARENA_TIERS, getSoulBeastById } from '../data/soulBeasts';
 import { getTowerFloor } from '../data/tower';
 import {
+  BattleBgKey,
+  getBattleBgImage,
+} from '../graphics/assets';
+import {
   drawMartialSoulManifest,
   drawPetCompanion,
   getBattleCharacterCanvas,
@@ -82,9 +86,9 @@ import {
   RoamingBeast,
 } from '../types';
 
-export const VIEWPORT_W = 320;
-export const VIEWPORT_H = 240;
-const TILE_SIZE = 16;
+export const VIEWPORT_W = 800;
+export const VIEWPORT_H = 600;
+const TILE_SIZE = 40;
 
 export interface DialoguePayload {
   speaker: string;
@@ -92,6 +96,7 @@ export interface DialoguePayload {
   onClose?: () => void;
   actionLabel?: string;
   onAction?: () => void;
+  portraitId?: string;
 }
 
 export class GameEngine {
@@ -545,14 +550,14 @@ export class GameEngine {
       0,
       Math.min(
         mapPxW - VIEWPORT_W,
-        Math.floor(this.player.tileX * TILE_SIZE + 8 - VIEWPORT_W / 2)
+        Math.floor(this.player.tileX * TILE_SIZE + TILE_SIZE / 2 - VIEWPORT_W / 2)
       )
     );
     const camY = Math.max(
       0,
       Math.min(
         mapPxH - VIEWPORT_H,
-        Math.floor(this.player.tileY * TILE_SIZE + 8 - VIEWPORT_H / 2)
+        Math.floor(this.player.tileY * TILE_SIZE + TILE_SIZE / 2 - VIEWPORT_H / 2)
       )
     );
     return { camX, camY };
@@ -992,10 +997,17 @@ export class GameEngine {
         this.triggerAwakeningCeremony();
       } else {
         const soul = getMartialSoulById(this.player.martialSoulId);
-        this.openDialogue(npc.name, [
-          `你的武魂是【${soul?.name ?? ''}】（先天魂力 ${this.player.innateLevel} 级）。`,
-          '如果想重走觉醒之路，也可以再站上金色觉醒阵。',
-        ]);
+        this.openDialogue(
+          npc.name,
+          [
+            `你的武魂是【${soul?.name ?? ''}】（先天魂力 ${this.player.innateLevel} 级）。`,
+            '如果想重走觉醒之路，也可以再站上金色觉醒阵。',
+          ],
+          undefined,
+          undefined,
+          undefined,
+          npc.spriteId
+        );
       }
     } else if (npc.role === 'shop') {
       this.mode = 'shop';
@@ -1006,10 +1018,17 @@ export class GameEngine {
       this.openTowerModal();
     } else if (npc.role === 'elder') {
       if (!this.player.awakened) {
-        this.openDialogue(npc.name, [
-          '孩子，武魂殿的素云涛执事正在北面的蓝色大殿里主持觉醒仪式。',
-          '快去看看自己能觉醒出什么武魂吧！点击地面或右侧【🧭 寻路】可以自动走过去哦！',
-        ]);
+        this.openDialogue(
+          npc.name,
+          [
+            '孩子，武魂殿的素云涛执事正在北面的蓝色大殿里主持觉醒仪式。',
+            '快去看看自己能觉醒出什么武魂吧！点击地面或右侧【🧭 寻路】可以自动走过去哦！',
+          ],
+          undefined,
+          undefined,
+          undefined,
+          npc.spriteId
+        );
       } else if (this.player.story.step === 'q2_elder_letter') {
         this.player.story.step = 'q3_enroll_notting';
         this.player.coins += 60;
@@ -1029,24 +1048,48 @@ export class GameEngine {
           ],
           () => {
             this.showBanner('主线推进：获得 60 魂币、35 经验与推荐信！前往诺丁城');
-          }
+          },
+          undefined,
+          undefined,
+          npc.spriteId
         );
       } else if (isAtBottleneck(this.player)) {
         const idx = getNeededRingIndex(this.player);
-        this.openDialogue(npc.name, [
-          `你已修炼到 ${this.player.level} 级瓶颈，需要第 ${idx} 枚魂环！`,
-          '别忘了去【魂灵/锻造】打造强力魂导器，或收服魂兽做随行战宠！',
-        ]);
+        this.openDialogue(
+          npc.name,
+          [
+            `你已修炼到 ${this.player.level} 级瓶颈，需要第 ${idx} 枚魂环！`,
+            '别忘了去【魂灵/锻造】打造强力魂导器，或收服魂兽做随行战宠！',
+          ],
+          undefined,
+          undefined,
+          undefined,
+          npc.spriteId
+        );
       } else {
-        this.openDialogue(npc.name, [
-          '清风村东山后藏着百宝箱，外围森林也有灵芝草与猎人匣，探索时记得多留意角落！',
-        ]);
+        this.openDialogue(
+          npc.name,
+          [
+            '清风村东山后藏着百宝箱，外围森林也有灵芝草与猎人匣，探索时记得多留意角落！',
+          ],
+          undefined,
+          undefined,
+          undefined,
+          npc.spriteId
+        );
       }
     } else if (npc.role === 'traveler') {
-      this.openDialogue(npc.name, [
-        '斗罗大陆除了猎杀魂环，还有【魂导器强化】【契约魂灵洗炼】【20层试炼塔】等修行之道！',
-        '听说索托城西面的冰火两仪眼藏着不少绝世仙草呢。',
-      ]);
+      this.openDialogue(
+        npc.name,
+        [
+          '斗罗大陆除了猎杀魂环，还有【魂导器强化】【契约魂灵洗炼】【20层试炼塔】等修行之道！',
+          '听说索托城西面的冰火两仪眼藏着不少绝世仙草呢。',
+        ],
+        undefined,
+        undefined,
+        undefined,
+        npc.spriteId
+      );
     } else if (npc.role === 'master_yu') {
       if (this.player.story.step === 'q3_enroll_notting') {
         this.player.story.step =
@@ -1063,7 +1106,10 @@ export class GameEngine {
           ],
           () => {
             this.showBanner('主线推进：已正式入读诺丁学院！经验 +60');
-          }
+          },
+          undefined,
+          undefined,
+          npc.spriteId
         );
       } else if (this.player.story.step === 'q7_graduation') {
         this.player.story.step = 'q8_arrive_soto';
@@ -1082,25 +1128,43 @@ export class GameEngine {
           ],
           () => {
             this.showBanner('卷二完结！已解锁【索托城】，开启卷三史莱克与星斗篇！');
-          }
+          },
+          undefined,
+          undefined,
+          npc.spriteId
         );
       } else {
-        this.openDialogue(npc.name, [
-          '武魂的搭配在于魂环年限、魂骨共鸣与自由加点的平衡。继续磨砺吧！',
-        ]);
+        this.openDialogue(
+          npc.name,
+          [
+            '武魂的搭配在于魂环年限、魂骨共鸣与自由加点的平衡。继续磨砺吧！',
+          ],
+          undefined,
+          undefined,
+          undefined,
+          npc.spriteId
+        );
       }
     } else if (npc.role === 'duel_xiao') {
       if (this.player.rings.length === 0 && !this.player.story.duelWon) {
-        this.openDialogue(npc.name, [
-          '连第一魂环都没有就敢来挑战我萧尘宇？先去猎魂森林拿个魂环再来吧！',
-        ]);
+        this.openDialogue(
+          npc.name,
+          [
+            '连第一魂环都没有就敢来挑战我萧尘宇？先去猎魂森林拿个魂环再来吧！',
+          ],
+          undefined,
+          undefined,
+          undefined,
+          npc.spriteId
+        );
       } else {
         this.openDialogue(
           npc.name,
           ['准备好在演武场跟我过招了吗？'],
           undefined,
           '⚔ 发起切磋',
-          () => this.startDuelBattle('duel_xiaochenyu')
+          () => this.startDuelBattle('duel_xiaochenyu'),
+          npc.spriteId
         );
       }
     } else if (npc.role === 'hall_deacon') {
@@ -1118,7 +1182,8 @@ export class GameEngine {
         ],
         undefined,
         '📜 打开悬赏任务板',
-        () => this.openQuestBoard()
+        () => this.openQuestBoard(),
+        npc.spriteId
       );
     } else if (npc.role === 'arena_host') {
       this.openDialogue(
@@ -1128,7 +1193,8 @@ export class GameEngine {
         ],
         undefined,
         '⚔ 进入斗魂擂台',
-        () => this.openArenaModal()
+        () => this.openArenaModal(),
+        npc.spriteId
       );
     } else if (npc.role === 'flender') {
       if (this.player.story.step === 'q8_arrive_soto') {
@@ -1147,12 +1213,22 @@ export class GameEngine {
           ],
           () => {
             this.showBanner('主线推进：请挑战史莱克副院长赵无极！');
-          }
+          },
+          undefined,
+          undefined,
+          npc.spriteId
         );
       } else {
-        this.openDialogue(npc.name, [
-          '西南角那座【斗罗试炼塔】共有 20 层！第 8 层通关送极品治疗魂灵【翡翠天鹅】，第 18 层更是有传说瑞兽【三眼金猊】！',
-        ]);
+        this.openDialogue(
+          npc.name,
+          [
+            '西南角那座【斗罗试炼塔】共有 20 层！第 8 层通关送极品治疗魂灵【翡翠天鹅】，第 18 层更是有传说瑞兽【三眼金猊】！',
+          ],
+          undefined,
+          undefined,
+          undefined,
+          npc.spriteId
+        );
       }
     } else if (npc.role === 'zhao_wuji') {
       this.openDialogue(
@@ -1162,7 +1238,8 @@ export class GameEngine {
         ],
         undefined,
         '⚔ 接受不动明王考核',
-        () => this.startDuelBattle('duel_zhaowuji')
+        () => this.startDuelBattle('duel_zhaowuji'),
+        npc.spriteId
       );
     } else if (npc.role === 'soto_arena') {
       this.openDialogue(
@@ -1172,7 +1249,8 @@ export class GameEngine {
         ],
         undefined,
         '⚔ 挑战戴沐白',
-        () => this.startDuelBattle('duel_daimubai')
+        () => this.startDuelBattle('duel_daimubai'),
+        npc.spriteId
       );
     } else if (npc.role === 'golden_gen') {
       this.openDialogue(
@@ -1182,7 +1260,8 @@ export class GameEngine {
         ],
         undefined,
         '⚔ 迎战胡列娜',
-        () => this.startDuelBattle('duel_huliena')
+        () => this.startDuelBattle('duel_huliena'),
+        npc.spriteId
       );
     } else if (npc.role === 'dugu_bo') {
       this.openDialogue(
@@ -1193,7 +1272,8 @@ export class GameEngine {
         ],
         undefined,
         '⚔ 挑战毒斗罗试炼',
-        () => this.startDuelBattle('duel_dugubo')
+        () => this.startDuelBattle('duel_dugubo'),
+        npc.spriteId
       );
     }
   }
@@ -1626,7 +1706,10 @@ export class GameEngine {
               '厉害！你正式通过诺丁学院魂师考核了！',
               `获赠【护心丹】×1、${expGain} 经验与 ${coinGain} 魂币。接下来练至 20 级去平息深林千年鬼虎暴动吧！`,
             ],
-            () => this.showBanner(`主线推进：考核通过！经验 +${expGain}${bountyAlert}`)
+            () => this.showBanner(`主线推进：考核通过！经验 +${expGain}${bountyAlert}`),
+            undefined,
+            undefined,
+            'npc_xiao'
           );
           return;
         }
@@ -1643,7 +1726,10 @@ export class GameEngine {
               '好小子，果真有几把刷子！老夫这一关算你过了！',
               '去东侧【索托大斗魂场】挑战戴沐白，让索托城记住你的名字！',
             ],
-            () => this.showBanner(`主线推进：通过赵无极考核！下一站索托大斗魂场`)
+            () => this.showBanner(`主线推进：通过赵无极考核！下一站索托大斗魂场`),
+            undefined,
+            undefined,
+            'npc_zhao'
           );
           return;
         }
@@ -1660,7 +1746,10 @@ export class GameEngine {
               '痛快！能正面击败我的三环白虎，你已经有资格冲击 30 级魂尊了！',
               '东出索托便是【星斗大森林】，去猎取属于你的千年紫色第三魂环吧！',
             ],
-            () => this.showBanner(`主线推进：击败戴沐白！已解锁【星斗大森林】`)
+            () => this.showBanner(`主线推进：击败戴沐白！已解锁【星斗大森林】`),
+            undefined,
+            undefined,
+            'npc_daimubai'
           );
           return;
         }
@@ -1676,7 +1765,10 @@ export class GameEngine {
               '哈哈，连老夫的四环压制都被你破了！南面药圃的三株仙草和冰火灵泉随便你取用！',
               '淬体之后可赴星斗核心挑战【万年暗金恐爪熊】，凝聚你的第四万年黑环！',
             ],
-            () => this.showBanner(`主线推进：通过毒斗罗试炼！可炼化仙草并赴星斗第四环`)
+            () => this.showBanner(`主线推进：通过毒斗罗试炼！可炼化仙草并赴星斗第四环`),
+            undefined,
+            undefined,
+            'npc_dugubo'
           );
           return;
         }
@@ -1692,7 +1784,10 @@ export class GameEngine {
               '你竟然破开了我的妖狐魅惑……大陆果然卧虎藏龙。',
               '接下来就看你能否跨入 50 级魂王之境，甚至挑战星斗十万年泰坦化身了！',
             ],
-            () => this.showBanner(`主线推进：击败黄金一代胡列娜！冲刺 50 级魂王！`)
+            () => this.showBanner(`主线推进：击败黄金一代胡列娜！冲刺 50 级魂王！`),
+            undefined,
+            undefined,
+            'npc_huliena'
           );
           return;
         }
@@ -1822,9 +1917,10 @@ export class GameEngine {
     lines: string[],
     onClose?: () => void,
     actionLabel?: string,
-    onAction?: () => void
+    onAction?: () => void,
+    portraitId?: string
   ): void {
-    this.dialogue = { speaker, lines, onClose, actionLabel, onAction };
+    this.dialogue = { speaker, lines, onClose, actionLabel, onAction, portraitId };
     this.mode = 'dialogue';
     this.clearMovement();
     this.onUiUpdate();
@@ -1849,7 +1945,8 @@ export class GameEngine {
   }
 
   public render(ctx: CanvasRenderingContext2D): void {
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     if (this.mode === 'battle' && this.battle) {
       this.renderBattleScene(ctx, this.battle);
       return;
@@ -1857,12 +1954,76 @@ export class GameEngine {
     this.renderOverworld(ctx);
   }
 
+  private drawNameplatePill(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    text: string,
+    textColor: string,
+    borderColor = 'rgba(212, 168, 79, 0.55)'
+  ): void {
+    ctx.save();
+    ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+    const w = Math.ceil(ctx.measureText(text).width) + 14;
+    const h = 19;
+    const x = Math.round(cx - w / 2);
+    const y = Math.round(cy - h);
+    ctx.fillStyle = 'rgba(18, 15, 28, 0.78)';
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 9);
+    ctx.fill();
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = textColor;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, cx, y + h / 2 + 0.5);
+    ctx.restore();
+  }
+
+  private renderAmbientParticles(ctx: CanvasRenderingContext2D, mapId: MapId): void {
+    ctx.save();
+    const isTown = mapId === 'village' || mapId === 'notting_city' || mapId === 'soto_city';
+    const isValley = mapId === 'ice_fire_valley';
+    const count = 18;
+    for (let i = 0; i < count; i++) {
+      const t = this.animTime * (isTown ? 0.55 : 0.4) + i * 3.17;
+      const x = ((i * 97 + Math.sin(t + i) * 38 + t * (isTown ? 24 : 12)) % VIEWPORT_W + VIEWPORT_W) % VIEWPORT_W;
+      const y = ((i * 61 + t * (isTown ? 32 : 16) + Math.cos(t * 1.4) * 20) % VIEWPORT_H + VIEWPORT_H) % VIEWPORT_H;
+
+      if (isTown) {
+        // Peach-blossom petals
+        ctx.translate(x, y);
+        ctx.rotate(t * 1.5);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(251, 207, 232, 0.78)' : 'rgba(244, 114, 182, 0.68)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 4.5, 2.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      } else if (isValley) {
+        const isIce = i % 2 === 0;
+        ctx.fillStyle = isIce ? 'rgba(125, 211, 252, 0.7)' : 'rgba(251, 146, 60, 0.7)';
+        ctx.beginPath();
+        ctx.arc(x, y, 2.6 + Math.sin(t * 2) * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Forest spirit motes
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(253, 224, 71, 0.65)' : 'rgba(134, 239, 172, 0.65)';
+        ctx.beginPath();
+        ctx.arc(x, y, 2.3 + Math.sin(t * 2.5) * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
   private renderOverworld(ctx: CanvasRenderingContext2D): void {
     const map: GameMapDef = MAPS[this.player.mapId];
-    const frame = Math.floor(this.animTime * 2.5);
+    const frame = Math.floor(this.animTime * 2.4);
     const { camX, camY } = this.getCamera(map);
 
-    ctx.fillStyle = '#090d16';
+    ctx.fillStyle = '#0e141f';
     ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
 
     const startCol = Math.max(0, Math.floor(camX / TILE_SIZE));
@@ -1888,28 +2049,65 @@ export class GameEngine {
       }
     }
 
-    // Draw auto-path breadcrumbs
+    // Draw glowing auto-path breadcrumbs
     if (this.autoPath.length > 0) {
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.72)';
-      for (const pt of this.autoPath) {
-        const bx = Math.floor(pt.x * TILE_SIZE - camX + 6);
-        const by = Math.floor(pt.y * TILE_SIZE - camY + 6);
-        ctx.fillRect(bx, by, 4, 4);
+      ctx.save();
+      for (let i = 0; i < this.autoPath.length; i++) {
+        const pt = this.autoPath[i];
+        const bx = pt.x * TILE_SIZE - camX + TILE_SIZE / 2;
+        const by = pt.y * TILE_SIZE - camY + TILE_SIZE / 2;
+        ctx.fillStyle = i === this.autoPath.length - 1 ? '#fef08a' : 'rgba(250, 204, 21, 0.78)';
+        ctx.beginPath();
+        ctx.arc(bx, by, i === this.autoPath.length - 1 ? 6 : 4, 0, Math.PI * 2);
+        ctx.fill();
       }
+      ctx.restore();
     }
 
     // Draw NPCs
     for (const npc of map.npcs) {
       const sx = Math.floor(npc.x * TILE_SIZE - camX);
       const sy = Math.floor(npc.y * TILE_SIZE - camY);
-      const sprite = getCharacterSprite(npc.spriteId, 'down', 0);
-      ctx.drawImage(sprite, sx, sy);
 
-      if (isNpcQuestTarget(this.player, npc.id)) {
-        const bob = Math.round(Math.sin(this.animTime * 5) * 2);
+      // Soft ground shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(sx + TILE_SIZE / 2, sy + TILE_SIZE - 4, 14, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const sprite = getCharacterSprite(npc.spriteId, 'down', 0);
+      ctx.drawImage(sprite, sx - 2, sy - 6, 44, 44);
+
+      const isTarget = isNpcQuestTarget(this.player, npc.id);
+      this.drawNameplatePill(
+        ctx,
+        sx + TILE_SIZE / 2,
+        sy - 7,
+        npc.name,
+        isTarget ? '#fde047' : '#a7f3d0',
+        isTarget ? 'rgba(250, 204, 21, 0.85)' : 'rgba(52, 211, 153, 0.45)'
+      );
+
+      if (isTarget) {
+        const bob = Math.sin(this.animTime * 5) * 4;
+        ctx.save();
         ctx.fillStyle = '#facc15';
-        ctx.fillRect(sx + 6, sy - 9 + bob, 4, 5);
-        ctx.fillRect(sx + 6, sy - 3 + bob, 4, 2);
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(sx + TILE_SIZE / 2, sy - 44 + bob);
+        ctx.lineTo(sx + TILE_SIZE / 2 + 7, sy - 35 + bob);
+        ctx.lineTo(sx + TILE_SIZE / 2, sy - 28 + bob);
+        ctx.lineTo(sx + TILE_SIZE / 2 - 7, sy - 35 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#451a03';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('!', sx + TILE_SIZE / 2, sy - 35 + bob);
+        ctx.restore();
       }
     }
 
@@ -1918,295 +2116,482 @@ export class GameEngine {
       if (rb.respawnTimer > 0) continue;
       const sx = Math.floor(rb.x * TILE_SIZE - camX);
       const sy = Math.floor(rb.y * TILE_SIZE - camY);
+      const ringCol = getRingHexColor(rb.color);
 
-      ctx.fillStyle = getRingHexColor(rb.color);
-      ctx.globalAlpha = rb.isBoss ? 0.55 : 0.35;
+      ctx.save();
+      ctx.fillStyle = ringCol;
+      ctx.globalAlpha = rb.isBoss ? 0.45 : 0.3;
       ctx.beginPath();
-      ctx.ellipse(sx + 8, sy + 13, rb.isBoss ? 8 : 6, 3, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx + TILE_SIZE / 2, sy + TILE_SIZE - 4, rb.isBoss ? 20 : 16, 6, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.globalAlpha = 1;
+      ctx.restore();
 
       const def = getSoulBeastById(rb.beastId);
       const sprite = getBattleOpponentSprite(def.spriteId, def.isHuman);
-      const bobY = Math.round(Math.sin(this.animTime * 4 + rb.homeX) * 1);
-      ctx.drawImage(sprite, sx, sy + bobY);
+      const bobY = Math.sin(this.animTime * 4 + rb.homeX) * 2.5;
+      const drawSize = rb.isBoss ? 50 : 42;
+      ctx.drawImage(
+        sprite,
+        sx + (TILE_SIZE - drawSize) / 2,
+        sy + TILE_SIZE - drawSize - 2 + bobY,
+        drawSize,
+        drawSize
+      );
 
-      ctx.fillStyle = getRingHexColor(rb.color);
-      ctx.fillRect(sx + 6, sy - 4, 4, 2);
+      this.drawNameplatePill(
+        ctx,
+        sx + TILE_SIZE / 2,
+        sy - 6,
+        `${rb.isBoss ? '👑 ' : ''}${def.name}·${rb.years}年`,
+        ringCol,
+        ringCol
+      );
     }
 
     // Draw Player
     const px = Math.floor(this.player.tileX * TILE_SIZE - camX);
     const py = Math.floor(this.player.tileY * TILE_SIZE - camY);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+    ctx.beginPath();
+    ctx.ellipse(px + TILE_SIZE / 2, py + TILE_SIZE - 4, 14, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     const playerSprite = getCharacterSprite(
       'player',
       this.player.facing,
       this.stepFrame,
       this.player.avatarId
     );
-    ctx.drawImage(playerSprite, px, py);
+    ctx.drawImage(playerSprite, px - 2, py - 6, 44, 44);
 
-    // Top-left zone banner
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.fillRect(6, 6, 134, 16);
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
-    ctx.strokeRect(6.5, 6.5, 133, 15);
-    ctx.fillStyle = '#fef08a';
-    ctx.font = '10px sans-serif';
-    ctx.fillText(`${map.name} (${map.recommendedLevel})`, 10, 17);
+    const playerTitle = this.player.awakened
+      ? getTitleByLevel(this.player.level, this.player.rings.length)
+      : '见习少年';
+    this.drawNameplatePill(
+      ctx,
+      px + TILE_SIZE / 2,
+      py - 7,
+      `[${playerTitle}] ${this.player.name}`,
+      '#fef08a',
+      'rgba(243, 210, 122, 0.85)'
+    );
 
-    // Top-right Pixel Minimap!
+    // Ambient Xianxia petals / motes
+    this.renderAmbientParticles(ctx, map.id);
+
+    // Top-left Xianxia scroll zone banner
+    ctx.save();
+    const bannerLabel = `${map.name} · ${map.recommendedLevel}`;
+    ctx.font = 'bold 14px "STKaiti", "KaiTi", "Microsoft YaHei", serif';
+    const bw = Math.max(190, Math.ceil(ctx.measureText(bannerLabel).width) + 28);
+    ctx.fillStyle = 'rgba(20, 18, 30, 0.86)';
+    ctx.beginPath();
+    ctx.roundRect(12, 12, bw, 32, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#d4a84f';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#fde68a';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(bannerLabel, 24, 28);
+    ctx.restore();
+
+    // Top-right Jade-rimmed Minimap
     this.renderMinimap(ctx, map);
   }
 
   private renderMinimap(ctx: CanvasRenderingContext2D, map: GameMapDef): void {
-    const scale = 1;
+    const scale = 3;
     const mw = map.width * scale;
     const mh = map.height * scale;
-    const mx = VIEWPORT_W - mw - 8;
-    const my = 8;
+    const mx = VIEWPORT_W - mw - 14;
+    const my = 14;
 
-    ctx.fillStyle = 'rgba(9, 13, 22, 0.85)';
-    ctx.fillRect(mx - 2, my - 2, mw + 4, mh + 4);
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
-    ctx.strokeRect(mx - 1.5, my - 1.5, mw + 3, mh + 3);
+    ctx.save();
+    ctx.fillStyle = 'rgba(18, 16, 28, 0.86)';
+    ctx.beginPath();
+    ctx.roundRect(mx - 5, my - 5, mw + 10, mh + 10, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#d4a84f';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
 
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
         const t = map.tiles[y][x];
         if (t === 'tree' || t === 'wall' || t === 'ruin_pillar') {
-          ctx.fillStyle = '#1e293b';
+          ctx.fillStyle = '#1f2937';
         } else if (t === 'water' || t === 'ice_spring') {
-          ctx.fillStyle = '#0284c7';
+          ctx.fillStyle = '#0ea5e9';
         } else if (t === 'fire_spring') {
-          ctx.fillStyle = '#dc2626';
+          ctx.fillStyle = '#ef4444';
         } else if (t === 'portal') {
           ctx.fillStyle = '#38bdf8';
         } else if (t === 'path' || t === 'stone' || t === 'bridge') {
-          ctx.fillStyle = '#94a3b8';
+          ctx.fillStyle = '#cbd5e1';
         } else {
-          ctx.fillStyle = '#2d5a3c';
+          ctx.fillStyle = '#3b7a4f';
         }
-        ctx.fillRect(mx + x, my + y, 1, 1);
+        ctx.fillRect(mx + x * scale, my + y * scale, scale, scale);
       }
     }
 
-    // Quest target NPC dot
     for (const npc of map.npcs) {
       ctx.fillStyle = isNpcQuestTarget(this.player, npc.id) ? '#facc15' : '#4ade80';
-      ctx.fillRect(mx + npc.x, my + npc.y, 2, 2);
+      ctx.fillRect(mx + npc.x * scale - 1, my + npc.y * scale - 1, 5, 5);
     }
 
-    // Player blinking yellow dot
     ctx.fillStyle = '#fef08a';
-    ctx.fillRect(mx + this.player.tileX - 1, my + this.player.tileY - 1, 3, 3);
+    ctx.beginPath();
+    ctx.arc(mx + this.player.tileX * scale + 1.5, my + this.player.tileY * scale + 1.5, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private resolveBattleBgKey(b: BattleState): BattleBgKey {
+    if (b.towerFloor) return 'bg_tower';
+    if (b.beast.def.isHuman) return 'bg_arena';
+    const zone = b.beast.def.zone;
+    if (zone === 'ice_fire_valley') return 'bg_icefire';
+    if (zone === 'star_dou_forest') return 'bg_stardou';
+    return 'bg_forest';
+  }
+
+  private drawImageCover(
+    ctx: CanvasRenderingContext2D,
+    img: HTMLImageElement,
+    w: number,
+    h: number
+  ): void {
+    const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+    const boxRatio = w / h;
+    let dw = w;
+    let dh = h;
+    let dx = 0;
+    let dy = 0;
+    if (imgRatio > boxRatio) {
+      dh = h;
+      dw = h * imgRatio;
+      dx = (w - dw) / 2;
+    } else {
+      dw = w;
+      dh = w / imgRatio;
+      dy = (h - dh) / 2;
+    }
+    ctx.drawImage(img, dx, dy, dw, dh);
   }
 
   private renderBattleScene(ctx: CanvasRenderingContext2D, b: BattleState): void {
+    const S = VIEWPORT_W / 320; // 2.5 scale from logical battle.ts coordinates
     const shakeX =
-      b.shakeTimer > 0 ? Math.round((Math.random() - 0.5) * 6) : 0;
+      b.shakeTimer > 0 ? Math.round((Math.random() - 0.5) * 14) : 0;
     const shakeY =
-      b.shakeTimer > 0 ? Math.round((Math.random() - 0.5) * 4) : 0;
+      b.shakeTimer > 0 ? Math.round((Math.random() - 0.5) * 10) : 0;
 
     ctx.save();
     ctx.translate(shakeX, shakeY);
 
-    const zone = b.beast.def.zone;
-    const isDark = zone === 'forest_deep' || zone === 'star_dou_forest' || Boolean(b.towerFloor);
-    const isValley = zone === 'ice_fire_valley';
-    ctx.fillStyle = isValley ? '#1e1b3a' : isDark ? '#141329' : '#132a24';
-    ctx.fillRect(0, 0, VIEWPORT_W, 130);
-
-    ctx.fillStyle = isValley ? '#2c2552' : isDark ? '#211d40' : '#1d4034';
-    for (let x = 0; x < VIEWPORT_W; x += 28) {
-      ctx.fillRect(x, 45 + (x % 3) * 8, 22, 90);
-      ctx.fillRect(x + 4, 30 + (x % 2) * 10, 14, 20);
+    const bgKey = this.resolveBattleBgKey(b);
+    const bgImg = getBattleBgImage(bgKey);
+    if (bgImg) {
+      this.drawImageCover(ctx, bgImg, VIEWPORT_W, VIEWPORT_H);
+      // Soft atmospheric scrim so characters & battle dock remain crisp
+      const scrim = ctx.createLinearGradient(0, 0, 0, VIEWPORT_H);
+      scrim.addColorStop(0, 'rgba(10, 12, 20, 0.18)');
+      scrim.addColorStop(0.65, 'rgba(10, 12, 20, 0.08)');
+      scrim.addColorStop(1, 'rgba(10, 12, 20, 0.48)');
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
+    } else {
+      // Painterly fallback backdrop while image is loading
+      const sky = ctx.createLinearGradient(0, 0, 0, VIEWPORT_H);
+      sky.addColorStop(0, bgKey === 'bg_icefire' ? '#241c42' : '#1b3530');
+      sky.addColorStop(0.55, '#2b4d3e');
+      sky.addColorStop(1, '#1d3229');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
     }
 
-    ctx.fillStyle = isValley ? '#322b5c' : isDark ? '#292447' : '#285238';
-    ctx.fillRect(0, 130, VIEWPORT_W, 110);
-    ctx.fillStyle = isValley ? '#453b7a' : isDark ? '#3a3363' : '#336646';
-    ctx.fillRect(0, 130, VIEWPORT_W, 8);
+    const playerX = Math.round((84 + b.playerLunge) * S);
+    const playerGroundY = 395;
+    const enemyX = Math.round((234 - b.enemyLunge) * S);
+    const enemyGroundY = b.beast.def.isHuman ? 382 : 362;
 
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    // Ground shadows
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
     ctx.beginPath();
-    ctx.ellipse(84, 156, 36, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(playerX, playerGroundY, 72, 20, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.ellipse(234, 138, 42, 12, 0, 0, Math.PI * 2);
+    ctx.ellipse(enemyX, enemyGroundY, 82, 22, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const playerX = Math.floor(84 + b.playerLunge);
     const soul = getMartialSoulById(this.player.martialSoulId);
     const hasPossess = b.playerStatuses.some((s) => s.type === 'possess');
     const hasGuard = b.playerStatuses.some((s) => s.type === 'guard');
     if (hasPossess && soul) {
+      ctx.save();
       ctx.strokeStyle = soul.color;
-      ctx.lineWidth = 2;
-      ctx.globalAlpha = 0.55 + Math.sin(this.animTime * 8) * 0.25;
+      ctx.shadowColor = soul.color;
+      ctx.shadowBlur = 14;
+      ctx.lineWidth = 3.5;
+      ctx.globalAlpha = 0.65 + Math.sin(this.animTime * 8) * 0.25;
       ctx.beginPath();
-      ctx.ellipse(playerX, 126, 28, 36, 0, 0, Math.PI * 2);
+      ctx.ellipse(playerX, 315, 68, 86, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.globalAlpha = 1;
+      ctx.restore();
     }
 
     if (hasGuard) {
+      ctx.save();
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
-      ctx.globalAlpha = 0.75;
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = 0.8;
       ctx.beginPath();
-      ctx.ellipse(playerX, 128, 24, 28, 0, 0, Math.PI * 2);
+      ctx.ellipse(playerX, 320, 60, 72, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.globalAlpha = 1;
+      ctx.restore();
     }
 
     if (this.player.awakened && this.player.martialSoulId) {
       drawMartialSoulManifest(
         ctx,
         this.player.martialSoulId,
-        playerX - 28,
-        104,
+        playerX - 72,
+        245,
         this.animTime,
-        hasPossess
+        hasPossess,
+        2.2
       );
       if (this.player.secondarySoulId) {
         drawMartialSoulManifest(
           ctx,
           this.player.secondarySoulId,
-          playerX + 24,
-          96,
+          playerX + 60,
+          230,
           this.animTime + 1.2,
-          hasPossess
+          hasPossess,
+          2.1
         );
       }
     }
 
+    // Player luminous Soul Rings
     this.player.rings.forEach((ring, idx) => {
-      const orbitY = 136 - idx * 8 + Math.sin(this.animTime * 4 + idx) * 2;
+      const orbitY = 342 - idx * 18 + Math.sin(this.animTime * 4 + idx) * 4;
       const isFlashing = b.activeRingFlash === ring.color && b.activeRingTimer > 0;
-      ctx.strokeStyle = getRingHexColor(ring.color);
-      ctx.lineWidth = isFlashing ? 4 : 2;
-      ctx.globalAlpha = isFlashing ? 1 : 0.85;
+      const hex = getRingHexColor(ring.color);
+      ctx.save();
+      ctx.strokeStyle = hex;
+      ctx.shadowColor = hex;
+      ctx.shadowBlur = isFlashing ? 18 : 10;
+      ctx.lineWidth = isFlashing ? 6 : 3.6;
+      ctx.globalAlpha = isFlashing ? 1 : 0.88;
       ctx.beginPath();
-      ctx.ellipse(playerX, orbitY, isFlashing ? 34 : 26, isFlashing ? 10 : 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(playerX, orbitY, isFlashing ? 82 : 66, isFlashing ? 22 : 16, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.globalAlpha = 1;
+      ctx.restore();
     });
 
-    if (b.playerFlashTimer === 0 || Math.floor(b.playerFlashTimer * 25) % 2 === 0) {
-      const pSprite = getBattleCharacterCanvas(this.player.avatarId);
-      const bob = Math.round(Math.sin(this.animTime * 2.5) * 1);
-      ctx.drawImage(pSprite, playerX - 24, 108 + bob, 48, 48);
+    ctx.save();
+    if (b.playerFlashTimer > 0 && Math.floor(b.playerFlashTimer * 25) % 2 === 1) {
+      ctx.globalAlpha = 0.45;
     }
+    const pSprite = getBattleCharacterCanvas(this.player.avatarId);
+    const bob = Math.sin(this.animTime * 2.5) * 3;
+    ctx.drawImage(pSprite, playerX - 64, 266 + bob, 128, 128);
+    ctx.restore();
 
-    // Active Pet Companion beside player!
+    // Active Pet Companion beside player
     if (this.player.activePetUid) {
       const pet = this.player.pets.find((p) => p.uid === this.player.activePetUid);
       if (pet) {
-        drawPetCompanion(ctx, pet.spriteId, pet.color, playerX - 42, 136, this.animTime);
+        drawPetCompanion(ctx, pet.spriteId, pet.color, playerX - 102, 342, this.animTime, 2.2);
       }
     }
 
-    const enemyX = Math.floor(234 - b.enemyLunge);
+    // Enemy Soul Rings
     if (b.beast.def.isHuman && b.beast.def.fixedRings) {
       b.beast.def.fixedRings.forEach((ringColor, idx) => {
-        const orbitY = 132 - idx * 8 + Math.sin(this.animTime * 4 + idx) * 2;
-        ctx.strokeStyle = getRingHexColor(ringColor);
-        ctx.lineWidth = 2;
-        ctx.globalAlpha = 0.85;
+        const orbitY = 336 - idx * 18 + Math.sin(this.animTime * 4 + idx) * 4;
+        const hex = getRingHexColor(ringColor);
+        ctx.save();
+        ctx.strokeStyle = hex;
+        ctx.shadowColor = hex;
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = 3.5;
+        ctx.globalAlpha = 0.88;
         ctx.beginPath();
-        ctx.ellipse(enemyX, orbitY, 26, 7, 0, 0, Math.PI * 2);
+        ctx.ellipse(enemyX, orbitY, 66, 16, 0, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.globalAlpha = 1;
+        ctx.restore();
       });
     } else {
-      ctx.strokeStyle = getRingHexColor(b.beast.color);
-      ctx.lineWidth = 2;
-      ctx.globalAlpha = 0.5;
+      const hex = getRingHexColor(b.beast.color);
+      ctx.save();
+      ctx.strokeStyle = hex;
+      ctx.shadowColor = hex;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 3.5;
+      ctx.globalAlpha = 0.65;
       ctx.beginPath();
-      ctx.ellipse(enemyX, 136, 34, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(enemyX, 348, 78, 20, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.globalAlpha = 1;
+      ctx.restore();
     }
 
-    const beastSize = b.beast.def.isHuman ? 48 : b.beast.def.isBoss ? 52 : 42;
+    const beastSize = b.beast.def.isHuman ? 128 : b.beast.def.isBoss ? 144 : 118;
     const beastBob = b.beast.def.isHuman
-      ? Math.round(Math.sin(this.animTime * 2.5 + 1) * 1)
-      : Math.round(Math.sin(this.animTime * 3.5) * 2);
-    if (b.enemyFlashTimer === 0 || Math.floor(b.enemyFlashTimer * 25) % 2 === 0) {
-      const eSprite = getBattleOpponentSprite(
-        b.beast.def.spriteId,
-        b.beast.def.isHuman
-      );
-      ctx.drawImage(
-        eSprite,
-        Math.floor(enemyX - beastSize / 2),
-        Math.floor((b.beast.def.isHuman ? 148 : 132) - beastSize + beastBob),
-        beastSize,
-        beastSize
-      );
+      ? Math.sin(this.animTime * 2.5 + 1) * 3
+      : Math.sin(this.animTime * 3.5) * 4.5;
+    ctx.save();
+    if (b.enemyFlashTimer > 0 && Math.floor(b.enemyFlashTimer * 25) % 2 === 1) {
+      ctx.globalAlpha = 0.45;
     }
+    const eSprite = getBattleOpponentSprite(
+      b.beast.def.spriteId,
+      b.beast.def.isHuman
+    );
+    ctx.drawImage(
+      eSprite,
+      Math.round(enemyX - beastSize / 2),
+      Math.round(enemyGroundY - beastSize + beastBob),
+      beastSize,
+      beastSize
+    );
+    ctx.restore();
 
     if (isEnemyTelegraphingHeavy(b) && b.turn === 'player') {
-      const warnPulse = 0.75 + Math.sin(this.animTime * 8) * 0.25;
-      ctx.fillStyle = `rgba(220, 38, 38, ${warnPulse * 0.85})`;
-      ctx.fillRect(154, 52, 156, 15);
+      const warnPulse = 0.78 + Math.sin(this.animTime * 8) * 0.22;
+      ctx.save();
+      ctx.fillStyle = `rgba(185, 28, 28, ${warnPulse * 0.9})`;
+      ctx.beginPath();
+      ctx.roundRect(435, 114, 345, 34, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
       ctx.fillStyle = '#fef08a';
-      ctx.font = 'bold 9px sans-serif';
-      ctx.fillText('⚠ 敌方蓄力重击！建议防御', 162, 63);
+      ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('⚠ 敌方蓄力重击！建议选择防御', 607, 131);
+      ctx.restore();
     }
 
+    // Glowing battle VFX particles (scaled from battle.ts 320x240 coords)
+    ctx.save();
     for (const p of b.particles) {
       ctx.fillStyle = p.color;
-      ctx.fillRect(Math.floor(p.x), Math.floor(p.y), p.size, p.size);
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(p.x * S, p.y * S, p.size * 1.9, 0, Math.PI * 2);
+      ctx.fill();
     }
+    ctx.restore();
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-    ctx.fillRect(154, 10, 156, 38);
+    // Top-right Enemy Classical Plate
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 17, 30, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(430, 16, 354, 86, 10);
+    ctx.fill();
     ctx.strokeStyle = getRingHexColor(b.beast.color);
-    ctx.lineWidth = 1;
-    ctx.strokeRect(154.5, 10.5, 155, 37);
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '10px sans-serif';
-    ctx.fillText(`${b.beast.def.name} Lv.${b.beast.level}`, 160, 23);
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 18px "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
+    ctx.fillText(`${b.beast.def.name} · Lv.${b.beast.level}`, 446, 42);
     ctx.fillStyle = getRingHexColor(b.beast.color);
+    ctx.font = 'bold 15px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'right';
     ctx.fillText(
       b.beast.def.isHuman
         ? b.beast.def.martialSoulName ?? '魂师'
         : `${b.beast.years}年`,
-      264,
-      23
+      768,
+      42
     );
+    ctx.textAlign = 'left';
 
     const hpRatio = Math.max(0, b.beast.hp / b.beast.maxHp);
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(160, 29, 144, 6);
-    ctx.fillStyle = hpRatio > 0.4 ? '#22c55e' : hpRatio > 0.2 ? '#f59e0b' : '#ef4444';
-    ctx.fillRect(160, 29, Math.round(144 * hpRatio), 6);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '9px monospace';
-    ctx.fillText(`HP ${b.beast.hp}/${b.beast.maxHp}`, 160, 44);
-
-    const title = getTitleByLevel(this.player.level, this.player.rings.length);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-    ctx.fillRect(10, 10, 134, 34);
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.5)';
-    ctx.strokeRect(10.5, 10.5, 133, 33);
-    ctx.fillStyle = '#fef08a';
-    ctx.font = '10px sans-serif';
-    ctx.fillText(`${this.player.name} · ${title}`, 16, 22);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = '9px monospace';
-    ctx.fillText(`HP ${this.player.hp}/${this.player.maxHp}  MP ${this.player.mp}/${this.player.maxMp}`, 16, 36);
-
-    ctx.font = 'bold 11px sans-serif';
-    for (const ft of b.floatingTexts) {
-      ctx.fillStyle = '#000000';
-      ctx.fillText(ft.text, Math.floor(ft.x) + 1, Math.floor(ft.y) + 1);
-      ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, Math.floor(ft.x), Math.floor(ft.y));
+    ctx.fillStyle = '#292238';
+    ctx.beginPath();
+    ctx.roundRect(446, 56, 322, 14, 7);
+    ctx.fill();
+    ctx.fillStyle = hpRatio > 0.4 ? '#ef4444' : hpRatio > 0.2 ? '#f59e0b' : '#b91c1c';
+    if (hpRatio > 0) {
+      ctx.beginPath();
+      ctx.roundRect(446, 56, Math.max(8, Math.round(322 * hpRatio)), 14, 7);
+      ctx.fill();
     }
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 13px monospace';
+    ctx.fillText(`生命 HP  ${b.beast.hp} / ${b.beast.maxHp}`, 446, 89);
+    ctx.restore();
+
+    // Top-left Player Classical Plate
+    const title = getTitleByLevel(this.player.level, this.player.rings.length);
+    const pHpRatio = Math.max(0, this.player.hp / Math.max(1, this.player.maxHp));
+    const pMpRatio = Math.max(0, this.player.mp / Math.max(1, this.player.maxMp));
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 17, 30, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(16, 16, 338, 86, 10);
+    ctx.fill();
+    ctx.strokeStyle = '#d4a84f';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fde68a';
+    ctx.font = 'bold 18px "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
+    ctx.fillText(`${this.player.name} · ${title}`, 32, 42);
+
+    ctx.fillStyle = '#292238';
+    ctx.beginPath();
+    ctx.roundRect(32, 54, 148, 12, 6);
+    ctx.roundRect(190, 54, 148, 12, 6);
+    ctx.fill();
+
+    ctx.fillStyle = '#ef4444';
+    if (pHpRatio > 0) {
+      ctx.beginPath();
+      ctx.roundRect(32, 54, Math.max(6, Math.round(148 * pHpRatio)), 12, 6);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#0ea5e9';
+    if (pMpRatio > 0) {
+      ctx.beginPath();
+      ctx.roundRect(190, 54, Math.max(6, Math.round(148 * pMpRatio)), 12, 6);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText(`HP ${this.player.hp}/${this.player.maxHp}`, 32, 85);
+    ctx.fillText(`MP ${this.player.mp}/${this.player.maxMp}`, 190, 85);
+    ctx.restore();
+
+    // Floating Damage Numbers (scaled from battle.ts 320x240 coords)
+    ctx.save();
+    ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#140f1e';
+    for (const ft of b.floatingTexts) {
+      const fx = Math.round(ft.x * S);
+      const fy = Math.round(ft.y * S);
+      ctx.strokeText(ft.text, fx, fy);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, fx, fy);
+    }
+    ctx.restore();
 
     ctx.restore();
   }

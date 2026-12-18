@@ -1,6 +1,9 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
+import { preloadGameAssets } from './graphics/assets';
 import { UIManager } from './ui/UIManager';
+
+preloadGameAssets();
 
 const appRoot = document.querySelector<HTMLElement>('#app');
 if (!appRoot) {
@@ -14,7 +17,8 @@ const engine = new GameEngine(() => {
 
 ui = new UIManager(appRoot, engine);
 const ctx = ui.canvas.getContext('2d')!;
-ctx.imageSmoothingEnabled = false;
+ctx.imageSmoothingEnabled = true;
+ctx.imageSmoothingQuality = 'high';
 
 window.addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {

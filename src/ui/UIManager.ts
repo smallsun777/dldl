@@ -18,10 +18,12 @@ import {
 } from '../data/soulBones';
 import { getTowerFloor } from '../data/tower';
 import { GameEngine, VIEWPORT_H, VIEWPORT_W } from '../engine/GameEngine';
+import { getAvatarPortraitUrl, getNpcPortraitUrl } from '../graphics/assets';
 import {
   AVATAR_LIST,
   drawAvatarPreview,
   getAvatarDef,
+  getBattleHumanOpponentCanvas,
 } from '../graphics/sprites';
 import { isEnemyTelegraphingHeavy } from '../systems/battle';
 import {
@@ -68,8 +70,8 @@ export class UIManager {
         <div class="cabinet-left">
           <div class="top-bar">
             <div class="brand">
-              <span class="brand-badge">斗罗像素录</span>
-              <span class="brand-sub">2.0 · 1~50级大世界</span>
+              <span class="brand-badge">斗罗奇谭</span>
+              <span class="brand-sub">2.5 · 国风大世界</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -338,13 +340,18 @@ export class UIManager {
 
       <div class="hud-card">
         <div class="hud-header">
-          <div>
-            <div class="player-name">${this.escapeHtml(p.name)}</div>
-            <div class="player-rank">${title} · Lv.${p.level} ${
-              p.unspentStatPoints > 0
-                ? `<button id="btn-hud-alloc" class="btn-mini-gold">+${p.unspentStatPoints}属性点</button>`
-                : ''
-            }</div>
+          <div class="hud-hero-left">
+            <div class="hud-hero-frame">
+              <img class="hud-hero-portrait" src="${getAvatarPortraitUrl(p.avatarId)}" alt="${this.escapeHtml(p.name)}" />
+            </div>
+            <div>
+              <div class="player-name">${this.escapeHtml(p.name)}</div>
+              <div class="player-rank">${title} · Lv.${p.level} ${
+                p.unspentStatPoints > 0
+                  ? `<button id="btn-hud-alloc" class="btn-mini-gold">+${p.unspentStatPoints}属性点</button>`
+                  : ''
+              }</div>
+            </div>
           </div>
           <div class="coins-pill">🪙 ${p.coins}</div>
         </div>
@@ -450,7 +457,9 @@ export class UIManager {
           <button type="button" class="avatar-pick ${
             this.selectedAvatar === av.id ? 'selected' : ''
           }" data-avatar="${av.id}">
-            <canvas class="avatar-thumb-canvas" data-avatar="${av.id}" width="48" height="48"></canvas>
+            <div class="avatar-portrait-frame">
+              <img class="avatar-portrait-img" src="${getAvatarPortraitUrl(av.id)}" alt="${av.name}" />
+            </div>
             <div class="avatar-pick-name">${av.name}</div>
             <div class="avatar-pick-tag">${av.tag}</div>
           </button>
@@ -459,8 +468,8 @@ export class UIManager {
 
       this.overlayEl.innerHTML = `
         <div class="modal-card title-card wide-title">
-          <div class="title-emblem">✦ 斗罗像素录 2.0 ✦</div>
-          <p class="title-desc">20 种武魂觉醒 · 7 张探索大地图 · 魂灵宠物 · 魂导锻造 · 20 层试炼塔</p>
+          <div class="title-emblem">✦ 斗罗奇谭 · Q版国风录 ✦</div>
+          <p class="title-desc">20 种武魂觉醒 · 7 张国风大世界 · 魂灵战宠 · 魂导锻造 · 20 层试炼塔</p>
           <div class="avatar-grid">${avatarCards}</div>
           <div class="field-row">
             <label for="hero-name">魂师名号：</label>
@@ -638,7 +647,10 @@ export class UIManager {
           </div>
           <div class="char-grid">
             <div class="char-left">
-              <div class="preview-stage"><canvas id="char-preview-canvas" width="96" height="96"></canvas></div>
+              <div class="preview-stage">
+                <img class="char-portrait-badge" src="${getAvatarPortraitUrl(p.avatarId)}" alt="${av.name}" />
+                <canvas id="char-preview-canvas" width="136" height="136"></canvas>
+              </div>
               <div class="char-soul-line">武魂：<strong>${soul ? soul.name : '未觉醒'}</strong>${twin ? ` / <strong>${twin.name}</strong>` : ''}</div>
               <div class="avatar-switch-row">${avatarBtns}</div>
             </div>
@@ -1078,20 +1090,40 @@ export class UIManager {
     if (mode === 'dialogue' && this.engine.dialogue) {
       this.overlayEl.classList.remove('battle-dock');
       const d = this.engine.dialogue;
+      const npcPortrait = getNpcPortraitUrl(d.portraitId);
+      const portraitHtml = npcPortrait
+        ? `<img class="dialogue-portrait-img" src="${npcPortrait}" alt="${this.escapeHtml(d.speaker)}" />`
+        : d.portraitId
+          ? `<canvas id="dialogue-npc-canvas" width="84" height="84"></canvas>`
+          : `<div class="dialogue-crest">✦</div>`;
+
       this.overlayEl.innerHTML = `
         <div class="dialogue-box">
-          <div class="dialogue-speaker">${this.escapeHtml(d.speaker)}</div>
-          <div class="dialogue-lines">${d.lines.map((l) => `<p>${this.escapeHtml(l)}</p>`).join('')}</div>
-          <div class="dialogue-footer">
-            ${
-              d.actionLabel
-                ? `<button id="btn-close-dialogue" class="btn-secondary">稍后再来</button>
-                   <button id="btn-action-dialogue" class="btn-primary">${this.escapeHtml(d.actionLabel)}</button>`
-                : `<button id="btn-close-dialogue" class="btn-primary">继续 [空格/E]</button>`
-            }
+          <div class="dialogue-portrait-frame">${portraitHtml}</div>
+          <div class="dialogue-main">
+            <div class="dialogue-speaker">${this.escapeHtml(d.speaker)}</div>
+            <div class="dialogue-lines">${d.lines.map((l) => `<p>${this.escapeHtml(l)}</p>`).join('')}</div>
+            <div class="dialogue-footer">
+              ${
+                d.actionLabel
+                  ? `<button id="btn-close-dialogue" class="btn-secondary">稍后再来</button>
+                     <button id="btn-action-dialogue" class="btn-primary">${this.escapeHtml(d.actionLabel)}</button>`
+                  : `<button id="btn-close-dialogue" class="btn-primary">继续 [空格/E]</button>`
+              }
+            </div>
           </div>
         </div>
       `;
+      const npcCanvas = this.overlayEl.querySelector('#dialogue-npc-canvas') as HTMLCanvasElement | null;
+      if (npcCanvas && d.portraitId) {
+        const nctx = npcCanvas.getContext('2d');
+        if (nctx) {
+          nctx.imageSmoothingEnabled = true;
+          nctx.imageSmoothingQuality = 'high';
+          const sp = getBattleHumanOpponentCanvas(d.portraitId);
+          nctx.drawImage(sp, 2, 4, 80, 80);
+        }
+      }
       this.overlayEl.querySelector('#btn-close-dialogue')?.addEventListener('click', () => {
         this.engine.closeDialogue();
       });
