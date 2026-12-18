@@ -1,10 +1,13 @@
-import { MainQuestStepId, PlayerState } from '../types';
-import { expForLevel } from './progression';
+import { AvatarId, MainQuestStepId, PlayerState } from '../types';
+import { expForLevel, recalcStats } from './progression';
 import { createInitialStory } from './quest';
 
 const SAVE_KEY = 'dldl_pixel_rpg_save_v1';
 
-export function createInitialPlayer(name = '林渊'): PlayerState {
+export function createInitialPlayer(
+  name = '林渊',
+  avatarId: AvatarId = 'swordsman'
+): PlayerState {
   const cleanName = name.trim() || '林渊';
   return {
     name: cleanName,
@@ -42,6 +45,13 @@ export function createInitialPlayer(name = '林渊'): PlayerState {
     story: createInitialStory(),
     defeatedSpecies: [],
     bounties: {},
+    avatarId,
+    equippedBones: {},
+    ownedBones: [],
+    openedChests: [],
+    arenaWins: [],
+    permBonusHp: 0,
+    permBonusAtk: 0,
   };
 }
 
@@ -75,7 +85,15 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
       ? parsed.defeatedSpecies
       : [],
     bounties: parsed.bounties ? { ...parsed.bounties } : {},
+    avatarId: parsed.avatarId ?? 'swordsman',
+    equippedBones: parsed.equippedBones ? { ...parsed.equippedBones } : {},
+    ownedBones: Array.isArray(parsed.ownedBones) ? parsed.ownedBones : [],
+    openedChests: Array.isArray(parsed.openedChests) ? parsed.openedChests : [],
+    arenaWins: Array.isArray(parsed.arenaWins) ? parsed.arenaWins : [],
+    permBonusHp: typeof parsed.permBonusHp === 'number' ? parsed.permBonusHp : 0,
+    permBonusAtk: typeof parsed.permBonusAtk === 'number' ? parsed.permBonusAtk : 0,
   };
+  recalcStats(merged, false);
   return merged;
 }
 

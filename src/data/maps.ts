@@ -18,6 +18,8 @@ const CHAR_TO_TILE: Record<string, TileType> = {
   '_': 'ruin_floor',
   'P': 'ruin_pillar',
   'O': 'portal',
+  'C': 'chest_closed',
+  'H': 'herb_glow',
 };
 
 function parseMap(rows: string[]): TileType[][] {
@@ -70,7 +72,7 @@ const FOREST_OUTER_ROWS = [
   '###########OO#############',
   '#..ggggg..::::..gggg....##',
   '#.ggggg...::::...gggg..,.#',
-  '#..###....::::....###....#',
+  '#..###....::::....###.H..#',
   '#..#......::::......#....#',
   '#......::::::::::........#',
   '#..gggg::::::::::gggg..,.#',
@@ -81,7 +83,7 @@ const FOREST_OUTER_ROWS = [
   '#..##..ggggggg..gggg..##.#',
   '#..##.....,,,,........##.#',
   '#......gggg..ggggg.......#',
-  '#..,,,.gggg..ggggg..,,,..#',
+  '#..C,,.gggg..ggggg..,,,..#',
   '#..................S.....#',
   '#........................#',
   '##########################',
@@ -92,7 +94,7 @@ const FOREST_DEEP_ROWS = [
   '#,,,,____PPPPPP____,,,,,,#',
   '#..,_PPPP______PPPP_,....#',
   '#..,_P____________P_,....#',
-  '#..,_P_____==_____P_,....#',
+  '#..C_P_____==_____P_,....#',
   '#..,_PPPP__==__PPPP_,....#',
   '#..,,,,,,::==::,,,,,,....#',
   '#..gggg..::::::..gggg....#',
@@ -101,8 +103,8 @@ const FOREST_DEEP_ROWS = [
   '#...#....::::::....#.....#',
   '#.....gggg::::gggg.......#',
   '#.....gggg::::gggg.......#',
-  '#..####...::::...####....#',
-  '#..####...::::...####....#',
+  '#..####...::::...####.H..#',
+  '#..####...::::...####.H..#',
   '#..gggg...::::...gggg....#',
   '#.........::::...........#',
   '##########OOOO############',
@@ -255,6 +257,14 @@ export const MAPS: Record<MapId, GameMapDef> = {
         y: 8,
         role: 'hall_deacon',
       },
+      {
+        id: 'arena_host',
+        name: '斗魂裁判',
+        spriteId: 'npc_arena_host',
+        x: 12,
+        y: 8,
+        role: 'arena_host',
+      },
     ],
     interactables: [
       {
@@ -339,6 +349,20 @@ export const MAPS: Record<MapId, GameMapDef> = {
         label: '猎魂警示牌',
         text: '外围多为十年（白色）与百年（黄色）魂兽；向北穿过林道可达深处遗迹，传闻有接近千年乃至千年的霸主魂兽潜伏。',
       },
+      {
+        id: 'outer_chest_1',
+        x: 3,
+        y: 14,
+        kind: 'chest',
+        label: '猎魂补给箱',
+      },
+      {
+        id: 'outer_herb_1',
+        x: 22,
+        y: 3,
+        kind: 'herb',
+        label: '百年灵芝草',
+      },
     ],
     beastSpawns: [
       { x: 5, y: 2, beastPool: ['guzhu', 'youminglang'] },
@@ -406,6 +430,20 @@ export const MAPS: Record<MapId, GameMapDef> = {
         y: 9,
         kind: 'campfire',
         label: '林间篝火',
+      },
+      {
+        id: 'deep_chest_1',
+        x: 3,
+        y: 4,
+        kind: 'chest',
+        label: '古林遗迹宝箱',
+      },
+      {
+        id: 'deep_herb_1',
+        x: 22,
+        y: 13,
+        kind: 'herb',
+        label: '炽阳朱果',
       },
     ],
     beastSpawns: [

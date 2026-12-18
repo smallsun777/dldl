@@ -45,14 +45,17 @@ window.addEventListener('blur', () => {
 });
 
 let lastTs = performance.now();
+let totalSec = 0;
 function loop(ts: number): void {
   requestAnimationFrame(loop);
   const dt = Math.max(0, Math.min(0.05, (ts - lastTs) / 1000));
   lastTs = ts;
+  totalSec += dt;
 
   engine.update(dt);
   engine.render(ctx);
   ui.updateToast();
+  ui.updatePreviews(totalSec);
 }
 
 requestAnimationFrame(loop);

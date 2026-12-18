@@ -162,6 +162,100 @@ export const SOUL_BEASTS: SoulBeastDef[] = [
     fixedRings: ['yellow'],
     description: '诺丁初级魂师学院六年级的魂师学长，一环百年狼武魂，攻势凌厉。',
   },
+  {
+    id: 'duel_liulong',
+    name: '柳龙',
+    spriteId: 'npc_liulong',
+    zone: 'academy',
+    levelRange: [14, 14],
+    yearRange: [340, 340],
+    baseStats: { hp: 250, atk: 30, def: 18, spd: 18, crit: 0.12 },
+    expReward: 165,
+    coinReward: 120,
+    skillId: 'flame_roar',
+    soulType: '强攻系',
+    isHuman: true,
+    martialSoulName: '烈焰长矛',
+    fixedRings: ['yellow'],
+    description: '诺丁大斗魂场常客，持长矛武魂擅长刚猛突刺。',
+  },
+  {
+    id: 'duel_lingfeng',
+    name: '凌风',
+    spriteId: 'npc_lingfeng',
+    zone: 'academy',
+    levelRange: [17, 17],
+    yearRange: [520, 520],
+    baseStats: { hp: 305, atk: 35, def: 20, spd: 25, crit: 0.16 },
+    expReward: 225,
+    coinReward: 160,
+    skillId: 'wind_combo',
+    soulType: '敏攻系',
+    isHuman: true,
+    martialSoulName: '疾风魔狼',
+    fixedRings: ['yellow'],
+    description: '身法快如疾风的敏攻系魂师，擅长连续压制对手。',
+  },
+  {
+    id: 'duel_tangsan',
+    name: '唐三（客串切磋）',
+    spriteId: 'npc_tangsan',
+    zone: 'academy',
+    levelRange: [20, 20],
+    yearRange: [750, 750],
+    baseStats: { hp: 365, atk: 39, def: 24, spd: 24, crit: 0.16 },
+    expReward: 340,
+    coinReward: 260,
+    skillId: 'vine_bind',
+    soulType: '控制系',
+    isHuman: true,
+    martialSoulName: '蓝银草·双环',
+    fixedRings: ['yellow', 'yellow'],
+    description: '来自圣魂村的神秘双环控制系天才，百年鬼藤与曼陀罗蛇双环加持！',
+  },
+];
+
+export interface ArenaTierDef {
+  id: string;
+  tierName: string;
+  opponentId: string;
+  recommendedLevel: number;
+  requireTierId?: string;
+  firstClearItem?: { id: string; count: number };
+}
+
+export const ARENA_TIERS: ArenaTierDef[] = [
+  {
+    id: 'bronze',
+    tierName: '青铜斗魂',
+    opponentId: 'duel_xiaochenyu',
+    recommendedLevel: 10,
+    firstClearItem: { id: 'hp_potion', count: 2 },
+  },
+  {
+    id: 'silver',
+    tierName: '白银斗魂',
+    opponentId: 'duel_liulong',
+    recommendedLevel: 14,
+    requireTierId: 'bronze',
+    firstClearItem: { id: 'exp_pill', count: 1 },
+  },
+  {
+    id: 'gold',
+    tierName: '黄金斗魂',
+    opponentId: 'duel_lingfeng',
+    recommendedLevel: 17,
+    requireTierId: 'silver',
+    firstClearItem: { id: 'heart_pill', count: 1 },
+  },
+  {
+    id: 'platinum',
+    tierName: '紫金斗魂',
+    opponentId: 'duel_tangsan',
+    recommendedLevel: 20,
+    requireTierId: 'gold',
+    firstClearItem: { id: 'heart_pill', count: 1 },
+  },
 ];
 
 export function getSoulBeastById(id: string): SoulBeastDef {

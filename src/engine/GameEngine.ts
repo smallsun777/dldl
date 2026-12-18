@@ -2,8 +2,13 @@ import { sfx } from '../audio/sfx';
 import { getItemById } from '../data/items';
 import { isTileWalkable, MAPS } from '../data/maps';
 import { getMartialSoulById } from '../data/martialSouls';
-import { getSoulBeastById } from '../data/soulBeasts';
-import { getBattleOpponentSprite, getCharacterSprite } from '../graphics/sprites';
+import { ARENA_TIERS, getSoulBeastById } from '../data/soulBeasts';
+import {
+  drawMartialSoulManifest,
+  getBattleCharacterCanvas,
+  getBattleOpponentSprite,
+  getCharacterSprite,
+} from '../graphics/sprites';
 import { getTileCanvas } from '../graphics/tiles';
 import {
   applyAwakeningToPlayer,
@@ -16,8 +21,10 @@ import {
   BattleState,
   createBattleState,
   getPlayerBattleSkills,
+  isEnemyTelegraphingHeavy,
   performEnemyTurn,
   performPlayerBasicAttack,
+  performPlayerGuard,
   performPlayerItem,
   performPlayerSkill,
 } from '../systems/battle';
@@ -25,12 +32,15 @@ import {
   AbsorbResult,
   attemptRingAbsorption,
   buildPendingRingDrop,
+  equipSoulBone,
   gainExp,
   getNeededRingIndex,
   getRingColor,
   getRingHexColor,
   getTitleByLevel,
   isAtBottleneck,
+  recalcStats,
+  rollSoulBoneDrop,
 } from '../systems/progression';
 import {
   clearSave,
@@ -45,6 +55,7 @@ import {
   syncAutoQuestProgress,
 } from '../systems/quest';
 import {
+  AvatarId,
   Direction,
   GameMapDef,
   GameMode,
@@ -103,10 +114,10 @@ export class GameEngine {
     return loadGame() !== null;
   }
 
-  public startNewGame(name: string): void {
+  public startNewGame(name: string, avatarId: AvatarId = 'swordsman'): void {
     sfx.playUiClick();
     clearSave();
-    this.player = createInitialPlayer(name);
+    this.player = createInitialPlayer(name, avatarId);
     this.initRoamingBeasts('forest_outer');
     this.initRoamingBeasts('forest_deep');
     this.mode = 'explore';
@@ -196,11 +207,62 @@ export class GameEngine {
   }
 
   public closeModalToExplore(): void {
-    if (this.mode === 'shop' || this.mode === 'dialogue' || this.mode === 'quests') {
+    if (
+      this.mode === 'shop' ||
+      this.mode === 'dialogue' ||
+      this.mode === 'quests' ||
+      this.mode === 'character' ||
+      this.mode === 'arena'
+    ) {
       this.dialogue = null;
       this.mode = 'explore';
       this.onUiUpdate();
     }
+  }
+
+  public openCharacterPanel(): void {
+    sfx.playUiClick();
+    this.dialogue = null;
+    this.mode = 'character';
+    this.heldKeys.clear();
+    this.dpadDir = null;
+    this.onUiUpdate();
+  }
+
+  public setAvatar(avatarId: AvatarId): void {
+    sfx.playUiClick();
+    this.player.avatarId = avatarId;
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public equipBone(boneId: string): void {
+    if (equipSoulBone(this.player, boneId)) {
+      sfx.playRingAbsorb();
+      this.showBanner('魂骨已融合装备，属性大幅提升！');
+      saveGame(this.player);
+      this.onUiUpdate();
+    }
+  }
+
+  public openArenaModal(): void {
+    sfx.playUiClick();
+    this.dialogue = null;
+    this.mode = 'arena';
+    this.heldKeys.clear();
+    this.dpadDir = null;
+    this.onUiUpdate();
+  }
+
+  public startArenaChallenge(tierId: string): void {
+    const tier = ARENA_TIERS.find((t) => t.id === tierId);
+    if (!tier) return;
+    if (tier.requireTierId && !this.player.arenaWins.includes(tier.requireTierId)) {
+      sfx.playFail();
+      this.showBanner('请先击败上一阶斗魂对手！');
+      return;
+    }
+    this.startDuelBattle(tier.opponentId);
   }
 
   public openQuestBoard(): void {
@@ -253,6 +315,8 @@ export class GameEngine {
     if (b.playerFlashTimer > 0) b.playerFlashTimer = Math.max(0, b.playerFlashTimer - dt);
     if (b.enemyFlashTimer > 0) b.enemyFlashTimer = Math.max(0, b.enemyFlashTimer - dt);
     if (b.shakeTimer > 0) b.shakeTimer = Math.max(0, b.shakeTimer - dt);
+    if (b.playerLunge > 0) b.playerLunge = Math.max(0, b.playerLunge - 90 * dt);
+    if (b.enemyLunge > 0) b.enemyLunge = Math.max(0, b.enemyLunge - 90 * dt);
 
     b.floatingTexts = b.floatingTexts
       .map((ft) => ({ ...ft, y: ft.y - 18 * dt, ttl: ft.ttl - dt }))
@@ -451,6 +515,45 @@ export class GameEngine {
         this.onUiUpdate();
       } else if (obj.kind === 'sign' && obj.text) {
         this.openDialogue(obj.label, [obj.text]);
+      } else if (obj.kind === 'chest') {
+        if (this.player.openedChests.includes(obj.id)) {
+          this.showBanner('这个宝箱已经被搜刮空了。');
+          return;
+        }
+        this.player.openedChests.push(obj.id);
+        sfx.playRingAbsorb();
+        if (obj.id === 'outer_chest_1') {
+          this.player.coins += 65;
+          this.player.items['hp_potion'] = (this.player.items['hp_potion'] ?? 0) + 1;
+          this.player.items['mp_potion'] = (this.player.items['mp_potion'] ?? 0) + 1;
+          this.showBanner('开启【猎魂补给箱】：获得 65 魂币、金疮药 ×1、回魂丹 ×1！');
+        } else {
+          this.player.coins += 110;
+          this.player.items['heart_pill'] = (this.player.items['heart_pill'] ?? 0) + 1;
+          this.player.items['exp_pill'] = (this.player.items['exp_pill'] ?? 0) + 1;
+          this.showBanner('开启【古林遗迹宝箱】：获得 110 魂币、护心丹 ×1、聚灵草 ×1！');
+        }
+        saveGame(this.player);
+        this.onUiUpdate();
+      } else if (obj.kind === 'herb') {
+        if (this.player.openedChests.includes(obj.id)) {
+          this.showBanner('这株天材地宝已被采摘炼化。');
+          return;
+        }
+        this.player.openedChests.push(obj.id);
+        sfx.playLevelUp();
+        if (obj.id === 'outer_herb_1') {
+          this.player.permBonusHp += 15;
+          recalcStats(this.player, false);
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 15);
+          this.showBanner('采摘炼化【百年灵芝草】：永久提升 最大生命 +15！');
+        } else {
+          this.player.permBonusAtk += 4;
+          recalcStats(this.player, false);
+          this.showBanner('采摘炼化【炽阳朱果】：永久提升 基础攻击 +4！');
+        }
+        saveGame(this.player);
+        this.onUiUpdate();
       }
       return;
     }
@@ -652,6 +755,17 @@ export class GameEngine {
           () => this.openQuestBoard()
         );
       }
+    } else if (npc.role === 'arena_host') {
+      this.openDialogue(
+        npc.name,
+        [
+          '欢迎来到【诺丁城斗魂擂台】！这里汇聚了青铜至紫金四阶魂师高手，包括客串切磋的神秘双环天才！',
+          '击败更高阶斗魂不仅可获得大量经验与魂币，首通更能获赠珍贵丹药。',
+        ],
+        undefined,
+        '⚔ 进入斗魂擂台',
+        () => this.openArenaModal()
+      );
     }
   }
 
@@ -823,6 +937,13 @@ export class GameEngine {
     this.afterPlayerAction();
   }
 
+  public battleActionGuard(): void {
+    if (!this.battle || this.battle.turn !== 'player') return;
+    sfx.playHeal();
+    performPlayerGuard(this.player, this.battle);
+    this.afterPlayerAction();
+  }
+
   public battleActionSkill(entry: AvailableSkillEntry): void {
     if (!this.battle || this.battle.turn !== 'player') return;
     const ok = performPlayerSkill(this.player, this.battle, entry);
@@ -959,6 +1080,9 @@ export class GameEngine {
           this.player.story.step = 'q6_deep_crisis';
           this.player.items['heart_pill'] =
             (this.player.items['heart_pill'] ?? 0) + 1;
+          if (!this.player.arenaWins.includes('bronze')) {
+            this.player.arenaWins.push('bronze');
+          }
           sfx.playLevelUp();
           saveGame(this.player);
           this.openDialogue(
@@ -976,8 +1100,21 @@ export class GameEngine {
         }
       }
 
+      const arenaTier = ARENA_TIERS.find((t) => t.opponentId === b.beast.def.id);
+      let arenaBonusText = '';
+      if (arenaTier && !this.player.arenaWins.includes(arenaTier.id)) {
+        this.player.arenaWins.push(arenaTier.id);
+        if (arenaTier.firstClearItem) {
+          const itemId = arenaTier.firstClearItem.id;
+          const cnt = arenaTier.firstClearItem.count;
+          this.player.items[itemId] = (this.player.items[itemId] ?? 0) + cnt;
+          arenaBonusText = `，首通【${arenaTier.tierName}】赠 ${getItemById(itemId)?.name ?? itemId}×${cnt}`;
+        }
+        sfx.playRingAbsorb();
+      }
+
       this.mode = 'explore';
-      this.showBanner(`切磋获胜！经验 +${expGain}，魂币 +${coinGain}${bountyAlert}`);
+      this.showBanner(`切磋获胜！经验 +${expGain}，魂币 +${coinGain}${arenaBonusText}${bountyAlert}`);
       saveGame(this.player);
       this.onUiUpdate();
       return;
@@ -986,6 +1123,9 @@ export class GameEngine {
     if (b.beast.def.id === 'qiannian_guihu') {
       this.player.story.bossDefeated = true;
     }
+
+    const droppedBone = rollSoulBoneDrop(this.player, b.beast.def);
+    const boneText = droppedBone ? ` 💎掉落魂骨【${droppedBone.name}】！` : '';
 
     const neededRing = getNeededRingIndex(this.player);
     if (neededRing !== null) {
@@ -998,6 +1138,9 @@ export class GameEngine {
       );
       this.battle = null;
       this.mode = 'absorb';
+      if (droppedBone) {
+        this.showBanner(`💎 战利品掉落魂骨【${droppedBone.name}】！`);
+      }
       saveGame(this.player);
       this.onUiUpdate();
       return;
@@ -1010,10 +1153,10 @@ export class GameEngine {
     this.mode = 'explore';
     this.showBanner(
       questSync.advanced && questSync.message
-        ? questSync.message
+        ? `${questSync.message}${boneText}`
         : `击败${b.beast.def.name}！经验 +${expGain}${firstKillTag}，魂币 +${coinGain}${bonusDropText}${
             expRes.levelsGained > 0 ? `（升至 ${this.player.level} 级！）` : ''
-          }${bountyAlert}`
+          }${boneText}${bountyAlert}`
     );
     saveGame(this.player);
     this.onUiUpdate();
@@ -1142,7 +1285,13 @@ export class GameEngine {
 
     for (let y = startRow; y <= endRow; y++) {
       for (let x = startCol; x <= endCol; x++) {
-        const tile = map.tiles[y][x];
+        let tile = map.tiles[y][x];
+        if (tile === 'chest_closed' || tile === 'herb_glow') {
+          const obj = map.interactables.find((o) => o.x === x && o.y === y);
+          if (obj && this.player.openedChests.includes(obj.id)) {
+            tile = tile === 'chest_closed' ? 'chest_open' : 'grass';
+          }
+        }
         const tileCanvas = getTileCanvas(tile, frame);
         ctx.drawImage(
           tileCanvas,
@@ -1198,7 +1347,8 @@ export class GameEngine {
     const playerSprite = getCharacterSprite(
       'player',
       this.player.facing,
-      this.stepFrame
+      this.stepFrame,
+      this.player.avatarId
     );
     ctx.drawImage(playerSprite, px, py);
 
@@ -1249,45 +1399,71 @@ export class GameEngine {
     ctx.fill();
 
     // Orbiting Soul Rings behind Player!
+    const playerX = Math.floor(84 + b.playerLunge);
     const soul = getMartialSoulById(this.player.martialSoulId);
     const hasPossess = b.playerStatuses.some((s) => s.type === 'possess');
+    const hasGuard = b.playerStatuses.some((s) => s.type === 'guard');
     if (hasPossess && soul) {
       ctx.strokeStyle = soul.color;
       ctx.lineWidth = 2;
       ctx.globalAlpha = 0.55 + Math.sin(this.animTime * 8) * 0.25;
       ctx.beginPath();
-      ctx.ellipse(84, 126, 26, 34, 0, 0, Math.PI * 2);
+      ctx.ellipse(playerX, 126, 28, 36, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
 
+    if (hasGuard) {
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.75;
+      ctx.beginPath();
+      ctx.ellipse(playerX, 128, 24, 28, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Martial Soul manifestation behind/beside player
+    if (this.player.awakened && this.player.martialSoulId) {
+      drawMartialSoulManifest(
+        ctx,
+        this.player.martialSoulId,
+        playerX - 28,
+        104,
+        this.animTime,
+        hasPossess
+      );
+    }
+
     this.player.rings.forEach((ring, idx) => {
-      const orbitY = 128 - idx * 11 + Math.sin(this.animTime * 4 + idx) * 2;
+      const orbitY = 132 - idx * 11 + Math.sin(this.animTime * 4 + idx) * 2;
       const isFlashing = b.activeRingFlash === ring.color && b.activeRingTimer > 0;
       ctx.strokeStyle = getRingHexColor(ring.color);
       ctx.lineWidth = isFlashing ? 4 : 2;
       ctx.globalAlpha = isFlashing ? 1 : 0.85;
       ctx.beginPath();
-      ctx.ellipse(84, orbitY, isFlashing ? 34 : 26, isFlashing ? 10 : 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(playerX, orbitY, isFlashing ? 34 : 26, isFlashing ? 10 : 7, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     });
 
-    // Player battle sprite (2x scale = 32x32)
+    // Dedicated 32x32 Player Battle Model (scaled 1.5x = 48x48)
     if (b.playerFlashTimer === 0 || Math.floor(b.playerFlashTimer * 25) % 2 === 0) {
-      const pSprite = getCharacterSprite('player', 'right', 0);
-      ctx.drawImage(pSprite, 68, 118, 32, 32);
+      const pSprite = getBattleCharacterCanvas(this.player.avatarId);
+      const bob = Math.round(Math.sin(this.animTime * 2.5) * 1);
+      ctx.drawImage(pSprite, playerX - 24, 108 + bob, 48, 48);
     }
 
     // Enemy orbiting rings (for human Soul Masters) or ground aura (for beasts)
+    const enemyX = Math.floor(234 - b.enemyLunge);
     if (b.beast.def.isHuman && b.beast.def.fixedRings) {
       b.beast.def.fixedRings.forEach((ringColor, idx) => {
-        const orbitY = 122 - idx * 11 + Math.sin(this.animTime * 4 + idx) * 2;
+        const orbitY = 126 - idx * 11 + Math.sin(this.animTime * 4 + idx) * 2;
         ctx.strokeStyle = getRingHexColor(ringColor);
         ctx.lineWidth = 2;
         ctx.globalAlpha = 0.85;
         ctx.beginPath();
-        ctx.ellipse(234, orbitY, 26, 7, 0, 0, Math.PI * 2);
+        ctx.ellipse(enemyX, orbitY, 26, 7, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.globalAlpha = 1;
       });
@@ -1296,15 +1472,15 @@ export class GameEngine {
       ctx.lineWidth = 2;
       ctx.globalAlpha = 0.5;
       ctx.beginPath();
-      ctx.ellipse(234, 136, 34, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(enemyX, 136, 34, 9, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
 
-    // Enemy sprite (32x32 for human Soul Master, 52x52 for boss, 42x42 for normal beast)
-    const beastSize = b.beast.def.isHuman ? 32 : b.beast.def.isBoss ? 52 : 42;
+    // Enemy sprite (48x48 for human Soul Master, 52x52 for boss, 42x42 for normal beast)
+    const beastSize = b.beast.def.isHuman ? 48 : b.beast.def.isBoss ? 52 : 42;
     const beastBob = b.beast.def.isHuman
-      ? 0
+      ? Math.round(Math.sin(this.animTime * 2.5 + 1) * 1)
       : Math.round(Math.sin(this.animTime * 3.5) * 2);
     if (b.enemyFlashTimer === 0 || Math.floor(b.enemyFlashTimer * 25) % 2 === 0) {
       const eSprite = getBattleOpponentSprite(
@@ -1313,11 +1489,21 @@ export class GameEngine {
       );
       ctx.drawImage(
         eSprite,
-        Math.floor(234 - beastSize / 2),
-        Math.floor((b.beast.def.isHuman ? 144 : 132) - beastSize + beastBob),
+        Math.floor(enemyX - beastSize / 2),
+        Math.floor((b.beast.def.isHuman ? 148 : 132) - beastSize + beastBob),
         beastSize,
         beastSize
       );
+    }
+
+    // Enemy heavy attack telegraph banner
+    if (isEnemyTelegraphingHeavy(b) && b.turn === 'player') {
+      const warnPulse = 0.75 + Math.sin(this.animTime * 8) * 0.25;
+      ctx.fillStyle = `rgba(220, 38, 38, ${warnPulse * 0.85})`;
+      ctx.fillRect(154, 52, 156, 15);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.fillText('⚠ 敌方蓄力重击！建议防御', 162, 63);
     }
 
     // Particles

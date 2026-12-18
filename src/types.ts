@@ -28,6 +28,29 @@ export interface StoryState {
 
 export type Direction = 'down' | 'up' | 'left' | 'right';
 
+export type AvatarId = 'swordsman' | 'flame_boy' | 'jade_girl' | 'silver_girl';
+
+export type SoulBoneSlot = 'torso' | 'arm' | 'leg' | 'external';
+
+export interface SoulBoneDef {
+  id: string;
+  name: string;
+  slot: SoulBoneSlot;
+  rarity: Rarity;
+  sourceBeastId: string;
+  yearsLabel: string;
+  bonusHp: number;
+  bonusMp: number;
+  bonusAtk: number;
+  bonusDef: number;
+  bonusSpd: number;
+  bonusCrit: number;
+  passiveMpRegen?: number;
+  passiveLifesteal?: number;
+  passiveDamageMult?: number;
+  description: string;
+}
+
 export type GameMode =
   | 'title'
   | 'explore'
@@ -36,14 +59,22 @@ export type GameMode =
   | 'shop'
   | 'battle'
   | 'absorb'
-  | 'quests';
+  | 'quests'
+  | 'character'
+  | 'arena';
 
 export interface BountyProgress {
   count: number;
   claimedCount: number;
 }
 
-export type StatusEffectType = 'poison' | 'burn' | 'bind' | 'shield' | 'possess';
+export type StatusEffectType =
+  | 'poison'
+  | 'burn'
+  | 'bind'
+  | 'shield'
+  | 'possess'
+  | 'guard';
 
 export interface StatusEffect {
   type: StatusEffectType;
@@ -191,6 +222,13 @@ export interface PlayerState {
   story: StoryState;
   defeatedSpecies: string[];
   bounties: Record<string, BountyProgress>;
+  avatarId: AvatarId;
+  equippedBones: Partial<Record<SoulBoneSlot, string>>;
+  ownedBones: string[];
+  openedChests: string[];
+  arenaWins: string[];
+  permBonusHp: number;
+  permBonusAtk: number;
 }
 
 export type TileType =
@@ -210,7 +248,10 @@ export type TileType =
   | 'deep_grass'
   | 'ruin_floor'
   | 'ruin_pillar'
-  | 'portal';
+  | 'portal'
+  | 'chest_closed'
+  | 'chest_open'
+  | 'herb_glow';
 
 export interface PortalDef {
   x: number;
@@ -235,14 +276,15 @@ export interface NpcDef {
     | 'traveler'
     | 'master_yu'
     | 'duel_xiao'
-    | 'hall_deacon';
+    | 'hall_deacon'
+    | 'arena_host';
 }
 
 export interface InteractableDef {
   id: string;
   x: number;
   y: number;
-  kind: 'meditate' | 'campfire' | 'sign';
+  kind: 'meditate' | 'campfire' | 'sign' | 'chest' | 'herb';
   label: string;
   text?: string;
 }

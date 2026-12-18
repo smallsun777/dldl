@@ -1,10 +1,12 @@
 import { getMartialSoulById } from '../data/martialSouls';
+import { getSoulBoneById, SOUL_BONES } from '../data/soulBones';
 import { getSoulSkillById } from '../data/soulSkills';
 import {
   PendingRingDrop,
   PlayerState,
   RingColor,
   SoulBeastDef,
+  SoulBoneDef,
   SoulRing,
   SoulSkill,
 } from '../types';
@@ -54,9 +56,57 @@ export function getRingHexColor(color: RingColor): string {
   return '#a855f7';
 }
 
+export function getEquippedBoneTotals(player: PlayerState) {
+  let hp = 0;
+  let mp = 0;
+  let atk = 0;
+  let def = 0;
+  let spd = 0;
+  let crit = 0;
+  let mpRegen = 0;
+  let lifesteal = 0;
+  let damageMult = 1.0;
+
+  for (const boneId of Object.values(player.equippedBones ?? {})) {
+    const bone = getSoulBoneById(boneId);
+    if (!bone) continue;
+    hp += bone.bonusHp;
+    mp += bone.bonusMp;
+    atk += bone.bonusAtk;
+    def += bone.bonusDef;
+    spd += bone.bonusSpd;
+    crit += bone.bonusCrit;
+    mpRegen += bone.passiveMpRegen ?? 0;
+    lifesteal += bone.passiveLifesteal ?? 0;
+    damageMult += bone.passiveDamageMult ?? 0;
+  }
+
+  return { hp, mp, atk, def, spd, crit, mpRegen, lifesteal, damageMult };
+}
+
 export function recalcStats(player: PlayerState, fullRestore = false): void {
   const soul = getMartialSoulById(player.martialSoulId);
-  if (!soul) return;
+  const bones = getEquippedBoneTotals(player);
+  const permHp = player.permBonusHp ?? 0;
+  const permAtk = player.permBonusAtk ?? 0;
+
+  if (!soul) {
+    player.maxHp = 90 + permHp + bones.hp;
+    player.maxMp = 50 + bones.mp;
+    player.baseAtk = 10 + permAtk + bones.atk;
+    player.baseDef = 7 + bones.def;
+    player.baseSpd = 10 + bones.spd;
+    player.critRate = Math.min(0.65, 0.05 + bones.crit);
+    player.expToNext = expForLevel(player.level);
+    if (fullRestore) {
+      player.hp = player.maxHp;
+      player.mp = player.maxMp;
+    } else {
+      player.hp = Math.min(player.hp, player.maxHp);
+      player.mp = Math.min(player.mp, player.maxMp);
+    }
+    return;
+  }
 
   const lvSteps = Math.max(0, player.level - 1);
   const ringYearBonus = player.rings.reduce(
@@ -69,24 +119,45 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
   const rankBonusDef = player.rings.length * 3;
 
   player.maxHp = Math.round(
-    soul.baseStats.hp + lvSteps * soul.growthPerLevel.hp + rankBonusHp + ringYearBonus * 3
+    soul.baseStats.hp +
+      lvSteps * soul.growthPerLevel.hp +
+      rankBonusHp +
+      ringYearBonus * 3 +
+      permHp +
+      bones.hp
   );
   player.maxMp = Math.round(
-    soul.baseStats.mp + lvSteps * soul.growthPerLevel.mp + rankBonusMp + ringYearBonus
+    soul.baseStats.mp +
+      lvSteps * soul.growthPerLevel.mp +
+      rankBonusMp +
+      ringYearBonus +
+      bones.mp
   );
   player.baseAtk = Math.round(
-    soul.baseStats.atk + lvSteps * soul.growthPerLevel.atk + rankBonusAtk + ringYearBonus * 0.6
+    soul.baseStats.atk +
+      lvSteps * soul.growthPerLevel.atk +
+      rankBonusAtk +
+      ringYearBonus * 0.6 +
+      permAtk +
+      bones.atk
   );
   player.baseDef = Math.round(
     soul.baseStats.def +
       lvSteps * soul.growthPerLevel.def +
       rankBonusDef +
-      ringYearBonus * 0.4
+      ringYearBonus * 0.4 +
+      bones.def
   );
   player.baseSpd = Math.round(
-    soul.baseStats.spd + lvSteps * soul.growthPerLevel.spd + player.rings.length * 2
+    soul.baseStats.spd +
+      lvSteps * soul.growthPerLevel.spd +
+      player.rings.length * 2 +
+      bones.spd
   );
-  player.critRate = Math.min(0.45, soul.baseStats.crit + player.rings.length * 0.02);
+  player.critRate = Math.min(
+    0.65,
+    soul.baseStats.crit + player.rings.length * 0.02 + bones.crit
+  );
   player.expToNext = expForLevel(player.level);
 
   if (fullRestore) {
@@ -96,6 +167,43 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
     player.hp = Math.min(player.hp, player.maxHp);
     player.mp = Math.min(player.mp, player.maxMp);
   }
+}
+
+export function equipSoulBone(player: PlayerState, boneId: string): boolean {
+  const bone = getSoulBoneById(boneId);
+  if (!bone || !player.ownedBones.includes(boneId)) return false;
+  player.equippedBones[bone.slot] = bone.id;
+  recalcStats(player, false);
+  return true;
+}
+
+export function rollSoulBoneDrop(
+  player: PlayerState,
+  beastDef: SoulBeastDef,
+  rng: () => number = Math.random
+): SoulBoneDef | null {
+  if (beastDef.isHuman) return null;
+  const candidate = SOUL_BONES.find((b) => b.sourceBeastId === beastDef.id);
+  if (!candidate) return null;
+  if (player.ownedBones.includes(candidate.id)) return null;
+
+  const chanceMap: Record<string, number> = {
+    qiannian_guihu: 1.0,
+    renmianmozhu: 0.45,
+    huoyanmoshi: 0.35,
+    youmingyingbao: 0.35,
+    tiejiagui: 0.28,
+    youminglang: 0.28,
+  };
+  const chance = chanceMap[beastDef.id] ?? 0.25;
+  if (rng() > chance) return null;
+
+  player.ownedBones.push(candidate.id);
+  if (!player.equippedBones[candidate.slot]) {
+    player.equippedBones[candidate.slot] = candidate.id;
+  }
+  recalcStats(player, false);
+  return candidate;
 }
 
 export interface ExpGainResult {

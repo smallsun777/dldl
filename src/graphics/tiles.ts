@@ -317,6 +317,66 @@ function buildTiles(): void {
       })
     );
   }
+
+  // Treasure chest (closed)
+  tileCache.set(
+    'chest_closed',
+    makeTile((ctx) => {
+      ctx.drawImage(tileCache.get('grass')!, 0, 0);
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(2, 4, 12, 10);
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(3, 5, 10, 8);
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(3, 5, 10, 3);
+      // Gold trim & clasp
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(2, 8, 12, 1);
+      ctx.fillRect(4, 4, 1, 10);
+      ctx.fillRect(11, 4, 1, 10);
+      ctx.fillRect(7, 7, 2, 3);
+    })
+  );
+
+  // Treasure chest (open)
+  tileCache.set(
+    'chest_open',
+    makeTile((ctx) => {
+      ctx.drawImage(tileCache.get('grass')!, 0, 0);
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(2, 2, 12, 4);
+      ctx.fillRect(2, 7, 12, 7);
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(3, 3, 10, 2);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(3, 7, 10, 3);
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(3, 10, 10, 3);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(4, 2, 1, 12);
+      ctx.fillRect(11, 2, 1, 12);
+    })
+  );
+
+  // Glowing spirit herb (2 frames)
+  for (let f = 0; f < 2; f++) {
+    tileCache.set(
+      `herb_glow_${f}`,
+      makeTile((ctx) => {
+        ctx.drawImage(tileCache.get('grass')!, 0, 0);
+        ctx.fillStyle = '#16a34a';
+        ctx.fillRect(7, 9, 2, 5);
+        ctx.fillRect(4, 10, 3, 2);
+        ctx.fillRect(9, 10, 3, 2);
+        ctx.fillStyle = f === 0 ? '#facc15' : '#fb7185';
+        ctx.fillRect(5, 5, 6, 4);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(6, 4, 4, 3);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(f === 0 ? 3 : 11, 3, 2, 2);
+      })
+    );
+  }
 }
 
 export function getTileCanvas(tile: TileType, frame: number): HTMLCanvasElement {
@@ -326,5 +386,6 @@ export function getTileCanvas(tile: TileType, frame: number): HTMLCanvasElement 
   if (tile === 'awakening_circle') return tileCache.get(`awakening_circle_${f}`) ?? tileCache.get('stone')!;
   if (tile === 'campfire') return tileCache.get(`campfire_${f}`) ?? tileCache.get('path')!;
   if (tile === 'portal') return tileCache.get(`portal_${f}`) ?? tileCache.get('path')!;
+  if (tile === 'herb_glow') return tileCache.get(`herb_glow_${f}`) ?? tileCache.get('grass')!;
   return tileCache.get(tile) ?? tileCache.get('grass')!;
 }

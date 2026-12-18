@@ -2,10 +2,22 @@ import { sfx } from '../audio/sfx';
 import { ITEMS, getItemById } from '../data/items';
 import { getMartialSoulById } from '../data/martialSouls';
 import { BOUNTY_QUESTS } from '../data/quests';
-import { SOUL_BEASTS } from '../data/soulBeasts';
+import { ARENA_TIERS, getSoulBeastById, SOUL_BEASTS } from '../data/soulBeasts';
+import {
+  getSoulBoneById,
+  getSoulBoneSlotLabel,
+  SOUL_BONES,
+} from '../data/soulBones';
 import { GameEngine, VIEWPORT_H, VIEWPORT_W } from '../engine/GameEngine';
 import {
+  AVATAR_LIST,
+  drawAvatarPreview,
+  getAvatarDef,
+} from '../graphics/sprites';
+import { isEnemyTelegraphingHeavy } from '../systems/battle';
+import {
   calcAbsorptionRate,
+  getEquippedBoneTotals,
   getRingColorLabel,
   getRingHexColor,
   getTitleByLevel,
@@ -18,6 +30,7 @@ import {
   getQuestProgressSummary,
 } from '../systems/quest';
 import { exportSaveCode, importSaveCode, saveGame } from '../systems/save';
+import { AvatarId, SoulBoneSlot } from '../types';
 
 export class UIManager {
   private root: HTMLElement;
@@ -28,6 +41,7 @@ export class UIManager {
   private bannerEl!: HTMLElement;
   private battleSubmenu: 'root' | 'skills' | 'items' = 'root';
   private useHeartPillChecked = false;
+  private selectedAvatar: AvatarId = 'swordsman';
   private lastMode = '';
 
   constructor(root: HTMLElement, engine: GameEngine) {
@@ -46,6 +60,7 @@ export class UIManager {
               <span class="brand-sub">独立魂师 · 1~20级原型</span>
             </div>
             <div class="top-actions">
+              <button id="btn-char-top" class="btn-mini">👤 角色/魂骨</button>
               <button id="btn-quests-top" class="btn-mini">📜 任务板</button>
               <button id="btn-mute" class="btn-mini">🔊 音效</button>
               <button id="btn-save-io" class="btn-mini">💾 存档码</button>
@@ -93,6 +108,15 @@ export class UIManager {
   }
 
   private bindStaticEvents(): void {
+    const charTopBtn = this.root.querySelector('#btn-char-top') as HTMLButtonElement;
+    charTopBtn.addEventListener('click', () => {
+      if (this.engine.mode === 'explore') {
+        this.engine.openCharacterPanel();
+      } else if (this.engine.mode === 'character') {
+        this.engine.closeModalToExplore();
+      }
+    });
+
     const questsTopBtn = this.root.querySelector('#btn-quests-top') as HTMLButtonElement;
     questsTopBtn.addEventListener('click', () => {
       if (this.engine.mode === 'explore') {
@@ -155,6 +179,25 @@ export class UIManager {
     const interactBtn = this.root.querySelector('#btn-interact') as HTMLButtonElement;
     interactBtn.addEventListener('click', () => {
       this.engine.handleActionKey();
+    });
+  }
+
+  public updatePreviews(time: number): void {
+    const charCanvas = this.overlayEl.querySelector('#char-preview-canvas') as HTMLCanvasElement | null;
+    if (charCanvas) {
+      drawAvatarPreview(
+        charCanvas,
+        this.engine.player.avatarId,
+        this.engine.player.awakened ? this.engine.player.martialSoulId : null,
+        this.engine.player.rings,
+        time
+      );
+    }
+
+    this.overlayEl.querySelectorAll('.avatar-thumb-canvas').forEach((el) => {
+      const c = el as HTMLCanvasElement;
+      const avId = c.dataset.avatar as AvatarId;
+      drawAvatarPreview(c, avId, null, [], time);
     });
   }
 
@@ -359,12 +402,25 @@ export class UIManager {
     if (mode === 'title') {
       this.overlayEl.classList.remove('battle-dock');
       const hasSave = this.engine.hasSavedGame();
+      const avatarCards = AVATAR_LIST.map(
+        (av) => `
+          <button type="button" class="avatar-pick ${
+            this.selectedAvatar === av.id ? 'selected' : ''
+          }" data-avatar="${av.id}">
+            <canvas class="avatar-thumb-canvas" data-avatar="${av.id}" width="48" height="48"></canvas>
+            <div class="avatar-pick-name">${av.name}</div>
+            <div class="avatar-pick-tag">${av.tag}</div>
+          </button>
+        `
+      ).join('');
+
       this.overlayEl.innerHTML = `
-        <div class="modal-card title-card">
+        <div class="modal-card title-card wide-title">
           <div class="title-emblem">✦ 斗罗像素录 ✦</div>
-          <p class="title-desc">独立魂师开局 · 纯随机武魂觉醒 · 猎杀魂兽吸收魂环</p>
+          <p class="title-desc">独立魂师 · 1~20级主线、魂骨、斗魂擂台与随机觉醒</p>
+          <div class="avatar-grid">${avatarCards}</div>
           <div class="field-row">
-            <label for="hero-name">你的魂师名号：</label>
+            <label for="hero-name">魂师名号：</label>
             <input id="hero-name" type="text" maxlength="10" value="${this.escapeHtml(this.engine.player.name)}" />
           </div>
           <div class="modal-actions">
@@ -379,12 +435,21 @@ export class UIManager {
       `;
 
       const nameInput = this.overlayEl.querySelector('#hero-name') as HTMLInputElement;
+      this.overlayEl.querySelectorAll('.avatar-pick').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.selectedAvatar = (btn as HTMLElement).dataset.avatar as AvatarId;
+          this.overlayEl.querySelectorAll('.avatar-pick').forEach((b) =>
+            b.classList.toggle('selected', (b as HTMLElement).dataset.avatar === this.selectedAvatar)
+          );
+        });
+      });
       this.overlayEl.querySelector('#btn-start-new')?.addEventListener('click', () => {
-        this.engine.startNewGame(nameInput.value);
+        this.engine.startNewGame(nameInput.value, this.selectedAvatar);
       });
       this.overlayEl.querySelector('#btn-continue')?.addEventListener('click', () => {
         this.engine.continueSavedGame();
       });
+      this.updatePreviews(0);
       return;
     }
 
@@ -579,6 +644,172 @@ export class UIManager {
       return;
     }
 
+    if (mode === 'character') {
+      this.overlayEl.classList.remove('battle-dock');
+      const p = this.engine.player;
+      const av = getAvatarDef(p.avatarId);
+      const soul = getMartialSoulById(p.martialSoulId);
+      const bones = getEquippedBoneTotals(p);
+      const slots: SoulBoneSlot[] = ['torso', 'arm', 'leg', 'external'];
+
+      const slotHtml = slots
+        .map((slot) => {
+          const equippedId = p.equippedBones[slot];
+          const bone = getSoulBoneById(equippedId);
+          return `
+            <div class="bone-slot ${bone ? 'filled' : ''}">
+              <div class="bone-slot-label">${getSoulBoneSlotLabel(slot)}</div>
+              <div class="bone-slot-name">${bone ? bone.name : '（未融合）'}</div>
+              ${bone ? `<div class="bone-slot-desc">${bone.description}</div>` : ''}
+            </div>
+          `;
+        })
+        .join('');
+
+      const ownedHtml =
+        p.ownedBones.length === 0
+          ? `<div class="bone-empty">暂未获得魂骨。猎杀幽冥狼、铁甲龟、火焰魔狮、幽冥影豹、人面魔蛛（外附八蛛矛）、千年鬼虎（必掉）均有机会掉落！</div>`
+          : p.ownedBones
+              .map((id) => {
+                const b = getSoulBoneById(id);
+                if (!b) return '';
+                const isEq = p.equippedBones[b.slot] === b.id;
+                return `
+                  <div class="owned-bone-row">
+                    <div>
+                      <strong>${b.name}</strong> <span class="tag">${getSoulBoneSlotLabel(b.slot)}</span>
+                      <div class="bone-slot-desc">${b.description}</div>
+                    </div>
+                    <button class="btn-equip-bone" data-bone="${b.id}" ${isEq ? 'disabled' : ''}>
+                      ${isEq ? '已装备' : '装备'}
+                    </button>
+                  </div>
+                `;
+              })
+              .join('');
+
+      const avatarBtns = AVATAR_LIST.map(
+        (a) =>
+          `<button class="avatar-mini-btn ${a.id === p.avatarId ? 'active' : ''}" data-set-avatar="${a.id}">${a.name}</button>`
+      ).join('');
+
+      this.overlayEl.innerHTML = `
+        <div class="modal-card char-modal">
+          <div class="shop-header">
+            <span>👤 魂师档案 · 武魂建模与魂骨</span>
+            <span class="coins-pill">${av.name}</span>
+          </div>
+
+          <div class="char-grid">
+            <div class="char-left">
+              <div class="preview-stage">
+                <canvas id="char-preview-canvas" width="96" height="96"></canvas>
+              </div>
+              <div class="char-soul-line">
+                武魂：<strong>${soul ? soul.name : '未觉醒'}</strong> · 魂环 ${p.rings.length}/2
+              </div>
+              <div class="avatar-switch-row">${avatarBtns}</div>
+              <div class="char-bonus-box">
+                <div>天材地宝永久加成：生命 +${p.permBonusHp} · 攻击 +${p.permBonusAtk}</div>
+                <div>魂骨总加成：HP+${bones.hp} 攻+${bones.atk} 防+${bones.def} 速+${bones.spd}</div>
+                ${bones.mpRegen > 0 ? `<div class="safe">被动：每回合回复 ${bones.mpRegen} MP</div>` : ''}
+                ${bones.lifesteal > 0 ? `<div class="safe">被动：造成伤害 ${Math.round(bones.lifesteal * 100)}% 吸血</div>` : ''}
+                ${bones.damageMult > 1 ? `<div class="safe">被动：全伤害 +${Math.round((bones.damageMult - 1) * 100)}%</div>` : ''}
+              </div>
+            </div>
+
+            <div class="char-right">
+              <div class="qb-section-title">已装备魂骨槽位</div>
+              <div class="bone-slots-grid">${slotHtml}</div>
+              <div class="qb-section-title">魂骨仓库（${p.ownedBones.length}/${SOUL_BONES.length}）</div>
+              <div class="owned-bones-list">${ownedHtml}</div>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button id="btn-close-char" class="btn-secondary">关闭 [Esc]</button>
+          </div>
+        </div>
+      `;
+
+      this.overlayEl.querySelectorAll('[data-set-avatar]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const avId = (btn as HTMLElement).dataset.setAvatar as AvatarId;
+          this.engine.setAvatar(avId);
+        });
+      });
+      this.overlayEl.querySelectorAll('.btn-equip-bone').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const boneId = (btn as HTMLElement).dataset.bone!;
+          this.engine.equipBone(boneId);
+        });
+      });
+      this.overlayEl.querySelector('#btn-close-char')?.addEventListener('click', () => {
+        this.engine.closeModalToExplore();
+      });
+      this.updatePreviews(0);
+      return;
+    }
+
+    if (mode === 'arena') {
+      this.overlayEl.classList.remove('battle-dock');
+      const p = this.engine.player;
+      const latestTier = [...ARENA_TIERS]
+        .reverse()
+        .find((t) => p.arenaWins.includes(t.id));
+
+      const rows = ARENA_TIERS.map((tier) => {
+        const opp = getSoulBeastById(tier.opponentId);
+        const cleared = p.arenaWins.includes(tier.id);
+        const unlocked =
+          !tier.requireTierId || p.arenaWins.includes(tier.requireTierId);
+        const itemLabel = tier.firstClearItem
+          ? ` · 首通赠 ${getItemById(tier.firstClearItem.id)?.name ?? ''}×${tier.firstClearItem.count}`
+          : '';
+        return `
+          <div class="bounty-row ${cleared ? 'ready' : ''}">
+            <div class="bounty-main">
+              <div class="bounty-title">
+                <span class="bounty-tag ${cleared ? 'mile' : 'rep'}">${tier.tierName}</span>
+                ${opp.name}（Lv.${opp.levelRange[0]} · ${opp.martialSoulName ?? ''}）
+              </div>
+              <div class="bounty-desc">${opp.description}（建议 Lv.${tier.recommendedLevel}+）</div>
+              <div class="bounty-reward">奖励：+${opp.expReward} 经验 · +${opp.coinReward} 魂币${cleared ? '（已首通）' : itemLabel}</div>
+            </div>
+            <div class="bounty-act">
+              <button class="btn-claim-bounty" data-arena-tier="${tier.id}" ${!unlocked ? 'disabled' : ''}>
+                ${!unlocked ? '未解锁' : cleared ? '再次挑战' : '⚔ 挑战'}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      this.overlayEl.innerHTML = `
+        <div class="modal-card quests-modal">
+          <div class="shop-header">
+            <span>⚔ 诺丁城斗魂擂台</span>
+            <span class="coins-pill">当前段位：${latestTier ? latestTier.tierName : '无段位'}</span>
+          </div>
+          <div class="bounty-list" style="max-height: 260px;">${rows}</div>
+          <div class="modal-actions">
+            <button id="btn-close-arena" class="btn-secondary">离开擂台 [Esc]</button>
+          </div>
+        </div>
+      `;
+
+      this.overlayEl.querySelectorAll('[data-arena-tier]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = (btn as HTMLElement).dataset.arenaTier!;
+          this.engine.startArenaChallenge(id);
+        });
+      });
+      this.overlayEl.querySelector('#btn-close-arena')?.addEventListener('click', () => {
+        this.engine.closeModalToExplore();
+      });
+      return;
+    }
+
     if (mode === 'absorb' && this.engine.pendingDrop) {
       this.overlayEl.classList.remove('battle-dock');
       const drop = this.engine.pendingDrop;
@@ -647,11 +878,13 @@ export class UIManager {
       const soul = getMartialSoulById(this.engine.player.martialSoulId);
 
       let rightPanelHtml = '';
+      const telegraphing = isEnemyTelegraphingHeavy(b);
       if (this.battleSubmenu === 'root') {
         rightPanelHtml = `
-          <div class="battle-btn-grid">
-            <button id="bat-basic" class="bat-btn primary" ${!isPlayerTurn ? 'disabled' : ''}>⚔ ${soul?.basicAttackName ?? '普攻'} <small>+8魂力</small></button>
+          <div class="battle-btn-grid five">
+            <button id="bat-basic" class="bat-btn primary" ${!isPlayerTurn ? 'disabled' : ''}>⚔ ${soul?.basicAttackName ?? '普攻'} <small>+8MP</small></button>
             <button id="bat-skills" class="bat-btn" ${!isPlayerTurn ? 'disabled' : ''}>✨ 武魂技</button>
+            <button id="bat-guard" class="bat-btn ${telegraphing ? 'guard-pulse' : ''}" ${!isPlayerTurn ? 'disabled' : ''}>🛡 防御蓄力 <small>+22MP</small></button>
             <button id="bat-items" class="bat-btn" ${!isPlayerTurn ? 'disabled' : ''}>💊 丹药</button>
             <button id="bat-flee" class="bat-btn" ${!isPlayerTurn ? 'disabled' : ''}>💨 撤退</button>
           </div>
@@ -703,6 +936,9 @@ export class UIManager {
 
       this.overlayEl.querySelector('#bat-basic')?.addEventListener('click', () => {
         this.engine.battleActionBasic();
+      });
+      this.overlayEl.querySelector('#bat-guard')?.addEventListener('click', () => {
+        this.engine.battleActionGuard();
       });
       this.overlayEl.querySelector('#bat-skills')?.addEventListener('click', () => {
         this.battleSubmenu = 'skills';

@@ -8,7 +8,7 @@ import {
   StatusEffect,
   VfxType,
 } from '../types';
-import { getRingColor } from './progression';
+import { getEquippedBoneTotals, getRingColor } from './progression';
 
 export interface FloatingText {
   text: string;
@@ -40,6 +40,8 @@ export interface BattleState {
   playerFlashTimer: number;
   enemyFlashTimer: number;
   shakeTimer: number;
+  playerLunge: number;
+  enemyLunge: number;
   floatingTexts: FloatingText[];
   particles: BattleParticle[];
 }
@@ -91,9 +93,15 @@ export function createBattleState(
     playerFlashTimer: 0,
     enemyFlashTimer: 0,
     shakeTimer: 0,
+    playerLunge: 0,
+    enemyLunge: 0,
     floatingTexts: [],
     particles: [],
   };
+}
+
+export function isEnemyTelegraphingHeavy(battle: BattleState): boolean {
+  return battle.beast.cooldownTurn % 3 === 2;
 }
 
 export interface AvailableSkillEntry {
@@ -240,11 +248,18 @@ export function performPlayerBasicAttack(
 ): void {
   const soul = getMartialSoulById(player.martialSoulId);
   const atkName = soul?.basicAttackName ?? '普通攻击';
+  const bones = getEquippedBoneTotals(player);
   const atk = getEffectivePlayerAtk(player, battle);
-  const { dmg, isCrit } = computeDamage(atk, battle.beast.defStat, 1.0, player.critRate);
+  const { dmg, isCrit } = computeDamage(
+    atk,
+    battle.beast.defStat,
+    bones.damageMult,
+    player.critRate
+  );
 
   battle.beast.hp = Math.max(0, battle.beast.hp - dmg);
   player.mp = Math.min(player.maxMp, player.mp + 8);
+  battle.playerLunge = 18;
   battle.enemyFlashTimer = 0.25;
   battle.shakeTimer = 0.18;
   spawnVfxParticles(battle, 'slash', 236, 108);
@@ -255,12 +270,40 @@ export function performPlayerBasicAttack(
     72,
     isCrit ? '#facc15' : '#ffffff'
   );
-  pushLog(battle, `你使用【${atkName}】，造成 ${dmg} 点伤害并回复 8 魂力。`);
+  let stealNote = '';
+  if (bones.lifesteal > 0) {
+    const heal = Math.max(2, Math.round(dmg * bones.lifesteal));
+    player.hp = Math.min(player.maxHp, player.hp + heal);
+    addFloating(battle, `+${heal}`, 72, 92, '#4ade80');
+    stealNote = `，外附魂骨吸血 +${heal}`;
+  }
+  pushLog(battle, `你使用【${atkName}】，造成 ${dmg} 点伤害并回复 8 魂力${stealNote}。`);
 
   if (battle.beast.hp <= 0) {
     battle.outcome = 'win';
     battle.turn = 'over';
   }
+}
+
+export function performPlayerGuard(
+  player: PlayerState,
+  battle: BattleState
+): void {
+  upsertStatus(battle.playerStatuses, {
+    type: 'guard',
+    turns: 2,
+    value: 0.45,
+  });
+  const mpGain = 22;
+  const hpGain = Math.max(5, Math.round(player.maxHp * 0.1));
+  player.mp = Math.min(player.maxMp, player.mp + mpGain);
+  player.hp = Math.min(player.maxHp, player.hp + hpGain);
+  spawnVfxParticles(battle, 'shield', 84, 118);
+  addFloating(battle, `防御 +${mpGain}MP`, 52, 78, '#facc15');
+  pushLog(
+    battle,
+    `你沉气格挡蓄力！下回合受击减伤 45%，回复 ${hpGain} 生命与 ${mpGain} 魂力。`
+  );
 }
 
 export function performPlayerSkill(
@@ -310,6 +353,7 @@ export function performPlayerSkill(
     return true;
   }
 
+  const bones = getEquippedBoneTotals(player);
   const atk = getEffectivePlayerAtk(player, battle);
   const hits = skill.hitCount ?? 1;
   let totalDmg = 0;
@@ -319,7 +363,7 @@ export function performPlayerSkill(
     const { dmg, isCrit } = computeDamage(
       atk,
       battle.beast.defStat,
-      skill.powerMultiplier,
+      skill.powerMultiplier * bones.damageMult,
       player.critRate + (skill.vfxType === 'shadow' ? 0.1 : 0)
     );
     totalDmg += dmg;
@@ -327,6 +371,7 @@ export function performPlayerSkill(
   }
 
   battle.beast.hp = Math.max(0, battle.beast.hp - totalDmg);
+  battle.playerLunge = 22;
   battle.enemyFlashTimer = 0.3;
   battle.shakeTimer = 0.25;
   spawnVfxParticles(battle, skill.vfxType, 236, 108);
@@ -337,6 +382,11 @@ export function performPlayerSkill(
     72,
     anyCrit ? '#facc15' : '#fb7185'
   );
+  if (bones.lifesteal > 0) {
+    const heal = Math.max(2, Math.round(totalDmg * bones.lifesteal));
+    player.hp = Math.min(player.maxHp, player.hp + heal);
+    addFloating(battle, `+${heal}`, 72, 92, '#4ade80');
+  }
 
   let statusNote = '';
   if (battle.beast.hp > 0 && skill.effectChance > 0 && Math.random() < skill.effectChance) {
@@ -483,6 +533,12 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
   );
 
   let remainingDmg = dmg;
+  const guard = hasStatus(battle.playerStatuses, 'guard');
+  if (guard) {
+    remainingDmg = Math.max(1, Math.round(remainingDmg * (1 - guard.value)));
+    battle.playerStatuses = battle.playerStatuses.filter((s) => s.type !== 'guard');
+  }
+
   const shield = hasStatus(battle.playerStatuses, 'shield');
   if (shield && shield.value > 0) {
     const absorbed = Math.min(shield.value, remainingDmg);
@@ -494,27 +550,34 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
   }
 
   player.hp = Math.max(0, player.hp - remainingDmg);
+  battle.enemyLunge = 18;
   battle.playerFlashTimer = 0.25;
   battle.shakeTimer = 0.2;
   spawnVfxParticles(battle, useHeavy ? 'fire' : 'slash', 84, 118);
   addFloating(
     battle,
-    remainingDmg === 0 ? '护盾抵挡!' : `${isCrit ? '痛击!' : ''}-${remainingDmg}`,
+    remainingDmg === 0 ? '护盾抵挡!' : `${guard ? '格挡!' : isCrit ? '痛击!' : ''}-${remainingDmg}`,
     66,
     78,
-    remainingDmg === 0 ? '#facc15' : '#ef4444'
+    remainingDmg === 0 ? '#facc15' : guard ? '#7dd3fc' : '#ef4444'
   );
+  const heavyHumanSkills: Record<string, string> = {
+    duel_xiaochenyu: '施展第一魂技【狼爪破空】',
+    duel_liulong: '施展第一魂技【烈焰穿云枪】',
+    duel_lingfeng: '施展第一魂技【疾风狼牙破】',
+    duel_tangsan: '施展双环控制技【蓝银缠绕·破】',
+  };
   const moveName = battle.beast.def.isHuman
     ? useHeavy
-      ? '施展第一魂技【狼爪破空】'
+      ? heavyHumanSkills[battle.beast.def.id] ?? '施展魂技猛攻'
       : '挥拳突袭'
     : useHeavy
-      ? '狂暴扑击'
+      ? '狂暴蓄力重击'
       : '发起攻击';
   pushLog(
     battle,
     `${battle.beast.def.name}${moveName}，造成 ${remainingDmg} 点伤害${
-      remainingDmg < dmg ? `（护盾吸收 ${dmg - remainingDmg}）` : ''
+      remainingDmg < dmg ? `（防御/护盾减免 ${dmg - remainingDmg}）` : ''
     }！`
   );
 
@@ -522,6 +585,10 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
     battle.outcome = 'lose';
     battle.turn = 'over';
   } else {
+    const bones = getEquippedBoneTotals(player);
+    if (bones.mpRegen > 0) {
+      player.mp = Math.min(player.maxMp, player.mp + bones.mpRegen);
+    }
     battle.turn = 'player';
   }
 }
