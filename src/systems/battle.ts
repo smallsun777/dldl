@@ -1,7 +1,9 @@
 import { getMartialSoulById } from '../data/martialSouls';
+import { createOwnedPet, getPetDefForBeast } from '../data/pets';
 import { getSoulBeastById } from '../data/soulBeasts';
 import {
   BattleBeastInstance,
+  OwnedPet,
   PlayerState,
   RingColor,
   SoulSkill,
@@ -31,9 +33,11 @@ export interface BattleParticle {
 export interface BattleState {
   beast: BattleBeastInstance;
   roamingUid: string;
+  towerFloor?: number;
+  capturedPet?: OwnedPet;
   playerStatuses: StatusEffect[];
   turn: 'player' | 'enemy' | 'busy' | 'over';
-  outcome: 'none' | 'win' | 'lose' | 'fled';
+  outcome: 'none' | 'win' | 'lose' | 'fled' | 'captured';
   logs: string[];
   activeRingFlash: RingColor | null;
   activeRingTimer: number;
@@ -53,8 +57,8 @@ export function createBattleBeast(
 ): BattleBeastInstance {
   const def = getSoulBeastById(beastId);
   const lvOffset = Math.max(0, level - def.levelRange[0]);
-  const yearFactor = 1 + Math.min(0.35, years / 2400);
-  const maxHp = Math.round((def.baseStats.hp + lvOffset * 18) * yearFactor);
+  const yearFactor = 1 + Math.min(0.45, Math.log10(Math.max(10, years)) * 0.08);
+  const maxHp = Math.round((def.baseStats.hp + lvOffset * 20) * yearFactor);
   return {
     def,
     level,
@@ -62,8 +66,8 @@ export function createBattleBeast(
     color: getRingColor(years),
     hp: maxHp,
     maxHp,
-    atk: Math.round((def.baseStats.atk + lvOffset * 2.7) * yearFactor),
-    defStat: Math.round(def.baseStats.def + lvOffset * 1.5),
+    atk: Math.round((def.baseStats.atk + lvOffset * 2.9) * yearFactor),
+    defStat: Math.round(def.baseStats.def + lvOffset * 1.6),
     spd: Math.round(def.baseStats.spd + lvOffset * 1.4),
     crit: def.baseStats.crit,
     statuses: [],
@@ -75,15 +79,19 @@ export function createBattleState(
   roamingUid: string,
   beastId: string,
   level: number,
-  years: number
+  years: number,
+  towerFloor?: number
 ): BattleState {
   const beast = createBattleBeast(beastId, level, years);
   const logs = beast.def.isHuman
     ? [`${beast.def.name}（${beast.def.martialSoulName ?? '魂师'} · Lv.${beast.level}）请求切磋！`]
-    : [`遭遇 ${beast.years} 年【${beast.def.name}】（Lv.${beast.level}）！`];
+    : [
+        `${towerFloor ? `【试炼塔第 ${towerFloor} 层】` : ''}遭遇 ${beast.years} 年【${beast.def.name}】（Lv.${beast.level}）！`,
+      ];
   return {
     beast,
     roamingUid,
+    towerFloor,
     playerStatuses: [],
     turn: 'player',
     outcome: 'none',
@@ -106,7 +114,7 @@ export function isEnemyTelegraphingHeavy(battle: BattleState): boolean {
 
 export interface AvailableSkillEntry {
   kind: 'possess' | 'innate' | 'ring';
-  ringIndex?: 1 | 2;
+  ringIndex?: 1 | 2 | 3 | 4 | 5;
   ringColor?: RingColor;
   skill: SoulSkill;
   affinityMatched?: boolean;
@@ -282,7 +290,117 @@ export function performPlayerBasicAttack(
   if (battle.beast.hp <= 0) {
     battle.outcome = 'win';
     battle.turn = 'over';
+  } else {
+    performPetAssist(player, battle);
   }
+}
+
+export function performPetAssist(player: PlayerState, battle: BattleState): void {
+  if (!player.activePetUid || battle.outcome !== 'none') return;
+  const pet = player.pets.find((p) => p.uid === player.activePetUid);
+  if (!pet) return;
+
+  if (pet.role === 'heal') {
+    const heal = Math.max(8, Math.round(pet.atk * 1.45));
+    player.hp = Math.min(player.maxHp, player.hp + heal);
+    addFloating(battle, `+${heal}`, 50, 95, '#4ade80');
+    pushLog(battle, `魂灵【${pet.name}】施展${pet.skillName}，为主人恢复 ${heal} 生命！`);
+  } else if (pet.role === 'mp') {
+    const mpHeal = Math.max(8, Math.round(pet.atk * 0.9));
+    player.mp = Math.min(player.maxMp, player.mp + mpHeal);
+    addFloating(battle, `+${mpHeal}MP`, 50, 95, '#38bdf8');
+    pushLog(battle, `魂灵【${pet.name}】施展${pet.skillName}，为主人回复 ${mpHeal} 魂力！`);
+  } else {
+    const { dmg } = computeDamage(pet.atk * 1.15, battle.beast.defStat * 0.6, 1.0, 0.12);
+    battle.beast.hp = Math.max(0, battle.beast.hp - dmg);
+    addFloating(battle, `宠-${dmg}`, 220, 96, pet.color);
+    let extra = '';
+    if (pet.role === 'control' && Math.random() < 0.28 && battle.beast.hp > 0) {
+      upsertStatus(battle.beast.statuses, { type: 'bind', turns: 1, value: 0 });
+      extra = '（目标被定身！）';
+    }
+    pushLog(battle, `魂灵【${pet.name}】协同【${pet.skillName}】造成 ${dmg} 伤害${extra}`);
+    if (battle.beast.hp <= 0) {
+      battle.outcome = 'win';
+      battle.turn = 'over';
+    }
+  }
+}
+
+export function attemptCapturePet(
+  player: PlayerState,
+  battle: BattleState
+): { ok: boolean; captured: boolean; message: string } {
+  if (battle.beast.def.isHuman) {
+    return { ok: false, captured: false, message: '不能收服人类魂师为魂灵！' };
+  }
+  if (battle.towerFloor) {
+    return { ok: false, captured: false, message: '试炼塔投影无法收服为魂灵！' };
+  }
+  if (battle.beast.def.id === 'titian_juyuan') {
+    return { ok: false, captured: false, message: '泰坦巨猿意志过于恐怖，无法契约收服！' };
+  }
+  const hpPct = battle.beast.hp / Math.max(1, battle.beast.maxHp);
+  if (hpPct > 0.6) {
+    pushLog(battle, '目标生命高于 60%，先削弱它再尝试收服魂灵！');
+    return { ok: false, captured: false, message: '需将魂兽生命削弱至 60% 以下！' };
+  }
+
+  let usedBead = false;
+  if ((player.items['soul_seal'] ?? 0) > 0) {
+    player.items['soul_seal'] -= 1;
+    usedBead = true;
+  }
+
+  const rate = Math.min(0.95, 0.35 + (0.6 - hpPct) * 0.7 + (usedBead ? 0.32 : 0));
+  if (Math.random() <= rate) {
+    const petDef = getPetDefForBeast(battle.beast.def.id);
+    const pet = createOwnedPet(petDef.id, Math.max(1, Math.min(player.level, battle.beast.level)));
+    player.pets.push(pet);
+    if (!player.activePetUid) {
+      player.activePetUid = pet.uid;
+    }
+    battle.capturedPet = pet;
+    battle.outcome = 'captured';
+    battle.turn = 'over';
+    spawnVfxParticles(battle, 'light', 236, 108);
+    pushLog(battle, `契约成功！收服了 ${pet.quality}级魂灵【${pet.name}】（悟性 ${pet.aptitude}）！`);
+    return { ok: true, captured: true, message: `收服成功！获得【${pet.name}】！` };
+  }
+
+  pushLog(
+    battle,
+    `收服失败！${usedBead ? '契约珠碎裂，' : '可备好【魂灵契约珠】提升成功率，'}魂兽挣脱了束缚！`
+  );
+  return { ok: true, captured: false, message: '魂兽挣脱了契约！' };
+}
+
+export function chooseAutoBattleAction(
+  player: PlayerState,
+  battle: BattleState
+): { type: 'guard' } | { type: 'skill'; entry: AvailableSkillEntry } | { type: 'basic' } {
+  if (isEnemyTelegraphingHeavy(battle) && player.hp < player.maxHp * 0.6) {
+    return { type: 'guard' };
+  }
+  const skills = getPlayerBattleSkills(player);
+  const needsHeal = player.hp < player.maxHp * 0.52;
+  if (needsHeal) {
+    const healSkill = skills.find(
+      (s) => s.skill.target === 'self' && s.kind !== 'possess' && player.mp >= s.skill.mpCost
+    );
+    if (healSkill) return { type: 'skill', entry: healSkill };
+  }
+  // Prefer highest power ring or innate offensive skill
+  const offensive = skills
+    .filter((s) => s.skill.target === 'enemy' && player.mp >= s.skill.mpCost)
+    .sort((a, b) => b.skill.powerMultiplier - a.skill.powerMultiplier);
+  if (offensive.length > 0) {
+    return { type: 'skill', entry: offensive[0] };
+  }
+  if (player.mp < 14) {
+    return { type: 'basic' };
+  }
+  return { type: 'basic' };
 }
 
 export function performPlayerGuard(
@@ -430,6 +548,8 @@ export function performPlayerSkill(
   if (battle.beast.hp <= 0) {
     battle.outcome = 'win';
     battle.turn = 'over';
+  } else {
+    performPetAssist(player, battle);
   }
   return true;
 }
@@ -566,6 +686,10 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
     duel_liulong: '施展第一魂技【烈焰穿云枪】',
     duel_lingfeng: '施展第一魂技【疾风狼牙破】',
     duel_tangsan: '施展双环控制技【蓝银缠绕·破】',
+    duel_zhaowuji: '施展第三魂技【重力挤压·明王怒】',
+    duel_daimubai: '施展第三魂技【白虎金刚变】',
+    duel_dugubo: '施展碧磷蛇皇技【碧磷迷阵】',
+    duel_huliena: '施展黄金一代杀招【妖狐倾城斩】',
   };
   const moveName = battle.beast.def.isHuman
     ? useHeavy

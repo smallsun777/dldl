@@ -1,10 +1,19 @@
 import { sfx } from '../audio/sfx';
+import {
+  attemptEnhanceGear,
+  createOwnedGear,
+  getGearDefById,
+} from '../data/equipment';
 import { getItemById } from '../data/items';
 import { isTileWalkable, MAPS } from '../data/maps';
 import { getMartialSoulById } from '../data/martialSouls';
+import { createOwnedPet, gainActivePetExp, rebirthOwnedPet } from '../data/pets';
+import { getCurrentQuest } from '../systems/quest';
 import { ARENA_TIERS, getSoulBeastById } from '../data/soulBeasts';
+import { getTowerFloor } from '../data/tower';
 import {
   drawMartialSoulManifest,
+  drawPetCompanion,
   getBattleCharacterCanvas,
   getBattleOpponentSprite,
   getCharacterSprite,
@@ -16,9 +25,11 @@ import {
   rollAwakening,
 } from '../systems/awakening';
 import {
+  attemptCapturePet,
   attemptFlee,
   AvailableSkillEntry,
   BattleState,
+  chooseAutoBattleAction,
   createBattleState,
   getPlayerBattleSkills,
   isEnemyTelegraphingHeavy,
@@ -28,10 +39,13 @@ import {
   performPlayerItem,
   performPlayerSkill,
 } from '../systems/battle';
+import { findPath, GridPoint } from '../systems/pathfinding';
 import {
   AbsorbResult,
+  allocateStatPoint,
   attemptRingAbsorption,
   buildPendingRingDrop,
+  equipGearItem,
   equipSoulBone,
   gainExp,
   getNeededRingIndex,
@@ -40,14 +54,9 @@ import {
   getTitleByLevel,
   isAtBottleneck,
   recalcStats,
+  resetAllocatedStats,
   rollSoulBoneDrop,
 } from '../systems/progression';
-import {
-  clearSave,
-  createInitialPlayer,
-  loadGame,
-  saveGame,
-} from '../systems/save';
 import {
   claimBountyReward,
   isNpcQuestTarget,
@@ -55,6 +64,13 @@ import {
   syncAutoQuestProgress,
 } from '../systems/quest';
 import {
+  clearSave,
+  createInitialPlayer,
+  loadGame,
+  saveGame,
+} from '../systems/save';
+import {
+  AllocatedStats,
   AvatarId,
   Direction,
   GameMapDef,
@@ -93,6 +109,9 @@ export class GameEngine {
     notting_city: [],
     forest_outer: [],
     forest_deep: [],
+    soto_city: [],
+    star_dou_forest: [],
+    ice_fire_valley: [],
   };
 
   private animTime = 0;
@@ -100,14 +119,22 @@ export class GameEngine {
   private moveCooldown = 0;
   private heldKeys = new Set<string>();
   private dpadDir: Direction | null = null;
+  private autoPath: GridPoint[] = [];
+  private pendingArrivalInteract: { x: number; y: number } | null = null;
   private onUiUpdate: () => void;
 
   constructor(onUiUpdate: () => void) {
     this.onUiUpdate = onUiUpdate;
     const saved = loadGame();
     this.player = saved ?? createInitialPlayer('林渊');
+    this.initAllBeasts();
+  }
+
+  private initAllBeasts(): void {
     this.initRoamingBeasts('forest_outer');
     this.initRoamingBeasts('forest_deep');
+    this.initRoamingBeasts('star_dou_forest');
+    this.initRoamingBeasts('ice_fire_valley');
   }
 
   public hasSavedGame(): boolean {
@@ -118,10 +145,11 @@ export class GameEngine {
     sfx.playUiClick();
     clearSave();
     this.player = createInitialPlayer(name, avatarId);
-    this.initRoamingBeasts('forest_outer');
-    this.initRoamingBeasts('forest_deep');
+    this.initAllBeasts();
+    this.autoPath = [];
+    this.pendingArrivalInteract = null;
     this.mode = 'explore';
-    this.showBanner('清风村 · 独立魂师之旅启程');
+    this.showBanner('清风村 · 独立魂师传奇启程（点击地面可自动寻路）');
     saveGame(this.player);
     this.onUiUpdate();
   }
@@ -132,6 +160,8 @@ export class GameEngine {
     if (saved) {
       this.player = saved;
     }
+    this.autoPath = [];
+    this.pendingArrivalInteract = null;
     this.mode = 'explore';
     const map = MAPS[this.player.mapId];
     this.showBanner(`${map.name} · ${map.subtitle}`);
@@ -140,14 +170,29 @@ export class GameEngine {
 
   public showBanner(text: string): void {
     this.bannerText = text;
-    this.bannerTimer = 2.6;
+    this.bannerTimer = 3.0;
+  }
+
+  private unlockMap(mapId: MapId): void {
+    if (!this.player.unlockedMaps.includes(mapId)) {
+      this.player.unlockedMaps.push(mapId);
+    }
   }
 
   private initRoamingBeasts(mapId: MapId): void {
     const map = MAPS[mapId];
     const list: RoamingBeast[] = [];
     map.beastSpawns.forEach((sp, idx) => {
-      list.push(this.spawnBeastFromPoint(mapId, sp.x, sp.y, sp.beastPool, Boolean(sp.fixedBoss), idx));
+      list.push(
+        this.spawnBeastFromPoint(
+          mapId,
+          sp.x,
+          sp.y,
+          sp.beastPool,
+          Boolean(sp.fixedBoss),
+          idx
+        )
+      );
     });
     this.roamingBeasts[mapId] = list;
   }
@@ -187,6 +232,14 @@ export class GameEngine {
   public setKey(code: string, down: boolean): void {
     if (down) {
       this.heldKeys.add(code);
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(
+          code
+        )
+      ) {
+        this.autoPath = [];
+        this.pendingArrivalInteract = null;
+      }
     } else {
       this.heldKeys.delete(code);
     }
@@ -194,6 +247,10 @@ export class GameEngine {
 
   public setDpad(dir: Direction | null): void {
     this.dpadDir = dir;
+    if (dir) {
+      this.autoPath = [];
+      this.pendingArrivalInteract = null;
+    }
   }
 
   public handleActionKey(): void {
@@ -212,7 +269,10 @@ export class GameEngine {
       this.mode === 'dialogue' ||
       this.mode === 'quests' ||
       this.mode === 'character' ||
-      this.mode === 'arena'
+      this.mode === 'arena' ||
+      this.mode === 'world_map' ||
+      this.mode === 'pets_forge' ||
+      this.mode === 'tower'
     ) {
       this.dialogue = null;
       this.mode = 'explore';
@@ -220,13 +280,59 @@ export class GameEngine {
     }
   }
 
+  public openQuestBoard(): void {
+    sfx.playUiClick();
+    this.dialogue = null;
+    this.mode = 'quests';
+    this.clearMovement();
+    this.onUiUpdate();
+  }
+
   public openCharacterPanel(): void {
     sfx.playUiClick();
     this.dialogue = null;
     this.mode = 'character';
+    this.clearMovement();
+    this.onUiUpdate();
+  }
+
+  public openPetsForgeModal(): void {
+    sfx.playUiClick();
+    this.dialogue = null;
+    this.mode = 'pets_forge';
+    this.clearMovement();
+    this.onUiUpdate();
+  }
+
+  public openWorldMapModal(): void {
+    sfx.playUiClick();
+    this.dialogue = null;
+    this.mode = 'world_map';
+    this.clearMovement();
+    this.onUiUpdate();
+  }
+
+  public openTowerModal(): void {
+    sfx.playUiClick();
+    this.dialogue = null;
+    this.mode = 'tower';
+    this.clearMovement();
+    this.onUiUpdate();
+  }
+
+  public openArenaModal(): void {
+    sfx.playUiClick();
+    this.dialogue = null;
+    this.mode = 'arena';
+    this.clearMovement();
+    this.onUiUpdate();
+  }
+
+  private clearMovement(): void {
     this.heldKeys.clear();
     this.dpadDir = null;
-    this.onUiUpdate();
+    this.autoPath = [];
+    this.pendingArrivalInteract = null;
   }
 
   public setAvatar(avatarId: AvatarId): void {
@@ -234,6 +340,14 @@ export class GameEngine {
     this.player.avatarId = avatarId;
     saveGame(this.player);
     this.onUiUpdate();
+  }
+
+  public allocateStat(stat: keyof AllocatedStats): void {
+    if (allocateStatPoint(this.player, stat, 1)) {
+      sfx.playUiClick();
+      saveGame(this.player);
+      this.onUiUpdate();
+    }
   }
 
   public equipBone(boneId: string): void {
@@ -245,13 +359,132 @@ export class GameEngine {
     }
   }
 
-  public openArenaModal(): void {
-    sfx.playUiClick();
-    this.dialogue = null;
-    this.mode = 'arena';
-    this.heldKeys.clear();
-    this.dpadDir = null;
+  public setActivePet(uid: string): void {
+    if (this.player.pets.some((p) => p.uid === uid)) {
+      sfx.playUiClick();
+      this.player.activePetUid = uid;
+      saveGame(this.player);
+      this.onUiUpdate();
+    }
+  }
+
+  public rebirthPet(uid: string): void {
+    if ((this.player.items['rebirth_pill'] ?? 0) <= 0) {
+      sfx.playFail();
+      this.showBanner('魂灵还童丹不足！（可在药铺购买或挑战试炼塔获取）');
+      return;
+    }
+    const pet = this.player.pets.find((p) => p.uid === uid);
+    if (!pet) return;
+    this.player.items['rebirth_pill'] -= 1;
+    const res = rebirthOwnedPet(pet);
+    sfx.playRingAbsorb();
+    this.showBanner(`洗炼完成！【${pet.name}】变为 ${res.quality}级（悟性 ${res.aptitude}）！`);
+    saveGame(this.player);
     this.onUiUpdate();
+  }
+
+  public buyGear(defId: string): void {
+    const def = getGearDefById(defId);
+    if (this.player.coins < def.price) {
+      sfx.playFail();
+      this.showBanner('魂币不足！');
+      return;
+    }
+    this.player.coins -= def.price;
+    const gear = createOwnedGear(def.id, 0);
+    this.player.ownedGear.push(gear);
+    if (!this.player.equippedGear[gear.slot]) {
+      equipGearItem(this.player, gear.uid);
+    }
+    sfx.playRingAbsorb();
+    this.showBanner(`锻造成功！获得【${gear.name}】！`);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public equipGear(uid: string): void {
+    if (equipGearItem(this.player, uid)) {
+      sfx.playUiClick();
+      this.showBanner('魂导器已装备！');
+      saveGame(this.player);
+      this.onUiUpdate();
+    }
+  }
+
+  public enhanceGear(uid: string): void {
+    const res = attemptEnhanceGear(this.player, uid);
+    if (!res.ok) {
+      sfx.playFail();
+      this.showBanner(res.message);
+      this.onUiUpdate();
+      return;
+    }
+    if (res.success) {
+      sfx.playLevelUp();
+      recalcStats(this.player, false);
+    } else {
+      sfx.playFail();
+    }
+    this.showBanner(res.message);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public fastTravel(mapId: MapId): void {
+    if (!this.player.awakened && mapId !== 'village') {
+      sfx.playFail();
+      this.showBanner('请先在清风村完成武魂觉醒后再远行！');
+      return;
+    }
+    const spawnCoords: Record<MapId, { x: number; y: number }> = {
+      village: { x: 17, y: 14 },
+      forest_outer: { x: 2, y: 14 },
+      forest_deep: { x: 20, y: 27 },
+      notting_city: { x: 20, y: 14 },
+      soto_city: { x: 21, y: 15 },
+      star_dou_forest: { x: 2, y: 16 },
+      ice_fire_valley: { x: 33, y: 13 },
+    };
+    const pt = spawnCoords[mapId];
+    this.player.mapId = mapId;
+    this.player.tileX = pt.x;
+    this.player.tileY = pt.y;
+    this.unlockMap(mapId);
+    this.clearMovement();
+    this.mode = 'explore';
+    const dest = MAPS[mapId];
+    sfx.playUiClick();
+    this.showBanner(`传送抵达【${dest.name}】· ${dest.subtitle}`);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public autoNavigateToQuest(): void {
+    if (this.mode !== 'explore') return;
+    const q = getCurrentQuest(this.player);
+    if (q.targetMap && q.targetMap !== this.player.mapId) {
+      if (!this.player.awakened) {
+        this.showBanner('请先向北走入武魂觉醒殿找素云涛完成觉醒！');
+        return;
+      }
+      this.fastTravel(q.targetMap);
+    }
+
+    const map = MAPS[this.player.mapId];
+    if (q.targetNpcId) {
+      const npc = map.npcs.find((n) => n.id === q.targetNpcId);
+      if (npc) {
+        this.setAutoMoveTarget(npc.x, npc.y, true);
+        this.showBanner(`🧭 正在自动寻路前往【${npc.name}】...`);
+        return;
+      }
+    }
+    // Otherwise guide to center hunting zone on current forest map
+    const targetX = Math.floor(map.width / 2);
+    const targetY = Math.floor(map.height / 2);
+    this.setAutoMoveTarget(targetX, targetY, false);
+    this.showBanner(`🧭 已进入【${map.name}】，触碰漫游魂兽即可战斗！`);
   }
 
   public startArenaChallenge(tierId: string): void {
@@ -265,12 +498,25 @@ export class GameEngine {
     this.startDuelBattle(tier.opponentId);
   }
 
-  public openQuestBoard(): void {
-    sfx.playUiClick();
+  public startTowerFloor(floorNum: number): void {
+    if (floorNum > this.player.towerFloor + 1 || floorNum < 1 || floorNum > 20) {
+      sfx.playFail();
+      this.showBanner('请按顺序逐层挑战斗罗试炼塔！');
+      return;
+    }
+    const f = getTowerFloor(floorNum);
+    if (!f) return;
+    sfx.playEncounter();
     this.dialogue = null;
-    this.mode = 'quests';
-    this.heldKeys.clear();
-    this.dpadDir = null;
+    this.battle = createBattleState(
+      `tower_${floorNum}`,
+      f.enemyId,
+      f.enemyLevel,
+      f.enemyYears,
+      floorNum
+    );
+    this.mode = 'battle';
+    this.clearMovement();
     this.onUiUpdate();
   }
 
@@ -290,6 +536,78 @@ export class GameEngine {
     this.showBanner(res.message);
     saveGame(this.player);
     this.onUiUpdate();
+  }
+
+  private getCamera(map: GameMapDef): { camX: number; camY: number } {
+    const mapPxW = map.width * TILE_SIZE;
+    const mapPxH = map.height * TILE_SIZE;
+    const camX = Math.max(
+      0,
+      Math.min(
+        mapPxW - VIEWPORT_W,
+        Math.floor(this.player.tileX * TILE_SIZE + 8 - VIEWPORT_W / 2)
+      )
+    );
+    const camY = Math.max(
+      0,
+      Math.min(
+        mapPxH - VIEWPORT_H,
+        Math.floor(this.player.tileY * TILE_SIZE + 8 - VIEWPORT_H / 2)
+      )
+    );
+    return { camX, camY };
+  }
+
+  public handleCanvasClick(canvasX: number, canvasY: number): void {
+    if (this.mode !== 'explore') return;
+    const map = MAPS[this.player.mapId];
+    const { camX, camY } = this.getCamera(map);
+    const tx = Math.floor((canvasX + camX) / TILE_SIZE);
+    const ty = Math.floor((canvasY + camY) / TILE_SIZE);
+    if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return;
+
+    const hasNpc = map.npcs.some((n) => n.x === tx && n.y === ty);
+    const hasProp = map.interactables.some((o) => o.x === tx && o.y === ty);
+    this.setAutoMoveTarget(tx, ty, hasNpc || hasProp);
+  }
+
+  private setAutoMoveTarget(tx: number, ty: number, interactOnArrival: boolean): void {
+    const map = MAPS[this.player.mapId];
+    const blocked = new Set<string>();
+    for (const npc of map.npcs) {
+      blocked.add(`${npc.x},${npc.y}`);
+    }
+    const path = findPath(
+      map,
+      this.player.tileX,
+      this.player.tileY,
+      tx,
+      ty,
+      blocked,
+      interactOnArrival
+    );
+    if (path.length === 0) {
+      if (
+        interactOnArrival &&
+        Math.abs(tx - this.player.tileX) + Math.abs(ty - this.player.tileY) <= 1
+      ) {
+        this.faceToward(tx, ty);
+        this.interact();
+      }
+      return;
+    }
+    this.autoPath = path;
+    this.pendingArrivalInteract = interactOnArrival ? { x: tx, y: ty } : null;
+  }
+
+  private faceToward(tx: number, ty: number): void {
+    const dx = tx - this.player.tileX;
+    const dy = ty - this.player.tileY;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      this.player.facing = dx >= 0 ? 'right' : 'left';
+    } else {
+      this.player.facing = dy >= 0 ? 'down' : 'up';
+    }
   }
 
   public update(dt: number): void {
@@ -349,10 +667,26 @@ export class GameEngine {
     const dir = this.getInputDirection();
     if (dir && this.moveCooldown === 0) {
       this.tryMovePlayer(dir);
-      this.moveCooldown = 0.145;
+      this.moveCooldown = 0.13;
+    } else if (!dir && this.autoPath.length > 0 && this.moveCooldown === 0) {
+      const next = this.autoPath.shift()!;
+      const dx = next.x - this.player.tileX;
+      const dy = next.y - this.player.tileY;
+      const stepDir: Direction =
+        dx > 0 ? 'right' : dx < 0 ? 'left' : dy > 0 ? 'down' : 'up';
+      this.tryMovePlayer(stepDir);
+      this.moveCooldown = 0.115;
+
+      if (this.autoPath.length === 0 && this.pendingArrivalInteract && this.mode === 'explore') {
+        const target = this.pendingArrivalInteract;
+        this.pendingArrivalInteract = null;
+        if (Math.abs(target.x - this.player.tileX) + Math.abs(target.y - this.player.tileY) <= 1) {
+          this.faceToward(target.x, target.y);
+          this.interact();
+        }
+      }
     }
 
-    // Update roaming beasts
     const map = MAPS[this.player.mapId];
     const beasts = this.roamingBeasts[this.player.mapId];
     for (let i = 0; i < beasts.length; i++) {
@@ -373,7 +707,7 @@ export class GameEngine {
         continue;
       }
 
-      if (rb.isBoss) continue; // Boss stands in ruin altar
+      if (rb.isBoss) continue;
 
       rb.moveCooldown -= dt;
       if (rb.moveCooldown <= 0) {
@@ -424,21 +758,26 @@ export class GameEngine {
     const ny = this.player.tileY + delta.dy;
     if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return;
 
-    // Check NPC collision
     const npcBlocking = map.npcs.some((n) => n.x === nx && n.y === ny);
-    if (npcBlocking) return;
+    if (npcBlocking) {
+      this.autoPath = [];
+      return;
+    }
 
-    // Check Roaming Beast collision -> start battle!
     const hitBeast = this.roamingBeasts[this.player.mapId].find(
       (b) => b.respawnTimer === 0 && b.x === nx && b.y === ny
     );
     if (hitBeast) {
+      this.autoPath = [];
       this.startBattle(hitBeast);
       return;
     }
 
     const tile = map.tiles[ny][nx];
-    if (!isTileWalkable(tile)) return;
+    if (!isTileWalkable(tile)) {
+      this.autoPath = [];
+      return;
+    }
 
     const prevX = this.player.tileX;
     const prevY = this.player.tileY;
@@ -447,10 +786,10 @@ export class GameEngine {
     this.stepFrame = (this.stepFrame + 1) % 2;
     sfx.playStep();
 
-    // Check portal
     const portal = map.portals.find((p) => p.x === nx && p.y === ny);
     if (portal) {
       if (portal.requireAwakened && !this.player.awakened) {
+        this.autoPath = [];
         this.openDialogue(
           '村口守卫提示',
           ['前面就是村外险地，没有觉醒武魂太危险了！', '请先去北面蓝顶【武魂觉醒殿】找素云涛执事觉醒武魂。'],
@@ -465,6 +804,9 @@ export class GameEngine {
       this.player.mapId = portal.targetMap;
       this.player.tileX = portal.targetX;
       this.player.tileY = portal.targetY;
+      this.unlockMap(portal.targetMap);
+      this.autoPath = [];
+      this.pendingArrivalInteract = null;
       const destMap = MAPS[portal.targetMap];
       this.showBanner(`${destMap.name} · ${destMap.subtitle}`);
       saveGame(this.player);
@@ -484,7 +826,6 @@ export class GameEngine {
             ? { x: tileX - 1, y: tileY }
             : { x: tileX + 1, y: tileY };
 
-    // Check NPC in front or adjacent
     const npc =
       map.npcs.find((n) => n.x === front.x && n.y === front.y) ??
       map.npcs.find(
@@ -495,7 +836,6 @@ export class GameEngine {
       return;
     }
 
-    // Check interactable at feet or in front
     const obj =
       map.interactables.find((o) => o.x === tileX && o.y === tileY) ??
       map.interactables.find((o) => o.x === front.x && o.y === front.y) ??
@@ -515,6 +855,45 @@ export class GameEngine {
         this.onUiUpdate();
       } else if (obj.kind === 'sign' && obj.text) {
         this.openDialogue(obj.label, [obj.text]);
+      } else if (obj.kind === 'monolith' && obj.text) {
+        let extra = '';
+        if (!this.player.openedChests.includes(obj.id)) {
+          this.player.openedChests.push(obj.id);
+          gainExp(this.player, 35);
+          extra = '（参悟石碑铭文，魂力经验 +35！）';
+          saveGame(this.player);
+        }
+        this.openDialogue(obj.label, [obj.text + extra]);
+      } else if (obj.kind === 'ice_fire_spring') {
+        if (this.player.story.iceFireRefined) {
+          sfx.playHeal();
+          this.player.hp = this.player.maxHp;
+          this.player.mp = this.player.maxMp;
+          this.showBanner('冰火聚灵泉温养经脉：状态已完全恢复！');
+        } else {
+          this.player.story.iceFireRefined = true;
+          this.player.permBonusHp += 40;
+          this.player.permBonusAtk += 6;
+          recalcStats(this.player, true);
+          gainExp(this.player, 300);
+          sfx.playRingAbsorb();
+          if (this.player.story.step === 'q12_ice_fire_dugu') {
+            this.player.story.step = 'q13_ring4_black';
+          }
+          this.openDialogue(
+            '冰火两仪眼·淬体顿悟',
+            [
+              '你在冰火极寒与极热交汇处盘膝运功，冰火灵泉洗涤奇经八脉！',
+              '获得永久属性提升：【最大生命 +40、基础攻击 +6】，魂力经验 +300！',
+              '如今你体魄已臻至巅峰，可前往【星斗大森林】挑战万年魂兽冲击第四魂环！',
+            ],
+            () => {
+              this.showBanner('主线推进：冰火淬体完成！下一站星斗大森林第四环');
+            }
+          );
+        }
+        saveGame(this.player);
+        this.onUiUpdate();
       } else if (obj.kind === 'chest') {
         if (this.player.openedChests.includes(obj.id)) {
           this.showBanner('这个宝箱已经被搜刮空了。');
@@ -522,17 +901,49 @@ export class GameEngine {
         }
         this.player.openedChests.push(obj.id);
         sfx.playRingAbsorb();
-        if (obj.id === 'outer_chest_1') {
-          this.player.coins += 65;
-          this.player.items['hp_potion'] = (this.player.items['hp_potion'] ?? 0) + 1;
-          this.player.items['mp_potion'] = (this.player.items['mp_potion'] ?? 0) + 1;
-          this.showBanner('开启【猎魂补给箱】：获得 65 魂币、金疮药 ×1、回魂丹 ×1！');
-        } else {
-          this.player.coins += 110;
-          this.player.items['heart_pill'] = (this.player.items['heart_pill'] ?? 0) + 1;
-          this.player.items['exp_pill'] = (this.player.items['exp_pill'] ?? 0) + 1;
-          this.showBanner('开启【古林遗迹宝箱】：获得 110 魂币、护心丹 ×1、聚灵草 ×1！');
+        const chestRewards: Record<string, { coins: number; items: Record<string, number>; msg: string }> = {
+          village_chest_1: {
+            coins: 60,
+            items: { hp_potion: 1, soul_seal: 2 },
+            msg: '开启【后山百宝箱】：魂币 +60、金疮药 ×1、魂灵契约珠 ×2！',
+          },
+          outer_chest_1: {
+            coins: 70,
+            items: { hp_potion: 1, mp_potion: 1, enhance_stone: 1 },
+            msg: '开启【猎魂补给箱】：魂币 +70、金疮药 ×1、回魂丹 ×1、魂导强化石 ×1！',
+          },
+          outer_chest_2: {
+            coins: 80,
+            items: { soul_seal: 2, exp_pill: 1 },
+            msg: '开启【林间猎人匣】：魂币 +80、魂灵契约珠 ×2、聚灵草 ×1！',
+          },
+          deep_chest_1: {
+            coins: 120,
+            items: { heart_pill: 1, exp_pill: 1, enhance_stone: 1 },
+            msg: '开启【古林遗迹宝箱】：魂币 +120、护心丹 ×1、聚灵草 ×1、魂导强化石 ×1！',
+          },
+          soto_chest_1: {
+            coins: 180,
+            items: { rebirth_pill: 1, enhance_stone: 2 },
+            msg: '开启【索托商会密箱】：魂币 +180、魂灵还童丹 ×1、魂导强化石 ×2！',
+          },
+          stardou_chest_1: {
+            coins: 240,
+            items: { heart_pill: 1, enhance_stone: 2 },
+            msg: '开启【星斗秘宝匣】：魂币 +240、护心丹 ×1、魂导强化石 ×2！',
+          },
+          stardou_chest_2: {
+            coins: 320,
+            items: { heart_pill: 2, rebirth_pill: 2 },
+            msg: '开启【生命之湖宝藏】：魂币 +320、护心丹 ×2、魂灵还童丹 ×2！',
+          },
+        };
+        const reward = chestRewards[obj.id] ?? chestRewards.outer_chest_1;
+        this.player.coins += reward.coins;
+        for (const [itemId, cnt] of Object.entries(reward.items)) {
+          this.player.items[itemId] = (this.player.items[itemId] ?? 0) + cnt;
         }
+        this.showBanner(reward.msg);
         saveGame(this.player);
         this.onUiUpdate();
       } else if (obj.kind === 'herb') {
@@ -546,11 +957,22 @@ export class GameEngine {
           this.player.permBonusHp += 15;
           recalcStats(this.player, false);
           this.player.hp = Math.min(this.player.maxHp, this.player.hp + 15);
-          this.showBanner('采摘炼化【百年灵芝草】：永久提升 最大生命 +15！');
-        } else {
+          this.showBanner('炼化【百年灵芝草】：永久提升 最大生命 +15！');
+        } else if (obj.id === 'deep_herb_1') {
           this.player.permBonusAtk += 4;
           recalcStats(this.player, false);
-          this.showBanner('采摘炼化【炽阳朱果】：永久提升 基础攻击 +4！');
+          this.showBanner('炼化【炽阳朱果】：永久提升 基础攻击 +4！');
+        } else if (obj.id === 'stardou_herb_1') {
+          this.player.permBonusHp += 30;
+          this.player.permBonusAtk += 6;
+          recalcStats(this.player, false);
+          this.showBanner('炼化仙品【奇茸通天菊】：永久提升 生命 +30、攻击 +6！');
+        } else {
+          this.player.permBonusHp += 45;
+          this.player.permBonusAtk += 8;
+          gainExp(this.player, 180);
+          recalcStats(this.player, false);
+          this.showBanner(`炼化绝世仙草【${obj.label}】：生命 +45、攻击 +8、经验 +180！`);
         }
         saveGame(this.player);
         this.onUiUpdate();
@@ -558,7 +980,6 @@ export class GameEngine {
       return;
     }
 
-    // Standing on awakening circle triggers awakening!
     if (map.tiles[tileY][tileX] === 'awakening_circle') {
       this.triggerAwakeningCeremony();
     }
@@ -573,144 +994,112 @@ export class GameEngine {
         const soul = getMartialSoulById(this.player.martialSoulId);
         this.openDialogue(npc.name, [
           `你的武魂是【${soul?.name ?? ''}】（先天魂力 ${this.player.innateLevel} 级）。`,
-          '如果想重走觉醒之路，也可以再站上金色觉醒阵，或者直接去村东修炼、出村猎取魂环！',
+          '如果想重走觉醒之路，也可以再站上金色觉醒阵。',
         ]);
       }
     } else if (npc.role === 'shop') {
       this.mode = 'shop';
       this.onUiUpdate();
+    } else if (npc.role === 'forge_master') {
+      this.openPetsForgeModal();
+    } else if (npc.role === 'tower_keeper') {
+      this.openTowerModal();
     } else if (npc.role === 'elder') {
       if (!this.player.awakened) {
         this.openDialogue(npc.name, [
           '孩子，武魂殿的素云涛执事正在北面的蓝色大殿里主持觉醒仪式。',
-          '快去看看自己能觉醒出什么武魂吧！顺便记住：每逢 10 级、20 级瓶颈，都必须猎杀魂兽吸收魂环才能继续突破。',
+          '快去看看自己能觉醒出什么武魂吧！点击地面或右侧【🧭 寻路】可以自动走过去哦！',
         ]);
       } else if (this.player.story.step === 'q2_elder_letter') {
         this.player.story.step = 'q3_enroll_notting';
         this.player.coins += 60;
         this.player.items['hp_potion'] = (this.player.items['hp_potion'] ?? 0) + 1;
-        const expRes = gainExp(this.player, 30);
-        if (expRes.levelsGained > 0) sfx.playLevelUp();
-        else sfx.playLevelUp();
+        gainExp(this.player, 35);
+        sfx.playLevelUp();
         saveGame(this.player);
         const soul = getMartialSoulById(this.player.martialSoulId);
         this.openDialogue(
           npc.name,
           [
-            `好孩子！觉醒了【${soul?.name ?? ''}】（先天魂力 ${this.player.innateLevel} 级），我们清风村也有自己的魂师苗子了！`,
-            '这是诺丁初级魂师学院的【工读生推荐信】，还有村里凑出的 60 魂币、1 瓶金疮药与老夫的修炼心得（+30 魂力经验）。',
-            '顺着村子正南面的大路一直走就能抵达【诺丁城】，快去找大师玉小刚报到吧！',
+            `好孩子！觉醒了【${soul?.name ?? ''}】（先天魂力 ${this.player.innateLevel} 级）${
+              this.player.secondarySoulId ? '，竟然还是万中无一的【双生武魂】！' : '！'
+            }`,
+            '这是诺丁初级魂师学院的【工读生推荐信】，还有村里凑出的 60 魂币、1 瓶金疮药与修炼心得（+35 经验）。',
+            '向南前往【诺丁城】找玉小刚大师报到吧！',
           ],
           () => {
-            this.showBanner('主线推进：获得 60 魂币、30 经验与推荐信！前往正南出口赴诺丁城');
+            this.showBanner('主线推进：获得 60 魂币、35 经验与推荐信！前往诺丁城');
           }
         );
       } else if (isAtBottleneck(this.player)) {
         const idx = getNeededRingIndex(this.player);
         this.openDialogue(npc.name, [
           `你已修炼到 ${this.player.level} 级瓶颈，需要第 ${idx} 枚魂环！`,
-          idx === 1
-            ? '第一魂环理论极限为 423 年，建议去村东【猎魂森林·外围】寻找百年内的风狒狒、铁甲龟或鬼藤。'
-            : '第二魂环理论极限为 764 年，请穿过大森林前往【深处】猎取曼陀罗蛇、火焰魔狮等高百年魂兽；若敢挑战千年鬼虎，别忘了买「护心丹」！',
+          '别忘了去【魂灵/锻造】打造强力魂导器，或收服魂兽做随行战宠！',
         ]);
       } else {
         this.openDialogue(npc.name, [
-          '村东北角的【修炼蒲团】可以打坐冥想，或者去南边诺丁城学院的拟态席修炼，效率更高！',
-          '攒够魂币后不妨去西边找药师阿婆备些金疮药与回魂丹，森林深处可不比村里安全。',
+          '清风村东山后藏着百宝箱，外围森林也有灵芝草与猎人匣，探索时记得多留意角落！',
         ]);
       }
     } else if (npc.role === 'traveler') {
       this.openDialogue(npc.name, [
-        '听说隔壁圣魂村前阵子有个叫唐三的孩子，竟然觉醒了“废武魂”蓝银草却测出先天满魂力……',
-        '斗罗大陆天才辈出，但身为独立魂师的你，同样能走出自己的道路！记住，同系别的魂环会带来额外 15% 的魂技威力加成。',
+        '斗罗大陆除了猎杀魂环，还有【魂导器强化】【契约魂灵洗炼】【20层试炼塔】等修行之道！',
+        '听说索托城西面的冰火两仪眼藏着不少绝世仙草呢。',
       ]);
     } else if (npc.role === 'master_yu') {
       if (this.player.story.step === 'q3_enroll_notting') {
         this.player.story.step =
           this.player.rings.length >= 1 ? 'q5_academy_duel' : 'q4_first_ring';
         this.player.items['exp_pill'] = (this.player.items['exp_pill'] ?? 0) + 1;
-        const expRes = gainExp(this.player, 60);
-        if (expRes.levelsGained > 0) sfx.playLevelUp();
-        else sfx.playHeal();
-        const nextMsg =
-          this.player.story.step === 'q5_academy_duel'
-            ? '你已凝结第一魂环，可直接去演武场挑战萧尘宇完成魂师考核！'
-            : '当务之急是修炼至 10 级，去猎魂森林外围打怪、接取悬赏并吸收不超过 423 年的契合魂环，再来参加学院考核。';
+        gainExp(this.player, 60);
+        sfx.playHeal();
         saveGame(this.player);
         this.openDialogue(
           npc.name,
           [
-            `我读过村长的推荐信了，${this.player.name}。没有废物的武魂，只有废物的魂师——记住这句话。`,
-            '这是学院发给你的【聚灵草】×1 与理论指导（+60 魂力经验），东侧席位可供你打坐修炼，也可去右侧任务板接取猎魂悬赏！',
-            nextMsg,
+            `没有废物的武魂，只有废物的魂师——记住这句话，${this.player.name}。`,
+            '这是学院发给你的【聚灵草】×1 与理论指导（+60 经验）。去外围森林打怪、接悬赏、收服魂灵，并突破至 10 级吧！',
           ],
           () => {
             this.showBanner('主线推进：已正式入读诺丁学院！经验 +60');
           }
         );
       } else if (this.player.story.step === 'q7_graduation') {
-        this.player.story.step = 'q8_epilogue_free';
+        this.player.story.step = 'q8_arrive_soto';
         this.player.story.graduated = true;
         this.player.coins += 200;
         this.player.items['exp_pill'] = (this.player.items['exp_pill'] ?? 0) + 2;
-        gainExp(this.player, 200);
+        gainExp(this.player, 220);
+        this.unlockMap('soto_city');
         sfx.playRingAbsorb();
         saveGame(this.player);
         this.openDialogue(
           npc.name,
           [
-            `不可思议……短短时日你便平息了猎魂深处的千年鬼虎暴动，晋升 ${this.player.level} 级大魂师！`,
-            '这是诺丁学院的【大魂师毕业证明】与【索托大斗魂场推荐函】，另赠 200 魂币、200 经验与聚灵草 ×2。',
-            '真正的舞台在索托城与全大陆高级魂师学院精英大赛！第一章主线已圆满完成，你可继续自由历练、刷悬赏或刷取极品魂环。',
+            `短短时日平息千年鬼虎暴动晋升大魂师，你已远超普通学院的培养极限！`,
+            '拿着这封【史莱克/索托推荐函】、200 魂币、220 经验与聚灵草 ×2，南下前往【索托城】拜见我的老友弗兰德院长吧！',
           ],
           () => {
-            this.showBanner('🎉 第一章主线完结！获得大魂师毕业证明、200 经验与 200 魂币！');
+            this.showBanner('卷二完结！已解锁【索托城】，开启卷三史莱克与星斗篇！');
           }
         );
-      } else if (this.player.story.step === 'q4_first_ring') {
-        this.openDialogue(npc.name, [
-          '第一魂环的理论极限在 423 年左右，切忌盲目贪图千年魂环。',
-          '去东侧席位打坐至 10 级，再穿过清风村东门进入【猎魂森林·外围】完成突破吧！',
-        ]);
-      } else if (this.player.story.step === 'q5_academy_duel') {
-        this.openDialogue(npc.name, [
-          '既已取得第一魂环晋升魂师，便去演武场找六年级的【萧尘宇】完成学院实战考核吧。',
-        ]);
-      } else if (this.player.story.step === 'q6_deep_crisis') {
-        this.openDialogue(npc.name, [
-          '据武魂分殿探报，猎魂森林深处近日有千年魂兽暴动，疑似一头【千年鬼虎】失控。',
-          '你先修炼至 20 级，去深处平息暴动并吸收第二魂环（极限约 764 年；若要强行吸收千年鬼虎，务必在清风村药铺买好【护心丹】）。',
-        ]);
       } else {
         this.openDialogue(npc.name, [
-          '索托城的大斗魂场高手如云，你如今已打下极佳的大魂师根基，继续锤炼魂技与实战意识吧！',
+          '武魂的搭配在于魂环年限、魂骨共鸣与自由加点的平衡。继续磨砺吧！',
         ]);
       }
     } else if (npc.role === 'duel_xiao') {
       if (this.player.rings.length === 0 && !this.player.story.duelWon) {
         this.openDialogue(npc.name, [
-          '哼，新来的工读生？连第一魂环都没有就敢来演武场挑战我萧尘宇？',
-          '等你先去猎魂森林拿到第一魂环成为正式魂师再来吧！',
+          '连第一魂环都没有就敢来挑战我萧尘宇？先去猎魂森林拿个魂环再来吧！',
         ]);
-      } else if (this.player.story.step === 'q5_academy_duel') {
-        this.openDialogue(
-          npc.name,
-          [
-            '不错嘛，这么快就拿到第一魂环晋升魂师了！',
-            '按照学院规矩，接我这头【180 年百年狼武魂】十招不败甚至击败我，才算通过魂师考核！准备好了吗？',
-          ],
-          undefined,
-          '⚔ 接受考核切磋',
-          () => this.startDuelBattle('duel_xiaochenyu')
-        );
       } else {
         this.openDialogue(
           npc.name,
-          [
-            '上次切磋败给你真是心服口服！要再上演武场切磋两招练练手吗？',
-          ],
+          ['准备好在演武场跟我过招了吗？'],
           undefined,
-          '⚔ 再次切磋',
+          '⚔ 发起切磋',
           () => this.startDuelBattle('duel_xiaochenyu')
         );
       }
@@ -721,50 +1110,90 @@ export class GameEngine {
         this.player.items['hp_potion'] = (this.player.items['hp_potion'] ?? 0) + 1;
         sfx.playHeal();
         saveGame(this.player);
-        this.openDialogue(
-          npc.name,
-          [
-            '武魂已核验！恭喜你凝结魂环成为正式魂师，这是武魂分殿发放的【魂师月度补贴】：80 魂币与金疮药 ×1。',
-            '分殿同时发布了猎魂与切磋悬赏委托，完成后能快速积攒魂力经验与魂币！',
-          ],
-          () => {
-            this.showBanner('领取武魂分殿补贴：+80 魂币，金疮药 ×1');
-          },
-          '📜 打开悬赏任务板',
-          () => this.openQuestBoard()
-        );
-      } else if (this.player.rings.length === 0) {
-        this.openDialogue(
-          npc.name,
-          [
-            '我是诺丁武魂分殿执事马修诺。等你吸收了第一枚魂环晋升魂师后，记得来我这里登记领取武魂殿补贴！',
-            '平时也可以接取猎魂悬赏委托，打怪既能练级又能赚取魂币与丹药。',
-          ],
-          undefined,
-          '📜 打开悬赏任务板',
-          () => this.openQuestBoard()
-        );
-      } else {
-        this.openDialogue(
-          npc.name,
-          [
-            '你的魂师补贴已登记发放。若想快速提升魂力与备齐丹药，不妨看看分殿最新的悬赏委托！',
-          ],
-          undefined,
-          '📜 打开悬赏任务板',
-          () => this.openQuestBoard()
-        );
       }
+      this.openDialogue(
+        npc.name,
+        [
+          '诺丁武魂分殿随时为你提供魂师补贴与悬赏委托！接取悬赏打怪升级效率极高。',
+        ],
+        undefined,
+        '📜 打开悬赏任务板',
+        () => this.openQuestBoard()
+      );
     } else if (npc.role === 'arena_host') {
       this.openDialogue(
         npc.name,
         [
-          '欢迎来到【诺丁城斗魂擂台】！这里汇聚了青铜至紫金四阶魂师高手，包括客串切磋的神秘双环天才！',
-          '击败更高阶斗魂不仅可获得大量经验与魂币，首通更能获赠珍贵丹药。',
+          '大斗魂场汇聚六阶斗魂高手！首通不仅赠高额经验魂币，更有强化石、还童丹与护心丹！',
         ],
         undefined,
         '⚔ 进入斗魂擂台',
         () => this.openArenaModal()
+      );
+    } else if (npc.role === 'flender') {
+      if (this.player.story.step === 'q8_arrive_soto') {
+        this.player.story.step = 'q9_zhao_trial';
+        this.player.coins += 120;
+        this.player.items['enhance_stone'] = (this.player.items['enhance_stone'] ?? 0) + 2;
+        gainExp(this.player, 150);
+        sfx.playLevelUp();
+        saveGame(this.player);
+        this.openDialogue(
+          npc.name,
+          [
+            `哈哈！小刚写信夸赞过的天才【${this.player.name}】终于来索托城了！`,
+            '这是史莱克的见面礼（120 魂币、150 经验、魂导强化石 ×2）。',
+            '想真正站稳脚跟，先接下旁边副院长【赵无极（不动明王）】的三环考核吧！',
+          ],
+          () => {
+            this.showBanner('主线推进：请挑战史莱克副院长赵无极！');
+          }
+        );
+      } else {
+        this.openDialogue(npc.name, [
+          '西南角那座【斗罗试炼塔】共有 20 层！第 8 层通关送极品治疗魂灵【翡翠天鹅】，第 18 层更是有传说瑞兽【三眼金猊】！',
+        ]);
+      }
+    } else if (npc.role === 'zhao_wuji') {
+      this.openDialogue(
+        npc.name,
+        [
+          '老夫赵无极！让我看看小刚教出来的弟子能抗住我几拳！准备好了吗？',
+        ],
+        undefined,
+        '⚔ 接受不动明王考核',
+        () => this.startDuelBattle('duel_zhaowuji')
+      );
+    } else if (npc.role === 'soto_arena') {
+      this.openDialogue(
+        npc.name,
+        [
+          '我是戴沐白！索托大斗魂场可不讲虚名，来与我的邪眸白虎碰一碰吧！',
+        ],
+        undefined,
+        '⚔ 挑战戴沐白',
+        () => this.startDuelBattle('duel_daimubai')
+      );
+    } else if (npc.role === 'golden_gen') {
+      this.openDialogue(
+        npc.name,
+        [
+          '武魂殿黄金一代·胡列娜在此。让我见识一下外面的年轻魂宗究竟有几分本事！',
+        ],
+        undefined,
+        '⚔ 迎战胡列娜',
+        () => this.startDuelBattle('duel_huliena')
+      );
+    } else if (npc.role === 'dugu_bo') {
+      this.openDialogue(
+        npc.name,
+        [
+          '老夫独孤博的冰火两仪眼可不是谁都能来的。若想借这里的仙草与聚灵泉淬炼体魄，先接老夫四环压制态一试！',
+          '（提示：也可直接与泉水旁的【冰火聚灵泉】和三株仙草互动炼化！）',
+        ],
+        undefined,
+        '⚔ 挑战毒斗罗试炼',
+        () => this.startDuelBattle('duel_dugubo')
       );
     }
   }
@@ -793,12 +1222,14 @@ export class GameEngine {
     this.pendingAwakening = null;
     this.mode = 'explore';
     syncAutoQuestProgress(this.player);
+    this.unlockMap('forest_outer');
+    this.unlockMap('notting_city');
     const soul = getMartialSoulById(this.player.martialSoulId);
-    if (isAtBottleneck(this.player)) {
-      this.showBanner(`先天满魂力！${soul?.name ?? ''}已达 10 级瓶颈，可向老村长复命并出村历练！`);
-    } else {
-      this.showBanner(`武魂【${soul?.name ?? ''}】觉醒完成！请向村中央老村长复命`);
-    }
+    this.showBanner(
+      `武魂【${soul?.name ?? ''}】${
+        this.player.secondarySoulId ? '（★双生武魂！）' : ''
+      }觉醒完成！请向村中央老村长复命`
+    );
     saveGame(this.player);
     this.onUiUpdate();
   }
@@ -806,7 +1237,7 @@ export class GameEngine {
   private doMeditate(): void {
     if (!this.player.awakened) {
       this.openDialogue('修炼蒲团', [
-        '你尚未觉醒武魂，无法引导天地魂力入体。请先前往北面的武魂觉醒殿！',
+        '你尚未觉醒武魂，请先前往北面的武魂觉醒殿！',
       ]);
       return;
     }
@@ -818,22 +1249,25 @@ export class GameEngine {
 
     if (isAtBottleneck(this.player)) {
       const idx = getNeededRingIndex(this.player);
-      this.showBanner(`状态已满！当前 ${this.player.level} 级瓶颈，请前往猎魂森林吸收第 ${idx} 魂环`);
+      this.showBanner(`状态已满！当前 ${this.player.level} 级瓶颈，请猎杀魂兽吸收第 ${idx} 魂环`);
       saveGame(this.player);
       this.onUiUpdate();
       return;
     }
 
-    const baseGain = 18 + this.player.level * 4;
-    const expGain =
-      this.player.mapId === 'notting_city'
-        ? Math.round(baseGain * 1.35)
-        : baseGain;
+    const baseGain = 22 + this.player.level * 5;
+    const mult =
+      this.player.mapId === 'soto_city'
+        ? 1.75
+        : this.player.mapId === 'notting_city'
+          ? 1.35
+          : 1.0;
+    const expGain = Math.round(baseGain * mult);
     const res = gainExp(this.player, expGain);
     if (res.levelsGained > 0) {
       sfx.playLevelUp();
       this.showBanner(
-        `冥想突破！魂力升至 ${res.newLevel} 级${
+        `冥想突破！升至 ${res.newLevel} 级（+3 自由属性点）${
           res.hitBottleneck ? '（已触及瓶颈，需猎取魂环！）' : ''
         }`
       );
@@ -868,13 +1302,18 @@ export class GameEngine {
       }
       sfx.playHeal();
       this.player.items[itemId] -= 1;
-      const res = gainExp(this.player, 75);
+      const res = gainExp(this.player, 95);
       if (res.levelsGained > 0) sfx.playLevelUp();
       this.showBanner(
         res.levelsGained > 0
           ? `服下聚灵草！魂力直达 ${res.newLevel} 级！`
-          : '服下聚灵草，获得 75 点魂力经验！'
+          : '服下聚灵草，获得 95 点魂力经验！'
       );
+    } else if (itemId === 'stat_reset_scroll') {
+      this.player.items[itemId] -= 1;
+      const pts = resetAllocatedStats(this.player);
+      sfx.playRingAbsorb();
+      this.showBanner(`洗髓成功！返还了 ${pts} 点自由属性点，可在【角色】面板重新分配。`);
     }
     saveGame(this.player);
     this.onUiUpdate();
@@ -885,7 +1324,7 @@ export class GameEngine {
     if (!item) return false;
     if (this.player.coins < item.price) {
       sfx.playFail();
-      this.showBanner('魂币不足！击败魂兽可获得更多魂币。');
+      this.showBanner('魂币不足！击败魂兽或完成悬赏可获得更多魂币。');
       return false;
     }
     sfx.playUiClick();
@@ -905,9 +1344,9 @@ export class GameEngine {
       roaming.years
     );
     this.mode = 'battle';
-    this.heldKeys.clear();
-    this.dpadDir = null;
+    this.clearMovement();
     this.onUiUpdate();
+    this.maybeTriggerAutoBattleTurn();
   }
 
   public startDuelBattle(opponentId: string): void {
@@ -921,13 +1360,35 @@ export class GameEngine {
       def.yearRange[0]
     );
     this.mode = 'battle';
-    this.heldKeys.clear();
-    this.dpadDir = null;
+    this.clearMovement();
     this.onUiUpdate();
+    this.maybeTriggerAutoBattleTurn();
   }
 
   public getBattleSkills(): AvailableSkillEntry[] {
     return getPlayerBattleSkills(this.player);
+  }
+
+  public toggleAutoBattle(): void {
+    sfx.playUiClick();
+    this.player.autoBattle = !this.player.autoBattle;
+    saveGame(this.player);
+    this.onUiUpdate();
+    this.maybeTriggerAutoBattleTurn();
+  }
+
+  private maybeTriggerAutoBattleTurn(): void {
+    if (!this.player.autoBattle || this.mode !== 'battle' || !this.battle) return;
+    if (this.battle.turn !== 'player' || this.battle.outcome !== 'none') return;
+
+    window.setTimeout(() => {
+      if (!this.player.autoBattle || this.mode !== 'battle' || !this.battle) return;
+      if (this.battle.turn !== 'player') return;
+      const act = chooseAutoBattleAction(this.player, this.battle);
+      if (act.type === 'guard') this.battleActionGuard();
+      else if (act.type === 'skill') this.battleActionSkill(act.entry);
+      else this.battleActionBasic();
+    }, 360);
   }
 
   public battleActionBasic(): void {
@@ -972,6 +1433,33 @@ export class GameEngine {
     this.afterPlayerAction();
   }
 
+  public battleActionCapture(): void {
+    if (!this.battle || this.battle.turn !== 'player') return;
+    const res = attemptCapturePet(this.player, this.battle);
+    if (!res.ok) {
+      sfx.playFail();
+      this.showBanner(res.message);
+      this.onUiUpdate();
+      return;
+    }
+    if (res.captured && this.battle.capturedPet) {
+      sfx.playRingAbsorb();
+      // Mark roaming beast respawning and finish battle
+      const list = this.roamingBeasts[this.player.mapId];
+      const target = list.find((rb) => rb.uid === this.battle?.roamingUid);
+      if (target) target.respawnTimer = 14;
+      const pet = this.battle.capturedPet;
+      this.battle = null;
+      this.mode = 'explore';
+      this.showBanner(`🎉 收服成功！获得 ${pet.quality}级魂灵【${pet.name}】（悟性 ${pet.aptitude}）！`);
+      saveGame(this.player);
+      this.onUiUpdate();
+      return;
+    }
+    sfx.playFail();
+    this.afterPlayerAction();
+  }
+
   public battleActionFlee(): void {
     if (!this.battle || this.battle.turn !== 'player') return;
     const ok = attemptFlee(this.player, this.battle);
@@ -1013,16 +1501,60 @@ export class GameEngine {
       }
       sfx.playHit();
       this.onUiUpdate();
-    }, 450);
+      this.maybeTriggerAutoBattleTurn();
+    }, 420);
   }
 
   private handleBattleVictory(): void {
     const b = this.battle;
     if (!b) return;
 
+    // Trial Tower Victory handling
+    if (b.towerFloor) {
+      const floorDef = getTowerFloor(b.towerFloor);
+      this.battle = null;
+      this.player.hp = this.player.maxHp;
+      this.player.mp = this.player.maxMp;
+      const isFirstClear = b.towerFloor > this.player.towerFloor;
+      if (floorDef) {
+        const mult = isFirstClear ? 1 : 0.45;
+        const expGain = Math.round(floorDef.rewardExp * mult);
+        const coinGain = Math.round(floorDef.rewardCoins * mult);
+        this.player.coins += coinGain;
+        gainExp(this.player, expGain);
+        gainActivePetExp(this.player, expGain);
+
+        let extraMsg = '';
+        if (isFirstClear) {
+          this.player.towerFloor = b.towerFloor;
+          if (floorDef.bonusItem) {
+            const id = floorDef.bonusItem.id;
+            const cnt = floorDef.bonusItem.count;
+            this.player.items[id] = (this.player.items[id] ?? 0) + cnt;
+            extraMsg += `，${getItemById(id)?.name ?? id}×${cnt}`;
+          }
+          if (floorDef.bonusPetId) {
+            const pet = createOwnedPet(floorDef.bonusPetId, Math.max(1, this.player.level));
+            this.player.pets.push(pet);
+            if (!this.player.activePetUid) this.player.activePetUid = pet.uid;
+            extraMsg += `，🎁 获赠稀有魂灵【${pet.name}】！`;
+          }
+        }
+        sfx.playRingAbsorb();
+        this.mode = 'tower';
+        this.showBanner(
+          `试炼塔第 ${b.towerFloor} 层通关！经验 +${expGain}，魂币 +${coinGain}${extraMsg}`
+        );
+      } else {
+        this.mode = 'explore';
+      }
+      saveGame(this.player);
+      this.onUiUpdate();
+      return;
+    }
+
     const isHuman = Boolean(b.beast.def.isHuman);
     if (!isHuman) {
-      // Mark roaming beast as defeated & schedule respawn
       const list = this.roamingBeasts[this.player.mapId];
       const target = list.find((rb) => rb.uid === b.roamingUid);
       if (target) {
@@ -1040,8 +1572,8 @@ export class GameEngine {
     const baseExp = isHuman
       ? b.beast.def.expReward
       : Math.round(
-          (b.beast.def.expReward + b.beast.level * 4) *
-            (1 + Math.min(0.4, b.beast.years / 1500))
+          (b.beast.def.expReward + b.beast.level * 5) *
+            (1 + Math.min(0.45, Math.log10(Math.max(10, b.beast.years)) * 0.1))
         );
     const firstKillBonus = bountyUpdate.isFirstKill
       ? Math.round(baseExp * 0.5)
@@ -1050,15 +1582,20 @@ export class GameEngine {
     const coinGain = b.beast.def.coinReward;
     this.player.coins += coinGain;
 
-    // Small drop chance for potions (beasts only)
     let bonusDropText = '';
-    if (!isHuman && Math.random() < 0.28) {
-      const dropId = Math.random() < 0.6 ? 'hp_potion' : 'mp_potion';
+    if (!isHuman && Math.random() < 0.3) {
+      const dropId =
+        Math.random() < 0.45
+          ? 'hp_potion'
+          : Math.random() < 0.75
+            ? 'mp_potion'
+            : 'enhance_stone';
       this.player.items[dropId] = (this.player.items[dropId] ?? 0) + 1;
-      bonusDropText = `，额外拾取【${getItemById(dropId)?.name}】×1`;
+      bonusDropText = `，拾取【${getItemById(dropId)?.name}】×1`;
     }
 
     const expRes = gainExp(this.player, expGain);
+    gainActivePetExp(this.player, expGain);
     if (expRes.levelsGained > 0) {
       sfx.playLevelUp();
     } else {
@@ -1073,34 +1610,95 @@ export class GameEngine {
       this.player.hp = this.player.maxHp;
       this.player.mp = this.player.maxMp;
 
-      if (b.beast.def.id === 'duel_xiaochenyu') {
+      const oppId = b.beast.def.id;
+      if (oppId === 'duel_xiaochenyu') {
         const firstExamWin = this.player.story.step === 'q5_academy_duel';
         this.player.story.duelWon = true;
         if (firstExamWin) {
           this.player.story.step = 'q6_deep_crisis';
-          this.player.items['heart_pill'] =
-            (this.player.items['heart_pill'] ?? 0) + 1;
-          if (!this.player.arenaWins.includes('bronze')) {
-            this.player.arenaWins.push('bronze');
-          }
+          this.player.items['heart_pill'] = (this.player.items['heart_pill'] ?? 0) + 1;
+          if (!this.player.arenaWins.includes('bronze')) this.player.arenaWins.push('bronze');
           sfx.playLevelUp();
           saveGame(this.player);
           this.openDialogue(
             '萧尘宇（学长）',
             [
-              '厉害！连我的百年狼武魂都压不住你的攻势，你正式通过诺丁学院魂师考核了！',
-              `这是学院嘉奖的【护心丹】×1（越级吸环可提升 20% 成功率）、${expGain} 经验与 ${coinGain} 魂币。`,
-              '另外听说猎魂森林深处最近有【千年鬼虎】暴动，等你修炼到 20 级再去平息异变、凝结第二魂环吧！',
+              '厉害！你正式通过诺丁学院魂师考核了！',
+              `获赠【护心丹】×1、${expGain} 经验与 ${coinGain} 魂币。接下来练至 20 级去平息深林千年鬼虎暴动吧！`,
             ],
-            () => {
-              this.showBanner(`主线推进：考核通过！经验 +${expGain}，获赠护心丹 ×1${bountyAlert}`);
-            }
+            () => this.showBanner(`主线推进：考核通过！经验 +${expGain}${bountyAlert}`)
+          );
+          return;
+        }
+      } else if (oppId === 'duel_zhaowuji') {
+        this.player.story.zhaoDefeated = true;
+        if (this.player.story.step === 'q9_zhao_trial') {
+          this.player.story.step = 'q10_soto_arena';
+          this.player.items['enhance_stone'] = (this.player.items['enhance_stone'] ?? 0) + 2;
+          sfx.playLevelUp();
+          saveGame(this.player);
+          this.openDialogue(
+            '赵无极（不动明王）',
+            [
+              '好小子，果真有几把刷子！老夫这一关算你过了！',
+              '去东侧【索托大斗魂场】挑战戴沐白，让索托城记住你的名字！',
+            ],
+            () => this.showBanner(`主线推进：通过赵无极考核！下一站索托大斗魂场`)
+          );
+          return;
+        }
+      } else if (oppId === 'duel_daimubai') {
+        this.player.story.sotoArenaWon = true;
+        if (this.player.story.step === 'q10_soto_arena') {
+          this.player.story.step = this.player.rings.length >= 3 ? 'q12_ice_fire_dugu' : 'q11_star_dou_ring3';
+          this.unlockMap('star_dou_forest');
+          sfx.playLevelUp();
+          saveGame(this.player);
+          this.openDialogue(
+            '戴沐白（邪眸白虎）',
+            [
+              '痛快！能正面击败我的三环白虎，你已经有资格冲击 30 级魂尊了！',
+              '东出索托便是【星斗大森林】，去猎取属于你的千年紫色第三魂环吧！',
+            ],
+            () => this.showBanner(`主线推进：击败戴沐白！已解锁【星斗大森林】`)
+          );
+          return;
+        }
+      } else if (oppId === 'duel_dugubo') {
+        this.player.story.iceFireRefined = true;
+        if (this.player.story.step === 'q12_ice_fire_dugu') {
+          this.player.story.step = 'q13_ring4_black';
+          sfx.playLevelUp();
+          saveGame(this.player);
+          this.openDialogue(
+            '独孤博（毒斗罗）',
+            [
+              '哈哈，连老夫的四环压制都被你破了！南面药圃的三株仙草和冰火灵泉随便你取用！',
+              '淬体之后可赴星斗核心挑战【万年暗金恐爪熊】，凝聚你的第四万年黑环！',
+            ],
+            () => this.showBanner(`主线推进：通过毒斗罗试炼！可炼化仙草并赴星斗第四环`)
+          );
+          return;
+        }
+      } else if (oppId === 'duel_huliena') {
+        this.player.story.goldenGenDefeated = true;
+        if (this.player.story.step === 'q14_golden_gen') {
+          this.player.story.step = this.player.rings.length >= 5 ? 'q16_epilogue_king' : 'q15_ring5_king';
+          sfx.playLevelUp();
+          saveGame(this.player);
+          this.openDialogue(
+            '胡列娜（黄金一代）',
+            [
+              '你竟然破开了我的妖狐魅惑……大陆果然卧虎藏龙。',
+              '接下来就看你能否跨入 50 级魂王之境，甚至挑战星斗十万年泰坦化身了！',
+            ],
+            () => this.showBanner(`主线推进：击败黄金一代胡列娜！冲刺 50 级魂王！`)
           );
           return;
         }
       }
 
-      const arenaTier = ARENA_TIERS.find((t) => t.opponentId === b.beast.def.id);
+      const arenaTier = ARENA_TIERS.find((t) => t.opponentId === oppId);
       let arenaBonusText = '';
       if (arenaTier && !this.player.arenaWins.includes(arenaTier.id)) {
         this.player.arenaWins.push(arenaTier.id);
@@ -1123,13 +1721,15 @@ export class GameEngine {
     if (b.beast.def.id === 'qiannian_guihu') {
       this.player.story.bossDefeated = true;
     }
+    if (b.beast.def.id === 'anjin_xiong') {
+      this.player.story.starDouBossDefeated = true;
+    }
 
     const droppedBone = rollSoulBoneDrop(this.player, b.beast.def);
     const boneText = droppedBone ? ` 💎掉落魂骨【${droppedBone.name}】！` : '';
 
     const neededRing = getNeededRingIndex(this.player);
     if (neededRing !== null) {
-      // Trigger Soul Ring absorption choice!
       this.pendingDrop = buildPendingRingDrop(
         this.player,
         b.beast.def,
@@ -1164,17 +1764,22 @@ export class GameEngine {
 
   private handleBattleDefeat(): void {
     const isHuman = Boolean(this.battle?.beast.def.isHuman);
+    const isTower = Boolean(this.battle?.towerFloor);
     sfx.playFail();
     this.battle = null;
-    this.mode = 'explore';
     this.player.hp = this.player.maxHp;
     this.player.mp = this.player.maxMp;
-    if (isHuman) {
-      this.showBanner('切磋惜败！你在演武场休整后恢复了状态，可整备后再战。');
+    if (isTower) {
+      this.mode = 'tower';
+      this.showBanner('试炼塔挑战惜败，状态已恢复，可强化装备或调整战宠后再试！');
+    } else if (isHuman) {
+      this.mode = 'explore';
+      this.showBanner('切磋惜败！休整后恢复了全满状态。');
     } else {
+      this.mode = 'explore';
       this.player.mapId = 'village';
-      this.player.tileX = 11;
-      this.player.tileY = 9;
+      this.player.tileX = 17;
+      this.player.tileY = 14;
       this.player.facing = 'down';
       this.showBanner('不敌重伤，被好心魂师救回清风村并恢复了状态！');
     }
@@ -1221,8 +1826,7 @@ export class GameEngine {
   ): void {
     this.dialogue = { speaker, lines, onClose, actionLabel, onAction };
     this.mode = 'dialogue';
-    this.heldKeys.clear();
-    this.dpadDir = null;
+    this.clearMovement();
     this.onUiUpdate();
   }
 
@@ -1256,28 +1860,11 @@ export class GameEngine {
   private renderOverworld(ctx: CanvasRenderingContext2D): void {
     const map: GameMapDef = MAPS[this.player.mapId];
     const frame = Math.floor(this.animTime * 2.5);
-
-    const mapPxW = map.width * TILE_SIZE;
-    const mapPxH = map.height * TILE_SIZE;
-    const camX = Math.max(
-      0,
-      Math.min(
-        mapPxW - VIEWPORT_W,
-        Math.floor(this.player.tileX * TILE_SIZE + 8 - VIEWPORT_W / 2)
-      )
-    );
-    const camY = Math.max(
-      0,
-      Math.min(
-        mapPxH - VIEWPORT_H,
-        Math.floor(this.player.tileY * TILE_SIZE + 8 - VIEWPORT_H / 2)
-      )
-    );
+    const { camX, camY } = this.getCamera(map);
 
     ctx.fillStyle = '#090d16';
     ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
 
-    // Draw visible tiles
     const startCol = Math.max(0, Math.floor(camX / TILE_SIZE));
     const endCol = Math.min(map.width - 1, Math.ceil((camX + VIEWPORT_W) / TILE_SIZE));
     const startRow = Math.max(0, Math.floor(camY / TILE_SIZE));
@@ -1301,6 +1888,16 @@ export class GameEngine {
       }
     }
 
+    // Draw auto-path breadcrumbs
+    if (this.autoPath.length > 0) {
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.72)';
+      for (const pt of this.autoPath) {
+        const bx = Math.floor(pt.x * TILE_SIZE - camX + 6);
+        const by = Math.floor(pt.y * TILE_SIZE - camY + 6);
+        ctx.fillRect(bx, by, 4, 4);
+      }
+    }
+
     // Draw NPCs
     for (const npc of map.npcs) {
       const sx = Math.floor(npc.x * TILE_SIZE - camX);
@@ -1308,7 +1905,6 @@ export class GameEngine {
       const sprite = getCharacterSprite(npc.spriteId, 'down', 0);
       ctx.drawImage(sprite, sx, sy);
 
-      // Quest indicator above active Main Quest NPC
       if (isNpcQuestTarget(this.player, npc.id)) {
         const bob = Math.round(Math.sin(this.animTime * 5) * 2);
         ctx.fillStyle = '#facc15';
@@ -1323,7 +1919,6 @@ export class GameEngine {
       const sx = Math.floor(rb.x * TILE_SIZE - camX);
       const sy = Math.floor(rb.y * TILE_SIZE - camY);
 
-      // Ring color aura dot underneath
       ctx.fillStyle = getRingHexColor(rb.color);
       ctx.globalAlpha = rb.isBoss ? 0.55 : 0.35;
       ctx.beginPath();
@@ -1336,7 +1931,6 @@ export class GameEngine {
       const bobY = Math.round(Math.sin(this.animTime * 4 + rb.homeX) * 1);
       ctx.drawImage(sprite, sx, sy + bobY);
 
-      // Small ring color indicator above beast
       ctx.fillStyle = getRingHexColor(rb.color);
       ctx.fillRect(sx + 6, sy - 4, 4, 2);
     }
@@ -1352,14 +1946,60 @@ export class GameEngine {
     );
     ctx.drawImage(playerSprite, px, py);
 
-    // Subtle zone label in top-left of canvas
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-    ctx.fillRect(6, 6, 118, 16);
+    // Top-left zone banner
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(6, 6, 134, 16);
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
-    ctx.strokeRect(6.5, 6.5, 117, 15);
+    ctx.strokeRect(6.5, 6.5, 133, 15);
     ctx.fillStyle = '#fef08a';
-    ctx.font = '10px monospace';
-    ctx.fillText(map.name, 11, 17);
+    ctx.font = '10px sans-serif';
+    ctx.fillText(`${map.name} (${map.recommendedLevel})`, 10, 17);
+
+    // Top-right Pixel Minimap!
+    this.renderMinimap(ctx, map);
+  }
+
+  private renderMinimap(ctx: CanvasRenderingContext2D, map: GameMapDef): void {
+    const scale = 1;
+    const mw = map.width * scale;
+    const mh = map.height * scale;
+    const mx = VIEWPORT_W - mw - 8;
+    const my = 8;
+
+    ctx.fillStyle = 'rgba(9, 13, 22, 0.85)';
+    ctx.fillRect(mx - 2, my - 2, mw + 4, mh + 4);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+    ctx.strokeRect(mx - 1.5, my - 1.5, mw + 3, mh + 3);
+
+    for (let y = 0; y < map.height; y++) {
+      for (let x = 0; x < map.width; x++) {
+        const t = map.tiles[y][x];
+        if (t === 'tree' || t === 'wall' || t === 'ruin_pillar') {
+          ctx.fillStyle = '#1e293b';
+        } else if (t === 'water' || t === 'ice_spring') {
+          ctx.fillStyle = '#0284c7';
+        } else if (t === 'fire_spring') {
+          ctx.fillStyle = '#dc2626';
+        } else if (t === 'portal') {
+          ctx.fillStyle = '#38bdf8';
+        } else if (t === 'path' || t === 'stone' || t === 'bridge') {
+          ctx.fillStyle = '#94a3b8';
+        } else {
+          ctx.fillStyle = '#2d5a3c';
+        }
+        ctx.fillRect(mx + x, my + y, 1, 1);
+      }
+    }
+
+    // Quest target NPC dot
+    for (const npc of map.npcs) {
+      ctx.fillStyle = isNpcQuestTarget(this.player, npc.id) ? '#facc15' : '#4ade80';
+      ctx.fillRect(mx + npc.x, my + npc.y, 2, 2);
+    }
+
+    // Player blinking yellow dot
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(mx + this.player.tileX - 1, my + this.player.tileY - 1, 3, 3);
   }
 
   private renderBattleScene(ctx: CanvasRenderingContext2D, b: BattleState): void {
@@ -1371,25 +2011,23 @@ export class GameEngine {
     ctx.save();
     ctx.translate(shakeX, shakeY);
 
-    // Forest battle sky & backdrop
-    const isDeep = b.beast.def.zone === 'forest_deep';
-    ctx.fillStyle = isDeep ? '#161329' : '#132a24';
+    const zone = b.beast.def.zone;
+    const isDark = zone === 'forest_deep' || zone === 'star_dou_forest' || Boolean(b.towerFloor);
+    const isValley = zone === 'ice_fire_valley';
+    ctx.fillStyle = isValley ? '#1e1b3a' : isDark ? '#141329' : '#132a24';
     ctx.fillRect(0, 0, VIEWPORT_W, 130);
 
-    // Distant silhouette trees
-    ctx.fillStyle = isDeep ? '#231e42' : '#1d4034';
+    ctx.fillStyle = isValley ? '#2c2552' : isDark ? '#211d40' : '#1d4034';
     for (let x = 0; x < VIEWPORT_W; x += 28) {
       ctx.fillRect(x, 45 + (x % 3) * 8, 22, 90);
       ctx.fillRect(x + 4, 30 + (x % 2) * 10, 14, 20);
     }
 
-    // Ground
-    ctx.fillStyle = isDeep ? '#2e294e' : '#285238';
+    ctx.fillStyle = isValley ? '#322b5c' : isDark ? '#292447' : '#285238';
     ctx.fillRect(0, 130, VIEWPORT_W, 110);
-    ctx.fillStyle = isDeep ? '#3d3766' : '#336646';
+    ctx.fillStyle = isValley ? '#453b7a' : isDark ? '#3a3363' : '#336646';
     ctx.fillRect(0, 130, VIEWPORT_W, 8);
 
-    // Battle platforms
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath();
     ctx.ellipse(84, 156, 36, 10, 0, 0, Math.PI * 2);
@@ -1398,7 +2036,6 @@ export class GameEngine {
     ctx.ellipse(234, 138, 42, 12, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Orbiting Soul Rings behind Player!
     const playerX = Math.floor(84 + b.playerLunge);
     const soul = getMartialSoulById(this.player.martialSoulId);
     const hasPossess = b.playerStatuses.some((s) => s.type === 'possess');
@@ -1423,7 +2060,6 @@ export class GameEngine {
       ctx.globalAlpha = 1;
     }
 
-    // Martial Soul manifestation behind/beside player
     if (this.player.awakened && this.player.martialSoulId) {
       drawMartialSoulManifest(
         ctx,
@@ -1433,10 +2069,20 @@ export class GameEngine {
         this.animTime,
         hasPossess
       );
+      if (this.player.secondarySoulId) {
+        drawMartialSoulManifest(
+          ctx,
+          this.player.secondarySoulId,
+          playerX + 24,
+          96,
+          this.animTime + 1.2,
+          hasPossess
+        );
+      }
     }
 
     this.player.rings.forEach((ring, idx) => {
-      const orbitY = 132 - idx * 11 + Math.sin(this.animTime * 4 + idx) * 2;
+      const orbitY = 136 - idx * 8 + Math.sin(this.animTime * 4 + idx) * 2;
       const isFlashing = b.activeRingFlash === ring.color && b.activeRingTimer > 0;
       ctx.strokeStyle = getRingHexColor(ring.color);
       ctx.lineWidth = isFlashing ? 4 : 2;
@@ -1447,18 +2093,24 @@ export class GameEngine {
       ctx.globalAlpha = 1;
     });
 
-    // Dedicated 32x32 Player Battle Model (scaled 1.5x = 48x48)
     if (b.playerFlashTimer === 0 || Math.floor(b.playerFlashTimer * 25) % 2 === 0) {
       const pSprite = getBattleCharacterCanvas(this.player.avatarId);
       const bob = Math.round(Math.sin(this.animTime * 2.5) * 1);
       ctx.drawImage(pSprite, playerX - 24, 108 + bob, 48, 48);
     }
 
-    // Enemy orbiting rings (for human Soul Masters) or ground aura (for beasts)
+    // Active Pet Companion beside player!
+    if (this.player.activePetUid) {
+      const pet = this.player.pets.find((p) => p.uid === this.player.activePetUid);
+      if (pet) {
+        drawPetCompanion(ctx, pet.spriteId, pet.color, playerX - 42, 136, this.animTime);
+      }
+    }
+
     const enemyX = Math.floor(234 - b.enemyLunge);
     if (b.beast.def.isHuman && b.beast.def.fixedRings) {
       b.beast.def.fixedRings.forEach((ringColor, idx) => {
-        const orbitY = 126 - idx * 11 + Math.sin(this.animTime * 4 + idx) * 2;
+        const orbitY = 132 - idx * 8 + Math.sin(this.animTime * 4 + idx) * 2;
         ctx.strokeStyle = getRingHexColor(ringColor);
         ctx.lineWidth = 2;
         ctx.globalAlpha = 0.85;
@@ -1477,7 +2129,6 @@ export class GameEngine {
       ctx.globalAlpha = 1;
     }
 
-    // Enemy sprite (48x48 for human Soul Master, 52x52 for boss, 42x42 for normal beast)
     const beastSize = b.beast.def.isHuman ? 48 : b.beast.def.isBoss ? 52 : 42;
     const beastBob = b.beast.def.isHuman
       ? Math.round(Math.sin(this.animTime * 2.5 + 1) * 1)
@@ -1496,7 +2147,6 @@ export class GameEngine {
       );
     }
 
-    // Enemy heavy attack telegraph banner
     if (isEnemyTelegraphingHeavy(b) && b.turn === 'player') {
       const warnPulse = 0.75 + Math.sin(this.animTime * 8) * 0.25;
       ctx.fillStyle = `rgba(220, 38, 38, ${warnPulse * 0.85})`;
@@ -1506,13 +2156,11 @@ export class GameEngine {
       ctx.fillText('⚠ 敌方蓄力重击！建议防御', 162, 63);
     }
 
-    // Particles
     for (const p of b.particles) {
       ctx.fillStyle = p.color;
       ctx.fillRect(Math.floor(p.x), Math.floor(p.y), p.size, p.size);
     }
 
-    // Top-right Enemy HUD box on battle canvas
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.fillRect(154, 10, 156, 38);
     ctx.strokeStyle = getRingHexColor(b.beast.color);
@@ -1521,11 +2169,7 @@ export class GameEngine {
 
     ctx.fillStyle = '#f8fafc';
     ctx.font = '10px sans-serif';
-    ctx.fillText(
-      `${b.beast.def.name} Lv.${b.beast.level}`,
-      160,
-      23
-    );
+    ctx.fillText(`${b.beast.def.name} Lv.${b.beast.level}`, 160, 23);
     ctx.fillStyle = getRingHexColor(b.beast.color);
     ctx.fillText(
       b.beast.def.isHuman
@@ -1535,7 +2179,6 @@ export class GameEngine {
       23
     );
 
-    // Enemy HP bar
     const hpRatio = Math.max(0, b.beast.hp / b.beast.maxHp);
     ctx.fillStyle = '#334155';
     ctx.fillRect(160, 29, 144, 6);
@@ -1545,7 +2188,6 @@ export class GameEngine {
     ctx.font = '9px monospace';
     ctx.fillText(`HP ${b.beast.hp}/${b.beast.maxHp}`, 160, 44);
 
-    // Top-left Player status mini box
     const title = getTitleByLevel(this.player.level, this.player.rings.length);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.fillRect(10, 10, 134, 34);
@@ -1558,7 +2200,6 @@ export class GameEngine {
     ctx.font = '9px monospace';
     ctx.fillText(`HP ${this.player.hp}/${this.player.maxHp}  MP ${this.player.mp}/${this.player.maxMp}`, 16, 36);
 
-    // Floating damage/heal texts
     ctx.font = 'bold 11px sans-serif';
     for (const ft of b.floatingTexts) {
       ctx.fillStyle = '#000000';

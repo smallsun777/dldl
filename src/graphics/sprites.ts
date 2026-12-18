@@ -422,6 +422,69 @@ const NPC_STYLES: Record<string, HumanoidStyle> = {
     pantsColor: '#0f172a',
     capeColor: '#172554',
   },
+  npc_forge: {
+    hairMain: '#57534e',
+    hairLight: '#a8a29e',
+    robeMain: '#b45309',
+    robeDark: '#78350f',
+    accent: '#f97316',
+    pantsColor: '#292524',
+    hasHeadband: true,
+  },
+  npc_flender: {
+    hairMain: '#78350f',
+    hairLight: '#d97706',
+    robeMain: '#4d7c0f',
+    robeDark: '#365314',
+    accent: '#facc15',
+    pantsColor: '#1c1917',
+    capeColor: '#3f6212',
+  },
+  npc_zhao: {
+    hairMain: '#451a03',
+    hairLight: '#92400e',
+    robeMain: '#9a3412',
+    robeDark: '#7c2d12',
+    accent: '#fde047',
+    pantsColor: '#292524',
+    capeColor: '#431407',
+  },
+  npc_dugubo: {
+    hairMain: '#15803d',
+    hairLight: '#4ade80',
+    robeMain: '#166534',
+    robeDark: '#14532d',
+    accent: '#86efac',
+    pantsColor: '#052e16',
+    capeColor: '#064e3b',
+  },
+  npc_daimubai: {
+    hairMain: '#facc15',
+    hairLight: '#fef08a',
+    robeMain: '#f8fafc',
+    robeDark: '#cbd5e1',
+    accent: '#0ea5e9',
+    pantsColor: '#1e293b',
+    capeColor: '#0f172a',
+  },
+  npc_huliena: {
+    hairMain: '#f472b6',
+    hairLight: '#fbcfe8',
+    robeMain: '#be185d',
+    robeDark: '#831843',
+    accent: '#fde047',
+    pantsColor: '#500724',
+    isFemale: true,
+  },
+  npc_tower: {
+    hairMain: '#e2e8f0',
+    hairLight: '#ffffff',
+    robeMain: '#4338ca',
+    robeDark: '#312e81',
+    accent: '#38bdf8',
+    pantsColor: '#1e1b4b',
+    capeColor: '#1e1b4b',
+  },
 };
 
 function buildBeasts(): void {
@@ -836,8 +899,109 @@ export function drawMartialSoulManifest(
     p(2, -3, 2, 2, '#c084fc');
     p(-10, 2, 4, 2, '#a855f7');
     p(6, 2, 4, 2, '#a855f7');
+  } else if (soulId === 'qishajian') {
+    p(-2, -14, 4, 18, '#93c5fd');
+    p(-1, -15, 2, 19, '#ffffff');
+    p(-6, 4, 12, 2, '#facc15');
+    p(-1, 6, 2, 5, '#1e3a8a');
+    p(-5, -9, 2, 6, '#38bdf8');
+    p(3, -11, 2, 6, '#38bdf8');
+  } else if (soulId === 'landianbawanglong') {
+    p(-6, -8, 12, 10, '#1d4ed8');
+    p(-8, -11, 4, 4, '#38bdf8');
+    p(4, -11, 4, 4, '#38bdf8');
+    p(-4, -4, 3, 2, '#fde047');
+    p(1, -4, 3, 2, '#fde047');
+    p(-8, 2, 4, 5, '#60a5fa');
+    p(4, 2, 4, 5, '#60a5fa');
+  } else if (soulId === 'liuyizhitian') {
+    // Golden 6-wing seraph aura + holy blade
+    p(-12, -10, 6, 4, '#fde047');
+    p(-13, -4, 7, 4, '#facc15');
+    p(-11, 2, 5, 4, '#fef08a');
+    p(6, -10, 6, 4, '#fde047');
+    p(6, -4, 7, 4, '#facc15');
+    p(6, 2, 5, 4, '#fef08a');
+    p(-1, -13, 2, 20, '#ffffff');
+    p(-4, 2, 8, 2, '#f59e0b');
+  } else if (soulId === 'haitang') {
+    p(-1, 3, 2, 9, '#22c55e');
+    p(-7, -5, 14, 8, '#f472b6');
+    p(-5, -7, 10, 10, '#fbcfe8');
+    p(-2, -4, 4, 4, '#fde047');
+    p(-6, 5, 4, 2, '#4ade80');
+    p(2, 5, 4, 2, '#4ade80');
+  } else if (soulId === 'bilinshehuang') {
+    p(-6, -8, 12, 8, '#15803d');
+    p(-4, -11, 8, 4, '#22c55e');
+    p(-3, -5, 2, 2, '#facc15');
+    p(1, -5, 2, 2, '#facc15');
+    p(-8, 0, 16, 4, '#4ade80');
+    p(-5, 4, 10, 5, '#166534');
+  } else if (soulId === 'panlonggun') {
+    p(-2, -14, 4, 24, '#92400e');
+    p(-3, -12, 6, 3, '#facc15');
+    p(-3, 5, 6, 3, '#facc15');
+    p(-5, -6, 10, 2, '#fde047');
+    p(-4, -1, 8, 2, '#fbbf24');
+  } else if (soulId === 'pojunqiang') {
+    p(-1, -15, 2, 24, '#38bdf8');
+    p(-3, -11, 6, 4, '#e0f2fe');
+    p(-1, -16, 2, 5, '#ffffff');
+    p(-3, -5, 6, 2, '#facc15');
+  } else if (soulId === 'xiangchang') {
+    p(-7, -4, 14, 6, '#ea580c');
+    p(-5, -6, 10, 10, '#fb923c');
+    p(-4, -2, 8, 3, '#fde047');
+    p(-2, -10, 2, 3, '#ffffff');
+    p(2, -11, 2, 3, '#ffffff');
+  } else if (soulId === 'xingchenluopan') {
+    p(-7, -7, 14, 14, '#312e81');
+    p(-5, -5, 10, 10, '#4f46e5');
+    p(-8, -1, 16, 2, '#facc15');
+    p(-1, -8, 2, 16, '#facc15');
+    p(-2, -2, 4, 4, '#e0f2fe');
+  } else if (soulId === 'xuanshuangren') {
+    p(-6, -12, 3, 16, '#67e8f9');
+    p(3, -12, 3, 16, '#a5f3fc');
+    p(-7, 4, 5, 2, '#ffffff');
+    p(2, 4, 5, 2, '#ffffff');
+  } else if (soulId === 'xuanwugui') {
+    p(-8, -6, 16, 12, '#0f766e');
+    p(-6, -8, 12, 14, '#2dd4bf');
+    p(-4, -4, 8, 8, '#134e4a');
+    p(-2, -2, 4, 4, '#facc15');
+  } else if (soulId === 'yaomeihu') {
+    p(-6, -7, 12, 9, '#be123c');
+    p(-7, -11, 3, 4, '#f43f5e');
+    p(4, -11, 3, 4, '#f43f5e');
+    p(-4, -3, 2, 2, '#fde047');
+    p(2, -3, 2, 2, '#fde047');
+    p(-11, 1, 5, 4, '#fda4af');
+    p(6, 1, 5, 4, '#fda4af');
   }
 
+  ctx.restore();
+}
+
+export function drawPetCompanion(
+  ctx: CanvasRenderingContext2D,
+  spriteId: string,
+  color: string,
+  cx: number,
+  cy: number,
+  time: number
+): void {
+  const bob = Math.round(Math.sin(time * 4.5 + 1) * 2);
+  const sprite = getBeastSprite(spriteId);
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.35;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 12, 11, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.drawImage(sprite, Math.floor(cx - 11), Math.floor(cy - 10 + bob), 22, 22);
   ctx.restore();
 }
 

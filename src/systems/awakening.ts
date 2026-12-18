@@ -4,9 +4,11 @@ import { expForLevel, recalcStats } from './progression';
 
 export interface AwakeningResult {
   soul: MartialSoulDef;
+  secondarySoul: MartialSoulDef | null;
   innateLevel: number;
   isFullInnate: boolean;
   isEasterEgg: boolean;
+  isTwinSoul: boolean;
 }
 
 export function rollAwakening(rng: () => number = Math.random): AwakeningResult {
@@ -35,11 +37,21 @@ export function rollAwakening(rng: () => number = Math.random): AwakeningResult 
     innateLevel = min + Math.floor(rng() * (max - min + 1));
   }
 
+  // 3% Twin Martial Soul super-rare chance!
+  let secondarySoul: MartialSoulDef | null = null;
+  if (rng() < 0.03) {
+    const candidates = MARTIAL_SOULS.filter((s) => s.id !== chosen.id);
+    secondarySoul = candidates[Math.floor(rng() * candidates.length)] ?? null;
+    if (innateLevel < 8) innateLevel = 8;
+  }
+
   return {
     soul: chosen,
+    secondarySoul,
     innateLevel,
     isFullInnate: innateLevel === 10,
     isEasterEgg,
+    isTwinSoul: secondarySoul !== null,
   };
 }
 
@@ -50,11 +62,14 @@ export function applyAwakeningToPlayer(
 ): void {
   player.awakened = true;
   player.martialSoulId = result.soul.id;
+  player.secondarySoulId = result.secondarySoul?.id ?? null;
   player.innateLevel = result.innateLevel;
   player.level = result.innateLevel;
   player.exp = 0;
   player.expToNext = expForLevel(player.level);
   player.rings = [];
+  player.unspentStatPoints = Math.max(0, (result.innateLevel - 1) * 3);
+  player.allocStats = { str: 0, vit: 0, agi: 0, spi: 0 };
   if (isReroll) {
     player.stats.rerollCount += 1;
   }

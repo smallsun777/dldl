@@ -377,6 +377,98 @@ function buildTiles(): void {
       })
     );
   }
+
+  // Wooden bridge
+  tileCache.set(
+    'bridge',
+    makeTile((ctx) => {
+      ctx.fillStyle = '#1d4ed8';
+      ctx.fillRect(0, 0, 16, 16);
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(0, 1, 16, 14);
+      ctx.fillStyle = '#b45309';
+      for (let x = 1; x < 16; x += 3) {
+        ctx.fillRect(x, 2, 2, 12);
+      }
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(0, 1, 16, 1);
+      ctx.fillRect(0, 14, 16, 1);
+    })
+  );
+
+  // Sand
+  tileCache.set(
+    'sand',
+    makeTile((ctx) => {
+      ctx.fillStyle = '#e7c98f';
+      ctx.fillRect(0, 0, 16, 16);
+      ctx.fillStyle = '#d4b170';
+      ctx.fillRect(3, 4, 2, 1);
+      ctx.fillRect(10, 11, 2, 1);
+    })
+  );
+
+  // Gold roof (Shrek / Forge / Palace)
+  tileCache.set(
+    'roof_gold',
+    makeTile((ctx) => {
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(0, 0, 16, 16);
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(0, 2, 16, 3);
+      ctx.fillRect(0, 8, 16, 3);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(0, 14, 16, 2);
+      for (let x = 2; x < 16; x += 4) {
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(x, 0, 1, 14);
+      }
+    })
+  );
+
+  // Monolith
+  tileCache.set(
+    'monolith',
+    makeTile((ctx) => {
+      ctx.drawImage(tileCache.get('stone')!, 0, 0);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(4, 1, 8, 14);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(5, 2, 6, 12);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(7, 4, 2, 6);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(6, 11, 4, 2);
+    })
+  );
+
+  // Ice Spring (2 frames) & Fire Spring (2 frames)
+  for (let f = 0; f < 2; f++) {
+    tileCache.set(
+      `ice_spring_${f}`,
+      makeTile((ctx) => {
+        ctx.fillStyle = '#0284c7';
+        ctx.fillRect(0, 0, 16, 16);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(f * 2 + 2, 4, 6, 2);
+        ctx.fillRect((1 - f) * 2 + 6, 11, 6, 2);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillRect(f * 3 + 4, 4, 2, 1);
+      })
+    );
+    tileCache.set(
+      `fire_spring_${f}`,
+      makeTile((ctx) => {
+        ctx.fillStyle = '#b91c1c';
+        ctx.fillRect(0, 0, 16, 16);
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(f * 2 + 2, 4, 6, 2);
+        ctx.fillRect((1 - f) * 2 + 6, 11, 6, 2);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(f * 3 + 4, 4, 2, 1);
+      })
+    );
+  }
 }
 
 export function getTileCanvas(tile: TileType, frame: number): HTMLCanvasElement {
@@ -387,5 +479,7 @@ export function getTileCanvas(tile: TileType, frame: number): HTMLCanvasElement 
   if (tile === 'campfire') return tileCache.get(`campfire_${f}`) ?? tileCache.get('path')!;
   if (tile === 'portal') return tileCache.get(`portal_${f}`) ?? tileCache.get('path')!;
   if (tile === 'herb_glow') return tileCache.get(`herb_glow_${f}`) ?? tileCache.get('grass')!;
+  if (tile === 'ice_spring') return tileCache.get(`ice_spring_${f}`) ?? tileCache.get('water_0')!;
+  if (tile === 'fire_spring') return tileCache.get(`fire_spring_${f}`) ?? tileCache.get('water_0')!;
   return tileCache.get(tile) ?? tileCache.get('grass')!;
 }

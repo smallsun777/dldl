@@ -15,6 +15,11 @@ export function createInitialStory(): StoryState {
     bossDefeated: false,
     claimedSubsidy: false,
     graduated: false,
+    zhaoDefeated: false,
+    sotoArenaWon: false,
+    starDouBossDefeated: false,
+    iceFireRefined: false,
+    goldenGenDefeated: false,
   };
 }
 
@@ -31,18 +36,35 @@ export function getQuestProgressSummary(player: PlayerState): string {
     case 'q3_enroll_notting':
       return '待前往诺丁学院找玉小刚报到';
     case 'q4_first_ring':
-      return `魂力 Lv.${Math.min(10, player.level)}/10 · 第一魂环 ${Math.min(1, player.rings.length)}/1`;
+      return `魂力 Lv.${Math.min(10, player.level)}/10 · 第1环 ${Math.min(1, player.rings.length)}/1`;
     case 'q5_academy_duel':
-      return player.story.duelWon ? '已击败萧尘宇' : '待击败萧尘宇（Lv.11 狼武魂）';
-    case 'q6_deep_crisis': {
-      const bossCount = player.story.bossDefeated ? 1 : 0;
-      const ringCount = Math.min(2, player.rings.length);
-      return `魂力 Lv.${Math.min(20, player.level)}/20 · 击败千年鬼虎(${bossCount}/1) · 魂环(${ringCount}/2)`;
-    }
+      return player.story.duelWon ? '已击败萧尘宇' : '待击败萧尘宇（Lv.11）';
+    case 'q6_deep_crisis':
+      return `魂力 Lv.${Math.min(20, player.level)}/20 · 千年鬼虎(${
+        player.story.bossDefeated ? 1 : 0
+      }/1) · 第2环(${Math.min(2, player.rings.length)}/2)`;
     case 'q7_graduation':
-      return '待向玉小刚领取大魂师毕业证明';
-    case 'q8_epilogue_free':
-      return `已获索托城资格 · 击败魂兽 ${player.stats.beastsDefeated} 只`;
+      return '待向玉小刚领取索托城推荐函';
+    case 'q8_arrive_soto':
+      return '待前往索托城拜见弗兰德';
+    case 'q9_zhao_trial':
+      return player.story.zhaoDefeated ? '已通过赵无极考核' : '待挑战不动明王赵无极（Lv.24）';
+    case 'q10_soto_arena':
+      return player.story.sotoArenaWon ? '已战胜戴沐白' : '待在索托大斗魂场击败戴沐白（Lv.28）';
+    case 'q11_star_dou_ring3':
+      return `魂力 Lv.${Math.min(30, player.level)}/30 · 第3环 ${Math.min(3, player.rings.length)}/3`;
+    case 'q12_ice_fire_dugu':
+      return `拜见独孤博(${player.story.iceFireRefined ? '已试炼/炼化' : '待完成'})`;
+    case 'q13_ring4_black':
+      return `魂力 Lv.${Math.min(40, player.level)}/40 · 暗金恐爪熊(${
+        player.story.starDouBossDefeated ? 1 : 0
+      }/1) · 第4环(${Math.min(4, player.rings.length)}/4)`;
+    case 'q14_golden_gen':
+      return player.story.goldenGenDefeated ? '已胜胡列娜' : '待击败胡列娜（Lv.44）';
+    case 'q15_ring5_king':
+      return `魂力 Lv.${Math.min(50, player.level)}/50 · 第5环 ${Math.min(5, player.rings.length)}/5`;
+    case 'q16_epilogue_king':
+      return `魂王传奇 · 试炼塔 ${player.towerFloor}/20层 · 战宠 ${player.pets.length}只`;
   }
 }
 
@@ -75,6 +97,28 @@ export function syncAutoQuestProgress(player: PlayerState): {
     message = '深林异变已平息且晋升大魂师！请返回诺丁城向玉小刚复命！';
   }
 
+  if (player.story.step === 'q11_star_dou_ring3' && player.rings.length >= 3) {
+    player.story.step = 'q12_ice_fire_dugu';
+    advanced = true;
+    message = '主线推进！晋升魂尊！西行前往【冰火两仪眼】拜见毒斗罗独孤博！';
+  }
+
+  if (
+    player.story.step === 'q13_ring4_black' &&
+    player.story.starDouBossDefeated &&
+    player.rings.length >= 4
+  ) {
+    player.story.step = 'q14_golden_gen';
+    advanced = true;
+    message = '主线推进！力克暗金恐爪熊并晋升魂宗！回索托城迎战胡列娜！';
+  }
+
+  if (player.story.step === 'q15_ring5_king' && player.rings.length >= 5) {
+    player.story.step = 'q16_epilogue_king';
+    advanced = true;
+    message = '🎉 震撼大陆！你已集齐五枚魂环晋升【魂王】，开启自由传奇篇章！';
+  }
+
   return { advanced, message };
 }
 
@@ -96,10 +140,14 @@ export function getBountyProgress(
   bounty: BountyQuestDef
 ): BountyStatusView {
   const prog = player.bounties[bounty.id] ?? { count: 0, claimedCount: 0 };
-  const rawCount =
-    bounty.kind === 'unique_species'
-      ? player.defeatedSpecies.length
-      : prog.count;
+  let rawCount = prog.count;
+  if (bounty.kind === 'unique_species') {
+    rawCount = player.defeatedSpecies.length;
+  } else if (bounty.kind === 'tower_clears') {
+    rawCount = player.towerFloor;
+  } else if (bounty.kind === 'pet_captures') {
+    rawCount = player.pets.length;
+  }
   const completedOnce = !bounty.repeatable && prog.claimedCount > 0;
   const current = completedOnce
     ? bounty.targetCount
@@ -146,12 +194,18 @@ export function recordBattleVictoryForBounties(
       player.bounties['bounty_deep_hunt'] = p;
     }
 
+    if (beastDef.zone === 'star_dou_forest' || beastDef.zone === 'ice_fire_valley') {
+      const p = player.bounties['bounty_star_dou_hunt'] ?? { count: 0, claimedCount: 0 };
+      p.count += 1;
+      player.bounties['bounty_star_dou_hunt'] = p;
+    }
+
     if (years >= 100) {
       const p = player.bounties['bounty_century'] ?? { count: 0, claimedCount: 0 };
       p.count += 1;
       player.bounties['bounty_century'] = p;
     }
-  } else if (beastDef.id === 'duel_xiaochenyu') {
+  } else {
     const p = player.bounties['bounty_duel_practice'] ?? { count: 0, claimedCount: 0 };
     p.count += 1;
     player.bounties['bounty_duel_practice'] = p;

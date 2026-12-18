@@ -20,7 +20,7 @@ export const ITEMS: ItemDef[] = [
     name: '聚灵草',
     price: 45,
     category: 'field',
-    description: '在非瓶颈期服用，直接凝聚大量魂力经验（+75 经验）。',
+    description: '在非瓶颈期服用，直接凝聚大量魂力经验（+95 经验）。',
   },
   {
     id: 'heart_pill',
@@ -28,6 +28,34 @@ export const ITEMS: ItemDef[] = [
     price: 60,
     category: 'absorb',
     description: '越级吸收超限魂环时勾选使用，可护住心脉使吸收成功率 +20%！',
+  },
+  {
+    id: 'soul_seal',
+    name: '魂灵契约珠',
+    price: 40,
+    category: 'battle',
+    description: '战斗中对残血野生魂兽（≤60%血）使用，可大幅提升收服为战宠的概率！',
+  },
+  {
+    id: 'enhance_stone',
+    name: '魂导强化石',
+    price: 50,
+    category: 'forge',
+    description: '在【魂灵/锻造】界面中强化魂导器装备（+0 → +9 升星）。',
+  },
+  {
+    id: 'rebirth_pill',
+    name: '魂灵还童丹',
+    price: 70,
+    category: 'forge',
+    description: '在【魂灵/锻造】界面中洗炼契约魂灵的品质与悟性资质！',
+  },
+  {
+    id: 'stat_reset_scroll',
+    name: '洗髓丹',
+    price: 120,
+    category: 'field',
+    description: '重塑经脉！重置所有已分配的自由属性点，方便调整流派。',
   },
 ];
 

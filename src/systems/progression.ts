@@ -1,7 +1,9 @@
+import { getGearEffectiveStats } from '../data/equipment';
 import { getMartialSoulById } from '../data/martialSouls';
 import { getSoulBoneById, SOUL_BONES } from '../data/soulBones';
 import { getSoulSkillById } from '../data/soulSkills';
 import {
+  AllocatedStats,
   PendingRingDrop,
   PlayerState,
   RingColor,
@@ -12,10 +14,13 @@ import {
 } from '../types';
 
 export function expForLevel(level: number): number {
-  return Math.floor(35 + level * 22 + level * level * 1.8);
+  return Math.floor(35 + level * 26 + level * level * 2.1);
 }
 
 export function getTitleByLevel(level: number, ringCount: number): string {
+  if (level >= 51 && ringCount >= 5) return '魂王';
+  if (level >= 41 && ringCount >= 4) return '魂宗';
+  if (level >= 31 && ringCount >= 3) return '魂尊';
   if (level >= 21 && ringCount >= 2) return '大魂师';
   if (level >= 11 && ringCount >= 1) return '魂师';
   return '魂士';
@@ -25,35 +30,54 @@ export function isAtBottleneck(player: PlayerState): boolean {
   if (!player.awakened) return false;
   if (player.level >= 10 && player.rings.length === 0) return true;
   if (player.level >= 20 && player.rings.length === 1) return true;
+  if (player.level >= 30 && player.rings.length === 2) return true;
+  if (player.level >= 40 && player.rings.length === 3) return true;
+  if (player.level >= 50 && player.rings.length === 4) return true;
   return false;
 }
 
-export function getNeededRingIndex(player: PlayerState): 1 | 2 | null {
+export function getNeededRingIndex(player: PlayerState): 1 | 2 | 3 | 4 | 5 | null {
   if (player.level >= 10 && player.rings.length === 0) return 1;
   if (player.level >= 20 && player.rings.length === 1) return 2;
+  if (player.level >= 30 && player.rings.length === 2) return 3;
+  if (player.level >= 40 && player.rings.length === 3) return 4;
+  if (player.level >= 50 && player.rings.length === 4) return 5;
   return null;
 }
 
-export function getRingLimit(ringIndex: 1 | 2): number {
-  return ringIndex === 1 ? 423 : 764;
+export function getRingLimit(ringIndex: 1 | 2 | 3 | 4 | 5): number {
+  const limits: Record<1 | 2 | 3 | 4 | 5, number> = {
+    1: 423,
+    2: 764,
+    3: 1760,
+    4: 5000,
+    5: 12000,
+  };
+  return limits[ringIndex];
 }
 
 export function getRingColor(years: number): RingColor {
   if (years < 100) return 'white';
   if (years < 1000) return 'yellow';
-  return 'purple';
+  if (years < 10000) return 'purple';
+  if (years < 100000) return 'black';
+  return 'red';
 }
 
 export function getRingColorLabel(color: RingColor): string {
   if (color === 'white') return '十年·白环';
   if (color === 'yellow') return '百年·黄环';
-  return '千年·紫环';
+  if (color === 'purple') return '千年·紫环';
+  if (color === 'black') return '万年·黑环';
+  return '十万年·红环';
 }
 
 export function getRingHexColor(color: RingColor): string {
   if (color === 'white') return '#f1f5f9';
   if (color === 'yellow') return '#facc15';
-  return '#a855f7';
+  if (color === 'purple') return '#a855f7';
+  if (color === 'black') return '#94a3b8';
+  return '#ef4444';
 }
 
 export function getEquippedBoneTotals(player: PlayerState) {
@@ -84,19 +108,49 @@ export function getEquippedBoneTotals(player: PlayerState) {
   return { hp, mp, atk, def, spd, crit, mpRegen, lifesteal, damageMult };
 }
 
+export function getEquippedGearTotals(player: PlayerState) {
+  let hp = 0;
+  let mp = 0;
+  let atk = 0;
+  let def = 0;
+  let spd = 0;
+
+  for (const gearUid of Object.values(player.equippedGear ?? {})) {
+    const gear = player.ownedGear?.find((g) => g.uid === gearUid);
+    if (!gear) continue;
+    const eff = getGearEffectiveStats(gear);
+    hp += eff.hp;
+    mp += eff.mp;
+    atk += eff.atk;
+    def += eff.def;
+    spd += eff.spd;
+  }
+
+  return { hp, mp, atk, def, spd };
+}
+
 export function recalcStats(player: PlayerState, fullRestore = false): void {
   const soul = getMartialSoulById(player.martialSoulId);
   const bones = getEquippedBoneTotals(player);
+  const gear = getEquippedGearTotals(player);
+  const alloc = player.allocStats ?? { str: 0, vit: 0, agi: 0, spi: 0 };
   const permHp = player.permBonusHp ?? 0;
   const permAtk = player.permBonusAtk ?? 0;
 
+  const allocHp = alloc.str * 4 + alloc.vit * 16;
+  const allocMp = alloc.spi * 10;
+  const allocAtk = alloc.str * 2 + alloc.spi * 1;
+  const allocDef = alloc.vit * 1;
+  const allocSpd = alloc.agi * 2;
+  const allocCrit = alloc.agi * 0.006;
+
   if (!soul) {
-    player.maxHp = 90 + permHp + bones.hp;
-    player.maxMp = 50 + bones.mp;
-    player.baseAtk = 10 + permAtk + bones.atk;
-    player.baseDef = 7 + bones.def;
-    player.baseSpd = 10 + bones.spd;
-    player.critRate = Math.min(0.65, 0.05 + bones.crit);
+    player.maxHp = 90 + permHp + bones.hp + gear.hp + allocHp;
+    player.maxMp = 50 + bones.mp + gear.mp + allocMp;
+    player.baseAtk = 10 + permAtk + bones.atk + gear.atk + allocAtk;
+    player.baseDef = 7 + bones.def + gear.def + allocDef;
+    player.baseSpd = 10 + bones.spd + gear.spd + allocSpd;
+    player.critRate = Math.min(0.75, 0.05 + bones.crit + allocCrit);
     player.expToNext = expForLevel(player.level);
     if (fullRestore) {
       player.hp = player.maxHp;
@@ -110,53 +164,60 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
 
   const lvSteps = Math.max(0, player.level - 1);
   const ringYearBonus = player.rings.reduce(
-    (sum, r) => sum + Math.floor(r.years / 90),
+    (sum, r) => sum + Math.floor(Math.min(25000, r.years) / 140),
     0
   );
-  const rankBonusHp = player.rings.length * 28;
-  const rankBonusMp = player.rings.length * 14;
-  const rankBonusAtk = player.rings.length * 5;
-  const rankBonusDef = player.rings.length * 3;
+  const twinMult = player.secondarySoulId ? 1.1 : 1.0;
+
+  const rankBonusHp = player.rings.length * 32;
+  const rankBonusMp = player.rings.length * 16;
+  const rankBonusAtk = player.rings.length * 6;
+  const rankBonusDef = player.rings.length * 4;
 
   player.maxHp = Math.round(
-    soul.baseStats.hp +
-      lvSteps * soul.growthPerLevel.hp +
+    (soul.baseStats.hp + lvSteps * soul.growthPerLevel.hp) * twinMult +
       rankBonusHp +
       ringYearBonus * 3 +
       permHp +
-      bones.hp
+      bones.hp +
+      gear.hp +
+      allocHp
   );
   player.maxMp = Math.round(
-    soul.baseStats.mp +
-      lvSteps * soul.growthPerLevel.mp +
+    (soul.baseStats.mp + lvSteps * soul.growthPerLevel.mp) * twinMult +
       rankBonusMp +
       ringYearBonus +
-      bones.mp
+      bones.mp +
+      gear.mp +
+      allocMp
   );
   player.baseAtk = Math.round(
-    soul.baseStats.atk +
-      lvSteps * soul.growthPerLevel.atk +
+    (soul.baseStats.atk + lvSteps * soul.growthPerLevel.atk) * twinMult +
       rankBonusAtk +
-      ringYearBonus * 0.6 +
+      ringYearBonus * 0.55 +
       permAtk +
-      bones.atk
+      bones.atk +
+      gear.atk +
+      allocAtk
   );
   player.baseDef = Math.round(
-    soul.baseStats.def +
-      lvSteps * soul.growthPerLevel.def +
+    (soul.baseStats.def + lvSteps * soul.growthPerLevel.def) * twinMult +
       rankBonusDef +
-      ringYearBonus * 0.4 +
-      bones.def
+      ringYearBonus * 0.35 +
+      bones.def +
+      gear.def +
+      allocDef
   );
   player.baseSpd = Math.round(
-    soul.baseStats.spd +
-      lvSteps * soul.growthPerLevel.spd +
+    (soul.baseStats.spd + lvSteps * soul.growthPerLevel.spd) * twinMult +
       player.rings.length * 2 +
-      bones.spd
+      bones.spd +
+      gear.spd +
+      allocSpd
   );
   player.critRate = Math.min(
-    0.65,
-    soul.baseStats.crit + player.rings.length * 0.02 + bones.crit
+    0.75,
+    soul.baseStats.crit + player.rings.length * 0.02 + bones.crit + allocCrit
   );
   player.expToNext = expForLevel(player.level);
 
@@ -169,10 +230,42 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
   }
 }
 
+export function allocateStatPoint(
+  player: PlayerState,
+  stat: keyof AllocatedStats,
+  amount = 1
+): boolean {
+  if (player.unspentStatPoints < amount || amount <= 0) return false;
+  player.unspentStatPoints -= amount;
+  player.allocStats[stat] += amount;
+  recalcStats(player, false);
+  return true;
+}
+
+export function resetAllocatedStats(player: PlayerState): number {
+  const total =
+    player.allocStats.str +
+    player.allocStats.vit +
+    player.allocStats.agi +
+    player.allocStats.spi;
+  player.allocStats = { str: 0, vit: 0, agi: 0, spi: 0 };
+  player.unspentStatPoints += total;
+  recalcStats(player, false);
+  return total;
+}
+
 export function equipSoulBone(player: PlayerState, boneId: string): boolean {
   const bone = getSoulBoneById(boneId);
   if (!bone || !player.ownedBones.includes(boneId)) return false;
   player.equippedBones[bone.slot] = bone.id;
+  recalcStats(player, false);
+  return true;
+}
+
+export function equipGearItem(player: PlayerState, gearUid: string): boolean {
+  const gear = player.ownedGear.find((g) => g.uid === gearUid);
+  if (!gear) return false;
+  player.equippedGear[gear.slot] = gear.uid;
   recalcStats(player, false);
   return true;
 }
@@ -232,12 +325,13 @@ export function gainExp(player: PlayerState, amount: number): ExpGainResult {
       hitBottleneck = true;
       break;
     }
-    if (player.level >= 25) {
+    if (player.level >= 55) {
       player.exp = player.expToNext;
       break;
     }
     player.exp -= player.expToNext;
     player.level += 1;
+    player.unspentStatPoints += 3;
     levelsGained += 1;
     recalcStats(player, true);
 
@@ -260,14 +354,14 @@ export function gainExp(player: PlayerState, amount: number): ExpGainResult {
 
 export function calcAbsorptionRate(
   years: number,
-  ringIndex: 1 | 2,
+  ringIndex: 1 | 2 | 3 | 4 | 5,
   useHeartPill: boolean
 ): number {
   const limit = getRingLimit(ringIndex);
   if (years <= limit) return 1.0;
 
   const overshootRatio = (years - limit) / limit;
-  let baseRate = Math.max(0.18, 0.92 - overshootRatio * 1.15);
+  let baseRate = Math.max(0.18, 0.92 - overshootRatio * 0.65);
   if (useHeartPill) {
     baseRate = Math.min(0.96, baseRate + 0.2);
   }
@@ -278,7 +372,7 @@ export function buildPendingRingDrop(
   player: PlayerState,
   beast: SoulBeastDef,
   years: number,
-  ringIndex: 1 | 2
+  ringIndex: 1 | 2 | 3 | 4 | 5
 ): PendingRingDrop {
   const soul = getMartialSoulById(player.martialSoulId);
   const baseSkill = getSoulSkillById(beast.skillId);
@@ -286,7 +380,7 @@ export function buildPendingRingDrop(
     soul && baseSkill.preferredSoulTypes.includes(soul.soulType)
   );
   const safeLimit = getRingLimit(ringIndex);
-  const yearScale = 1 + Math.min(0.5, years / 1800);
+  const yearScale = 1 + Math.min(0.7, Math.log10(Math.max(10, years)) * 0.14);
   const affinityScale = affinityMatched ? 1.15 : 1.0;
 
   const scaledSkill: SoulSkill = {
@@ -294,7 +388,7 @@ export function buildPendingRingDrop(
     powerMultiplier:
       Math.round(baseSkill.powerMultiplier * yearScale * affinityScale * 100) / 100,
     effectValue:
-      Math.round(baseSkill.effectValue * (1 + (yearScale - 1) * 0.5) * 100) / 100,
+      Math.round(baseSkill.effectValue * (1 + (yearScale - 1) * 0.45) * 100) / 100,
   };
 
   return {
@@ -344,11 +438,13 @@ export function attemptRingAbsorption(
     };
     player.rings.push(newRing);
     player.level += 1;
+    player.unspentStatPoints += 3;
     player.exp = 0;
 
     let bonusLevel = false;
     if (drop.years >= drop.safeLimit * 0.85) {
       player.level += 1;
+      player.unspentStatPoints += 3;
       bonusLevel = true;
     }
 
@@ -366,12 +462,11 @@ export function attemptRingAbsorption(
     };
   }
 
-  // Failure
   player.hp = 1;
   player.mp = Math.floor(player.maxMp * 0.2);
   player.mapId = 'village';
-  player.tileX = 11;
-  player.tileY = 9;
+  player.tileX = 17;
+  player.tileY = 12;
   player.facing = 'down';
   return {
     success: false,

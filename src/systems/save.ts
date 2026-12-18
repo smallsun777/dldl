@@ -13,6 +13,7 @@ export function createInitialPlayer(
     name: cleanName,
     awakened: false,
     martialSoulId: null,
+    secondarySoulId: null,
     innateLevel: 0,
     level: 1,
     exp: 0,
@@ -32,10 +33,14 @@ export function createInitialPlayer(
       mp_potion: 2,
       exp_pill: 0,
       heart_pill: 0,
+      soul_seal: 2,
+      enhance_stone: 1,
+      rebirth_pill: 0,
+      stat_reset_scroll: 0,
     },
     mapId: 'village',
-    tileX: 11,
-    tileY: 11,
+    tileX: 17,
+    tileY: 14,
     facing: 'up',
     stats: {
       beastsDefeated: 0,
@@ -52,6 +57,15 @@ export function createInitialPlayer(
     arenaWins: [],
     permBonusHp: 0,
     permBonusAtk: 0,
+    unspentStatPoints: 0,
+    allocStats: { str: 0, vit: 0, agi: 0, spi: 0 },
+    pets: [],
+    activePetUid: null,
+    ownedGear: [],
+    equippedGear: {},
+    unlockedMaps: ['village'],
+    towerFloor: 0,
+    autoBattle: false,
   };
 }
 
@@ -67,6 +81,7 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
   const merged: PlayerState = {
     ...base,
     ...parsed,
+    secondarySoulId: parsed.secondarySoulId ?? null,
     items: {
       ...base.items,
       ...(parsed.items ?? {}),
@@ -92,6 +107,26 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
     arenaWins: Array.isArray(parsed.arenaWins) ? parsed.arenaWins : [],
     permBonusHp: typeof parsed.permBonusHp === 'number' ? parsed.permBonusHp : 0,
     permBonusAtk: typeof parsed.permBonusAtk === 'number' ? parsed.permBonusAtk : 0,
+    unspentStatPoints:
+      typeof parsed.unspentStatPoints === 'number' ? parsed.unspentStatPoints : 0,
+    allocStats: parsed.allocStats
+      ? {
+          str: parsed.allocStats.str ?? 0,
+          vit: parsed.allocStats.vit ?? 0,
+          agi: parsed.allocStats.agi ?? 0,
+          spi: parsed.allocStats.spi ?? 0,
+        }
+      : { str: 0, vit: 0, agi: 0, spi: 0 },
+    pets: Array.isArray(parsed.pets) ? parsed.pets : [],
+    activePetUid: parsed.activePetUid ?? null,
+    ownedGear: Array.isArray(parsed.ownedGear) ? parsed.ownedGear : [],
+    equippedGear: parsed.equippedGear ? { ...parsed.equippedGear } : {},
+    unlockedMaps:
+      Array.isArray(parsed.unlockedMaps) && parsed.unlockedMaps.length > 0
+        ? parsed.unlockedMaps
+        : ['village'],
+    towerFloor: typeof parsed.towerFloor === 'number' ? parsed.towerFloor : 0,
+    autoBattle: Boolean(parsed.autoBattle),
   };
   recalcStats(merged, false);
   return merged;

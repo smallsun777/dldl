@@ -2,11 +2,18 @@ export type SoulType = '强攻系' | '敏攻系' | '控制系' | '辅助系';
 
 export type SoulCategory = '器武魂' | '兽武魂' | '植物系';
 
-export type Rarity = '普通' | '优秀' | '稀有' | '顶级';
+export type Rarity = '普通' | '优秀' | '稀有' | '顶级' | '神话';
 
-export type RingColor = 'white' | 'yellow' | 'purple';
+export type RingColor = 'white' | 'yellow' | 'purple' | 'black' | 'red';
 
-export type MapId = 'village' | 'notting_city' | 'forest_outer' | 'forest_deep';
+export type MapId =
+  | 'village'
+  | 'forest_outer'
+  | 'forest_deep'
+  | 'notting_city'
+  | 'soto_city'
+  | 'star_dou_forest'
+  | 'ice_fire_valley';
 
 export type MainQuestStepId =
   | 'q1_awaken'
@@ -16,7 +23,15 @@ export type MainQuestStepId =
   | 'q5_academy_duel'
   | 'q6_deep_crisis'
   | 'q7_graduation'
-  | 'q8_epilogue_free';
+  | 'q8_arrive_soto'
+  | 'q9_zhao_trial'
+  | 'q10_soto_arena'
+  | 'q11_star_dou_ring3'
+  | 'q12_ice_fire_dugu'
+  | 'q13_ring4_black'
+  | 'q14_golden_gen'
+  | 'q15_ring5_king'
+  | 'q16_epilogue_king';
 
 export interface StoryState {
   step: MainQuestStepId;
@@ -24,6 +39,11 @@ export interface StoryState {
   bossDefeated: boolean;
   claimedSubsidy: boolean;
   graduated: boolean;
+  zhaoDefeated: boolean;
+  sotoArenaWon: boolean;
+  starDouBossDefeated: boolean;
+  iceFireRefined: boolean;
+  goldenGenDefeated: boolean;
 }
 
 export type Direction = 'down' | 'up' | 'left' | 'right';
@@ -51,6 +71,76 @@ export interface SoulBoneDef {
   description: string;
 }
 
+export type PetQuality = '普通' | '优秀' | '杰出' | '极品' | '神兽';
+
+export type PetRole = 'attack' | 'heal' | 'mp' | 'control';
+
+export interface PetDef {
+  id: string;
+  name: string;
+  role: PetRole;
+  spriteId: string;
+  color: string;
+  baseAtk: number;
+  baseHp: number;
+  skillName: string;
+  sourceBeastId?: string;
+  description: string;
+}
+
+export interface OwnedPet {
+  uid: string;
+  defId: string;
+  name: string;
+  quality: PetQuality;
+  aptitude: number; // 60..120
+  level: number;
+  exp: number;
+  atk: number;
+  hp: number;
+  skillName: string;
+  spriteId: string;
+  color: string;
+  role: PetRole;
+}
+
+export type GearSlot = 'weapon' | 'armor' | 'accessory';
+
+export interface GearDef {
+  id: string;
+  name: string;
+  slot: GearSlot;
+  rarity: Rarity;
+  price: number;
+  baseAtk: number;
+  baseDef: number;
+  baseHp: number;
+  baseSpd: number;
+  baseMp: number;
+  description: string;
+}
+
+export interface OwnedGear {
+  uid: string;
+  defId: string;
+  name: string;
+  slot: GearSlot;
+  rarity: Rarity;
+  enhanceLevel: number; // 0..9
+  baseAtk: number;
+  baseDef: number;
+  baseHp: number;
+  baseSpd: number;
+  baseMp: number;
+}
+
+export interface AllocatedStats {
+  str: number; // +2 ATK, +4 HP per pt
+  vit: number; // +16 HP, +1 DEF per pt
+  agi: number; // +2 SPD, +0.6% CRIT per pt
+  spi: number; // +10 MP, +1 ATK per pt
+}
+
 export type GameMode =
   | 'title'
   | 'explore'
@@ -61,7 +151,10 @@ export type GameMode =
   | 'absorb'
   | 'quests'
   | 'character'
-  | 'arena';
+  | 'arena'
+  | 'world_map'
+  | 'pets_forge'
+  | 'tower';
 
 export interface BountyProgress {
   count: number;
@@ -110,8 +203,8 @@ export interface SoulSkill {
   hitCount?: number;
   target: 'enemy' | 'self';
   effectType: SkillEffectType;
-  effectChance: number; // 0..1
-  effectValue: number; // damage/heal ratio or shield ratio
+  effectChance: number;
+  effectValue: number;
   effectTurns: number;
   preferredSoulTypes: SoulType[];
   vfxType: VfxType;
@@ -149,7 +242,7 @@ export interface MartialSoulDef {
 }
 
 export interface SoulRing {
-  ringIndex: 1 | 2;
+  ringIndex: 1 | 2 | 3 | 4 | 5;
   beastId: string;
   beastName: string;
   years: number;
@@ -162,7 +255,7 @@ export interface SoulBeastDef {
   id: string;
   name: string;
   spriteId: string;
-  zone: 'forest_outer' | 'forest_deep' | 'academy';
+  zone: 'forest_outer' | 'forest_deep' | 'academy' | 'star_dou_forest' | 'ice_fire_valley';
   levelRange: [number, number];
   yearRange: [number, number];
   baseStats: {
@@ -187,7 +280,7 @@ export interface ItemDef {
   id: string;
   name: string;
   price: number;
-  category: 'battle' | 'absorb' | 'field';
+  category: 'battle' | 'absorb' | 'field' | 'forge';
   description: string;
 }
 
@@ -195,6 +288,7 @@ export interface PlayerState {
   name: string;
   awakened: boolean;
   martialSoulId: string | null;
+  secondarySoulId: string | null;
   innateLevel: number;
   level: number;
   exp: number;
@@ -229,6 +323,15 @@ export interface PlayerState {
   arenaWins: string[];
   permBonusHp: number;
   permBonusAtk: number;
+  unspentStatPoints: number;
+  allocStats: AllocatedStats;
+  pets: OwnedPet[];
+  activePetUid: string | null;
+  ownedGear: OwnedGear[];
+  equippedGear: Partial<Record<GearSlot, string>>;
+  unlockedMaps: MapId[];
+  towerFloor: number;
+  autoBattle: boolean;
 }
 
 export type TileType =
@@ -239,12 +342,18 @@ export type TileType =
   | 'wall'
   | 'roof_red'
   | 'roof_blue'
+  | 'roof_gold'
   | 'tree'
   | 'water'
+  | 'bridge'
+  | 'sand'
+  | 'ice_spring'
+  | 'fire_spring'
   | 'mat'
   | 'awakening_circle'
   | 'campfire'
   | 'sign'
+  | 'monolith'
   | 'deep_grass'
   | 'ruin_floor'
   | 'ruin_pillar'
@@ -277,14 +386,21 @@ export interface NpcDef {
     | 'master_yu'
     | 'duel_xiao'
     | 'hall_deacon'
-    | 'arena_host';
+    | 'arena_host'
+    | 'forge_master'
+    | 'flender'
+    | 'zhao_wuji'
+    | 'dugu_bo'
+    | 'tower_keeper'
+    | 'soto_arena'
+    | 'golden_gen';
 }
 
 export interface InteractableDef {
   id: string;
   x: number;
   y: number;
-  kind: 'meditate' | 'campfire' | 'sign' | 'chest' | 'herb';
+  kind: 'meditate' | 'campfire' | 'sign' | 'chest' | 'herb' | 'monolith' | 'ice_fire_spring';
   label: string;
   text?: string;
 }
@@ -300,6 +416,7 @@ export interface GameMapDef {
   id: MapId;
   name: string;
   subtitle: string;
+  recommendedLevel: string;
   width: number;
   height: number;
   tiles: TileType[][];
@@ -321,7 +438,7 @@ export interface RoamingBeast {
   homeY: number;
   isBoss: boolean;
   moveCooldown: number;
-  respawnTimer: number; // 0 = alive, >0 = waiting to respawn
+  respawnTimer: number;
 }
 
 export interface BattleBeastInstance {
@@ -340,7 +457,7 @@ export interface BattleBeastInstance {
 }
 
 export interface PendingRingDrop {
-  ringIndex: 1 | 2;
+  ringIndex: 1 | 2 | 3 | 4 | 5;
   beastId: string;
   beastName: string;
   years: number;
