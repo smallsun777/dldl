@@ -1,0 +1,58 @@
+import './style.css';
+import { GameEngine } from './engine/GameEngine';
+import { UIManager } from './ui/UIManager';
+
+const appRoot = document.querySelector<HTMLElement>('#app');
+if (!appRoot) {
+  throw new Error('Missing #app root element');
+}
+
+let ui: UIManager;
+const engine = new GameEngine(() => {
+  if (ui) ui.renderAll();
+});
+
+ui = new UIManager(appRoot, engine);
+const ctx = ui.canvas.getContext('2d')!;
+ctx.imageSmoothingEnabled = false;
+
+window.addEventListener('keydown', (e) => {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+    if (document.activeElement?.tagName !== 'INPUT') {
+      e.preventDefault();
+    }
+  }
+  if (document.activeElement?.tagName === 'INPUT') return;
+
+  engine.setKey(e.code, true);
+
+  if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter') {
+    engine.handleActionKey();
+  } else if (e.code === 'Escape') {
+    engine.closeModalToExplore();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  engine.setKey(e.code, false);
+});
+
+window.addEventListener('blur', () => {
+  ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].forEach(
+    (k) => engine.setKey(k, false)
+  );
+  engine.setDpad(null);
+});
+
+let lastTs = performance.now();
+function loop(ts: number): void {
+  requestAnimationFrame(loop);
+  const dt = Math.max(0, Math.min(0.05, (ts - lastTs) / 1000));
+  lastTs = ts;
+
+  engine.update(dt);
+  engine.render(ctx);
+  ui.updateToast();
+}
+
+requestAnimationFrame(loop);

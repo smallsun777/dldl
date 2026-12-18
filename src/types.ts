@@ -1,0 +1,309 @@
+export type SoulType = '强攻系' | '敏攻系' | '控制系' | '辅助系';
+
+export type SoulCategory = '器武魂' | '兽武魂' | '植物系';
+
+export type Rarity = '普通' | '优秀' | '稀有' | '顶级';
+
+export type RingColor = 'white' | 'yellow' | 'purple';
+
+export type MapId = 'village' | 'notting_city' | 'forest_outer' | 'forest_deep';
+
+export type MainQuestStepId =
+  | 'q1_awaken'
+  | 'q2_elder_letter'
+  | 'q3_enroll_notting'
+  | 'q4_first_ring'
+  | 'q5_academy_duel'
+  | 'q6_deep_crisis'
+  | 'q7_graduation'
+  | 'q8_epilogue_free';
+
+export interface StoryState {
+  step: MainQuestStepId;
+  duelWon: boolean;
+  bossDefeated: boolean;
+  claimedSubsidy: boolean;
+  graduated: boolean;
+}
+
+export type Direction = 'down' | 'up' | 'left' | 'right';
+
+export type GameMode =
+  | 'title'
+  | 'explore'
+  | 'awakening'
+  | 'dialogue'
+  | 'shop'
+  | 'battle'
+  | 'absorb'
+  | 'quests';
+
+export interface BountyProgress {
+  count: number;
+  claimedCount: number;
+}
+
+export type StatusEffectType = 'poison' | 'burn' | 'bind' | 'shield' | 'possess';
+
+export interface StatusEffect {
+  type: StatusEffectType;
+  turns: number;
+  value: number;
+}
+
+export type SkillEffectType =
+  | 'damage'
+  | 'poison'
+  | 'burn'
+  | 'bind'
+  | 'shield'
+  | 'heal'
+  | 'multi_hit';
+
+export type VfxType =
+  | 'slash'
+  | 'pierce'
+  | 'fire'
+  | 'poison'
+  | 'vine'
+  | 'shield'
+  | 'shadow'
+  | 'hammer'
+  | 'light';
+
+export interface SoulSkill {
+  id: string;
+  name: string;
+  mpCost: number;
+  powerMultiplier: number;
+  hitCount?: number;
+  target: 'enemy' | 'self';
+  effectType: SkillEffectType;
+  effectChance: number; // 0..1
+  effectValue: number; // damage/heal ratio or shield ratio
+  effectTurns: number;
+  preferredSoulTypes: SoulType[];
+  vfxType: VfxType;
+  description: string;
+}
+
+export interface MartialSoulDef {
+  id: string;
+  name: string;
+  category: SoulCategory;
+  soulType: SoulType;
+  rarity: Rarity;
+  weight: number;
+  innateRange: [number, number];
+  fullPowerEasterEggChance?: number;
+  baseStats: {
+    hp: number;
+    mp: number;
+    atk: number;
+    def: number;
+    spd: number;
+    crit: number;
+  };
+  growthPerLevel: {
+    hp: number;
+    mp: number;
+    atk: number;
+    def: number;
+    spd: number;
+  };
+  basicAttackName: string;
+  innateSkill: SoulSkill;
+  color: string;
+  description: string;
+}
+
+export interface SoulRing {
+  ringIndex: 1 | 2;
+  beastId: string;
+  beastName: string;
+  years: number;
+  color: RingColor;
+  skill: SoulSkill;
+  affinityMatched: boolean;
+}
+
+export interface SoulBeastDef {
+  id: string;
+  name: string;
+  spriteId: string;
+  zone: 'forest_outer' | 'forest_deep' | 'academy';
+  levelRange: [number, number];
+  yearRange: [number, number];
+  baseStats: {
+    hp: number;
+    atk: number;
+    def: number;
+    spd: number;
+    crit: number;
+  };
+  expReward: number;
+  coinReward: number;
+  skillId: string;
+  soulType: SoulType;
+  isBoss?: boolean;
+  isHuman?: boolean;
+  martialSoulName?: string;
+  fixedRings?: RingColor[];
+  description: string;
+}
+
+export interface ItemDef {
+  id: string;
+  name: string;
+  price: number;
+  category: 'battle' | 'absorb' | 'field';
+  description: string;
+}
+
+export interface PlayerState {
+  name: string;
+  awakened: boolean;
+  martialSoulId: string | null;
+  innateLevel: number;
+  level: number;
+  exp: number;
+  expToNext: number;
+  hp: number;
+  maxHp: number;
+  mp: number;
+  maxMp: number;
+  baseAtk: number;
+  baseDef: number;
+  baseSpd: number;
+  critRate: number;
+  coins: number;
+  rings: SoulRing[];
+  items: Record<string, number>;
+  mapId: MapId;
+  tileX: number;
+  tileY: number;
+  facing: Direction;
+  stats: {
+    beastsDefeated: number;
+    rerollCount: number;
+    meditateCount: number;
+  };
+  story: StoryState;
+  defeatedSpecies: string[];
+  bounties: Record<string, BountyProgress>;
+}
+
+export type TileType =
+  | 'grass'
+  | 'flower'
+  | 'path'
+  | 'stone'
+  | 'wall'
+  | 'roof_red'
+  | 'roof_blue'
+  | 'tree'
+  | 'water'
+  | 'mat'
+  | 'awakening_circle'
+  | 'campfire'
+  | 'sign'
+  | 'deep_grass'
+  | 'ruin_floor'
+  | 'ruin_pillar'
+  | 'portal';
+
+export interface PortalDef {
+  x: number;
+  y: number;
+  targetMap: MapId;
+  targetX: number;
+  targetY: number;
+  requireAwakened?: boolean;
+  label: string;
+}
+
+export interface NpcDef {
+  id: string;
+  name: string;
+  spriteId: string;
+  x: number;
+  y: number;
+  role:
+    | 'awakening'
+    | 'shop'
+    | 'elder'
+    | 'traveler'
+    | 'master_yu'
+    | 'duel_xiao'
+    | 'hall_deacon';
+}
+
+export interface InteractableDef {
+  id: string;
+  x: number;
+  y: number;
+  kind: 'meditate' | 'campfire' | 'sign';
+  label: string;
+  text?: string;
+}
+
+export interface BeastSpawnPoint {
+  x: number;
+  y: number;
+  beastPool: string[];
+  fixedBoss?: boolean;
+}
+
+export interface GameMapDef {
+  id: MapId;
+  name: string;
+  subtitle: string;
+  width: number;
+  height: number;
+  tiles: TileType[][];
+  portals: PortalDef[];
+  npcs: NpcDef[];
+  interactables: InteractableDef[];
+  beastSpawns: BeastSpawnPoint[];
+}
+
+export interface RoamingBeast {
+  uid: string;
+  beastId: string;
+  level: number;
+  years: number;
+  color: RingColor;
+  x: number;
+  y: number;
+  homeX: number;
+  homeY: number;
+  isBoss: boolean;
+  moveCooldown: number;
+  respawnTimer: number; // 0 = alive, >0 = waiting to respawn
+}
+
+export interface BattleBeastInstance {
+  def: SoulBeastDef;
+  level: number;
+  years: number;
+  color: RingColor;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  defStat: number;
+  spd: number;
+  crit: number;
+  statuses: StatusEffect[];
+  cooldownTurn: number;
+}
+
+export interface PendingRingDrop {
+  ringIndex: 1 | 2;
+  beastId: string;
+  beastName: string;
+  years: number;
+  color: RingColor;
+  skill: SoulSkill;
+  affinityMatched: boolean;
+  safeLimit: number;
+}
