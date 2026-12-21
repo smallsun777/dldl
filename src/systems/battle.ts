@@ -3,6 +3,7 @@ import { createOwnedPet, getPetDefForBeast } from '../data/pets';
 import { getSoulBeastById } from '../data/soulBeasts';
 import {
   BattleBeastInstance,
+  LinkageTier,
   OwnedPet,
   PlayerState,
   RingColor,
@@ -11,6 +12,7 @@ import {
   VfxType,
 } from '../types';
 import { getEquippedBoneTotals, getRingColor } from './progression';
+import { evaluateRingLinkage, LinkageEvaluation } from './soulLinkage';
 
 export interface FloatingText {
   text: string;
@@ -36,6 +38,8 @@ export interface BattleState {
   towerFloor?: number;
   capturedPet?: OwnedPet;
   playerStatuses: StatusEffect[];
+  soulResonance: number;
+  lastLinkageBanner?: string;
   turn: 'player' | 'enemy' | 'busy' | 'over';
   outcome: 'none' | 'win' | 'lose' | 'fled' | 'captured';
   logs: string[];
@@ -93,6 +97,7 @@ export function createBattleState(
     roamingUid,
     towerFloor,
     playerStatuses: [],
+    soulResonance: 0,
     turn: 'player',
     outcome: 'none',
     logs,
@@ -116,15 +121,30 @@ export interface AvailableSkillEntry {
   kind: 'possess' | 'innate' | 'ring';
   ringIndex?: 1 | 2 | 3 | 4 | 5;
   ringColor?: RingColor;
+  beastId?: string;
   skill: SoulSkill;
   affinityMatched?: boolean;
+  linkageTier?: LinkageTier;
+  linkageBadge?: string;
+  linkageSummary?: string;
+  effectiveMpCost?: number;
+  isResonanceReady?: boolean;
 }
 
-export function getPlayerBattleSkills(player: PlayerState): AvailableSkillEntry[] {
+export function getPlayerBattleSkills(
+  player: PlayerState,
+  battle?: BattleState | null
+): AvailableSkillEntry[] {
   const soul = getMartialSoulById(player.martialSoulId);
+  const possessActive = Boolean(
+    battle && hasStatus(battle.playerStatuses, 'possess')
+  );
+  const resonanceReady = Boolean(battle && battle.soulResonance >= 3);
+
   const list: AvailableSkillEntry[] = [
     {
       kind: 'possess',
+      effectiveMpCost: 10,
       skill: {
         id: 'wuhun_possess',
         name: '武魂附体',
@@ -137,7 +157,7 @@ export function getPlayerBattleSkills(player: PlayerState): AvailableSkillEntry[
         effectTurns: 4,
         preferredSoulTypes: [],
         vfxType: 'light',
-        description: '催动武魂真身！4 回合内攻击 +25%、防御 +25%。',
+        description: '催动武魂真身！4 回合攻防 +25%，魂环技耗蓝 -20%，武魂共鸣 +2。',
       },
     },
   ];
@@ -145,17 +165,38 @@ export function getPlayerBattleSkills(player: PlayerState): AvailableSkillEntry[
   if (soul) {
     list.push({
       kind: 'innate',
+      effectiveMpCost: soul.innateSkill.mpCost,
+      linkageSummary: '本命自带魂技 · 施放后武魂共鸣 +1',
       skill: soul.innateSkill,
     });
   }
 
   for (const ring of player.rings) {
+    const evalRes = evaluateRingLinkage(
+      player.martialSoulId,
+      player.secondarySoulId,
+      ring.skill,
+      ring.beastId
+    );
+    const baseCost = ring.skill.mpCost;
+    const effectiveMpCost = possessActive
+      ? Math.max(6, Math.round(baseCost * 0.8))
+      : baseCost;
     list.push({
       kind: 'ring',
       ringIndex: ring.ringIndex,
       ringColor: ring.color,
-      skill: ring.skill,
-      affinityMatched: ring.affinityMatched,
+      beastId: ring.beastId,
+      skill: {
+        ...ring.skill,
+        name: ring.linkageName ? ring.skill.name : evalRes.transformedName,
+      },
+      affinityMatched: ring.affinityMatched || evalRes.tier !== 'fusion',
+      linkageTier: ring.linkageTier ?? evalRes.tier,
+      linkageBadge: ring.linkageName ?? evalRes.badgeLabel,
+      linkageSummary: ring.linkageDesc ?? evalRes.effectDesc,
+      effectiveMpCost,
+      isResonanceReady: resonanceReady,
     });
   }
 
@@ -267,6 +308,7 @@ export function performPlayerBasicAttack(
 
   battle.beast.hp = Math.max(0, battle.beast.hp - dmg);
   player.mp = Math.min(player.maxMp, player.mp + 8);
+  battle.soulResonance = Math.min(3, battle.soulResonance + 1);
   battle.playerLunge = 18;
   battle.enemyFlashTimer = 0.25;
   battle.shakeTimer = 0.18;
@@ -285,7 +327,10 @@ export function performPlayerBasicAttack(
     addFloating(battle, `+${heal}`, 72, 92, '#4ade80');
     stealNote = `，外附魂骨吸血 +${heal}`;
   }
-  pushLog(battle, `你使用【${atkName}】，造成 ${dmg} 点伤害并回复 8 魂力${stealNote}。`);
+  pushLog(
+    battle,
+    `你使用【${atkName}】，造成 ${dmg} 点伤害并回复 8 魂力（共鸣 ${battle.soulResonance}/3）${stealNote}。`
+  );
 
   if (battle.beast.hp <= 0) {
     battle.outcome = 'win';
@@ -382,23 +427,41 @@ export function chooseAutoBattleAction(
   if (isEnemyTelegraphingHeavy(battle) && player.hp < player.maxHp * 0.6) {
     return { type: 'guard' };
   }
-  const skills = getPlayerBattleSkills(player);
+  const skills = getPlayerBattleSkills(player, battle);
   const needsHeal = player.hp < player.maxHp * 0.52;
   if (needsHeal) {
     const healSkill = skills.find(
-      (s) => s.skill.target === 'self' && s.kind !== 'possess' && player.mp >= s.skill.mpCost
+      (s) =>
+        s.skill.target === 'self' &&
+        s.kind !== 'possess' &&
+        player.mp >= (s.effectiveMpCost ?? s.skill.mpCost)
     );
     if (healSkill) return { type: 'skill', entry: healSkill };
   }
-  // Prefer highest power ring or innate offensive skill
+  if (battle.soulResonance >= 3) {
+    const burstSkill = skills
+      .filter(
+        (s) =>
+          s.kind === 'ring' &&
+          s.skill.target === 'enemy' &&
+          player.mp >= (s.effectiveMpCost ?? s.skill.mpCost)
+      )
+      .sort((a, b) => b.skill.powerMultiplier - a.skill.powerMultiplier)[0];
+    if (burstSkill) return { type: 'skill', entry: burstSkill };
+  }
   const offensive = skills
-    .filter((s) => s.skill.target === 'enemy' && player.mp >= s.skill.mpCost)
-    .sort((a, b) => b.skill.powerMultiplier - a.skill.powerMultiplier);
+    .filter(
+      (s) =>
+        s.skill.target === 'enemy' &&
+        player.mp >= (s.effectiveMpCost ?? s.skill.mpCost)
+    )
+    .sort((a, b) => {
+      const bonusA = a.linkageTier === 'deep' ? 0.3 : 0;
+      const bonusB = b.linkageTier === 'deep' ? 0.3 : 0;
+      return b.skill.powerMultiplier + bonusB - (a.skill.powerMultiplier + bonusA);
+    });
   if (offensive.length > 0) {
     return { type: 'skill', entry: offensive[0] };
-  }
-  if (player.mp < 14) {
-    return { type: 'basic' };
   }
   return { type: 'basic' };
 }
@@ -424,18 +487,136 @@ export function performPlayerGuard(
   );
 }
 
+function applyLinkageEffects(
+  player: PlayerState,
+  battle: BattleState,
+  evalRes: LinkageEvaluation,
+  totalDmg: number,
+  anyCrit: boolean,
+  isResonanceBurst: boolean
+): string {
+  const notes: string[] = [];
+  const mechanic = evalRes.mechanic;
+  const enemy = battle.beast;
+  const atk = getEffectivePlayerAtk(player, battle);
+
+  if (mechanic === 'vine_sustain') {
+    const hasDotOrBind = enemy.statuses.some(
+      (s) => s.type === 'poison' || s.type === 'bind'
+    );
+    if (hasDotOrBind || isResonanceBurst) {
+      const heal = Math.max(8, Math.round(player.maxHp * (isResonanceBurst ? 0.16 : 0.1)));
+      const mpGain = isResonanceBurst ? 14 : 8;
+      player.hp = Math.min(player.maxHp, player.hp + heal);
+      player.mp = Math.min(player.maxMp, player.mp + mpGain);
+      addFloating(battle, `+${heal}HP +${mpGain}MP`, 58, 92, '#4ade80');
+      notes.push(`蓝银汲取生机(+${heal}HP,+${mpGain}MP)`);
+    }
+    if (isResonanceBurst && enemy.hp > 0) {
+      upsertStatus(enemy.statuses, { type: 'bind', turns: 1, value: 0 });
+      notes.push('蓝银皇强制缠绕定身');
+    }
+  } else if (mechanic === 'blade_crit' && enemy.hp > 0) {
+    if (anyCrit || isResonanceBurst) {
+      const extra = Math.max(6, Math.round(totalDmg * (isResonanceBurst ? 0.45 : 0.32)));
+      enemy.hp = Math.max(0, enemy.hp - extra);
+      addFloating(battle, `剑气追击-${extra}`, 212, 92, '#bae6fd');
+      notes.push(`剑意二段追斩 ${extra}`);
+    }
+  } else if (mechanic === 'swift_echo' && enemy.hp > 0) {
+    const extra = Math.max(5, Math.round(totalDmg * (isResonanceBurst ? 0.44 : 0.28)));
+    enemy.hp = Math.max(0, enemy.hp - extra);
+    addFloating(battle, `影击-${extra}`, 218, 92, '#c084fc');
+    notes.push(`幻影追加追击 ${extra}`);
+    if (isResonanceBurst && enemy.hp > 0) {
+      upsertStatus(enemy.statuses, { type: 'bind', turns: 1, value: 0 });
+      notes.push('瞬狱震慑定身');
+    }
+  } else if (mechanic === 'flame_detonate' && enemy.hp > 0) {
+    const burnStatus = hasStatus(enemy.statuses, 'burn');
+    if (burnStatus) {
+      const boom = Math.max(8, Math.round(totalDmg * (isResonanceBurst ? 0.55 : 0.42)));
+      enemy.hp = Math.max(0, enemy.hp - boom);
+      spawnVfxParticles(battle, 'fire', 236, 108);
+      addFloating(battle, `烈焰引爆-${boom}`, 206, 92, '#fb923c');
+      notes.push(`引爆灼烧额外爆发 ${boom}`);
+    } else if (isResonanceBurst) {
+      upsertStatus(enemy.statuses, {
+        type: 'burn',
+        turns: 2,
+        value: Math.max(8, Math.round(atk * 0.45)),
+      });
+      notes.push('真身神火附体灼烧');
+    }
+  } else if (mechanic === 'venom_burst' && enemy.hp > 0) {
+    const poisonStatus = hasStatus(enemy.statuses, 'poison');
+    if (poisonStatus) {
+      const boom = Math.max(8, Math.round(totalDmg * (isResonanceBurst ? 0.55 : 0.42)));
+      enemy.hp = Math.max(0, enemy.hp - boom);
+      spawnVfxParticles(battle, 'poison', 236, 108);
+      addFloating(battle, `剧毒引爆-${boom}`, 206, 92, '#4ade80');
+      notes.push(`引爆余毒额外重创 ${boom}`);
+    } else if (isResonanceBurst) {
+      upsertStatus(enemy.statuses, {
+        type: 'poison',
+        turns: 3,
+        value: Math.max(8, Math.round(atk * 0.48)),
+      });
+      notes.push('碧磷真身万毒侵体');
+    }
+  } else if (mechanic === 'heavy_crush' && enemy.hp > 0) {
+    if (isResonanceBurst) {
+      upsertStatus(enemy.statuses, { type: 'bind', turns: 1, value: 0 });
+      addFloating(battle, '碎甲震晕!', 212, 92, '#facc15');
+      notes.push('真身重力碎甲震晕');
+    }
+  } else if (mechanic === 'tiger_fury') {
+    const shieldVal = Math.round(player.maxHp * (isResonanceBurst ? 0.22 : 0.12));
+    upsertStatus(battle.playerStatuses, { type: 'shield', turns: 2, value: shieldVal });
+    addFloating(battle, `虎啸盾+${shieldVal}`, 54, 92, '#f8fafc');
+    notes.push(`白虎金刚护体+${shieldVal}盾`);
+  } else if (mechanic === 'thunder_shock' && enemy.hp > 0) {
+    const shockRate = isResonanceBurst ? 0.85 : 0.25;
+    if (Math.random() < shockRate) {
+      upsertStatus(enemy.statuses, { type: 'bind', turns: 1, value: 0 });
+      addFloating(battle, '雷霆麻痹!', 212, 92, '#7dd3fc');
+      notes.push('雷龙麻痹定身');
+    }
+  } else if (mechanic === 'support_aegis') {
+    const heal = Math.max(8, Math.round(player.maxHp * (isResonanceBurst ? 0.18 : 0.1)));
+    const shieldVal = Math.round(player.maxHp * (isResonanceBurst ? 0.24 : 0.14));
+    const mpGain = isResonanceBurst ? 14 : 8;
+    player.hp = Math.min(player.maxHp, player.hp + heal);
+    player.mp = Math.min(player.maxMp, player.mp + mpGain);
+    upsertStatus(battle.playerStatuses, { type: 'shield', turns: 2, value: shieldVal });
+    addFloating(battle, `+${heal}HP +${shieldVal}盾`, 50, 92, '#fde047');
+    notes.push(`辅助共鸣回血+${heal}、护盾+${shieldVal}、回蓝+${mpGain}`);
+  } else if (mechanic === 'mind_control') {
+    const hasCtrl = enemy.statuses.some((s) => s.type === 'bind' || s.type === 'poison');
+    if (hasCtrl || isResonanceBurst) {
+      const mpGain = isResonanceBurst ? 18 : 12;
+      player.mp = Math.min(player.maxMp, player.mp + mpGain);
+      addFloating(battle, `摄魂+${mpGain}MP`, 58, 92, '#f472b6');
+      notes.push(`摄魂返还 ${mpGain} MP`);
+    }
+  }
+
+  return notes.length > 0 ? `【${notes.join(' · ')}】` : '';
+}
+
 export function performPlayerSkill(
   player: PlayerState,
   battle: BattleState,
   entry: AvailableSkillEntry
 ): boolean {
   const skill = entry.skill;
-  if (player.mp < skill.mpCost) {
-    pushLog(battle, `魂力不足（需要 ${skill.mpCost} 点）！`);
+  const actualCost = entry.effectiveMpCost ?? skill.mpCost;
+  if (player.mp < actualCost) {
+    pushLog(battle, `魂力不足（需要 ${actualCost} 点）！`);
     return false;
   }
 
-  player.mp -= skill.mpCost;
+  player.mp -= actualCost;
   if (entry.ringColor) {
     battle.activeRingFlash = entry.ringColor;
     battle.activeRingTimer = 0.9;
@@ -447,27 +628,69 @@ export function performPlayerSkill(
       turns: 4,
       value: 0.25,
     });
+    battle.soulResonance = Math.min(3, battle.soulResonance + 2);
     spawnVfxParticles(battle, 'light', 84, 118);
-    addFloating(battle, '武魂附体!', 68, 80, '#facc15');
-    pushLog(battle, '【武魂附体】展开！4 回合内攻防提升 25%。');
+    addFloating(battle, '武魂附体! 共鸣+2', 52, 80, '#facc15');
+    pushLog(
+      battle,
+      `【武魂附体】展开！4 回合攻防 +25%，魂环技耗蓝 -20%，武魂共鸣升至 ${battle.soulResonance}/3！`
+    );
     return true;
   }
 
+  const isRing = entry.kind === 'ring';
+  const evalRes = isRing
+    ? evaluateRingLinkage(
+        player.martialSoulId,
+        player.secondarySoulId,
+        skill,
+        entry.beastId
+      )
+    : null;
+  const isResonanceBurst = Boolean(isRing && battle.soulResonance >= 3);
+  if (isResonanceBurst && evalRes) {
+    battle.soulResonance = 0;
+    battle.lastLinkageBanner = evalRes.resonanceTitle;
+  } else if (entry.kind === 'innate') {
+    battle.soulResonance = Math.min(3, battle.soulResonance + 1);
+  }
+
   if (skill.target === 'self') {
-    const shieldVal = Math.round(player.maxHp * skill.effectValue);
+    const burstScale = isResonanceBurst ? 1.35 : 1.0;
+    const shieldVal = Math.round(player.maxHp * skill.effectValue * burstScale);
     upsertStatus(battle.playerStatuses, {
       type: 'shield',
       turns: skill.effectTurns,
       value: shieldVal,
     });
-    const healVal = Math.round(player.maxHp * 0.22);
+    const healVal = Math.round(player.maxHp * 0.22 * burstScale);
     player.hp = Math.min(player.maxHp, player.hp + healVal);
     spawnVfxParticles(battle, skill.vfxType, 84, 118);
-    addFloating(battle, `+${healVal} 护盾${shieldVal}`, 54, 78, '#4ade80');
+    if (isResonanceBurst && evalRes) {
+      addFloating(battle, `★${evalRes.resonanceTitle}!`, 54, 60, '#fde047');
+      const shockDmg = Math.max(
+        10,
+        Math.round(getEffectivePlayerAtk(player, battle) * 1.15)
+      );
+      battle.beast.hp = Math.max(0, battle.beast.hp - shockDmg);
+      addFloating(battle, `真身震波-${shockDmg}`, 216, 78, '#fde047');
+    } else {
+      addFloating(battle, `+${healVal} 护盾${shieldVal}`, 54, 78, '#4ade80');
+    }
+    if (evalRes && (evalRes.tier === 'deep' || isResonanceBurst)) {
+      applyLinkageEffects(player, battle, evalRes, 0, false, isResonanceBurst);
+    }
+    if (!isResonanceBurst && isRing && evalRes?.tier === 'deep') {
+      battle.soulResonance = Math.min(3, battle.soulResonance + 1);
+    }
     pushLog(
       battle,
-      `施展【${skill.name}】，恢复 ${healVal} 生命并获得 ${shieldVal} 点护盾！`
+      `${isResonanceBurst && evalRes ? `★引爆【${evalRes.resonanceTitle}】！` : ''}施展【${skill.name}】，恢复 ${healVal} 生命并获得 ${shieldVal} 点护盾！`
     );
+    if (battle.beast.hp <= 0) {
+      battle.outcome = 'win';
+      battle.turn = 'over';
+    }
     return true;
   }
 
@@ -477,22 +700,44 @@ export function performPlayerSkill(
   let totalDmg = 0;
   let anyCrit = false;
 
+  const possessActive = Boolean(hasStatus(battle.playerStatuses, 'possess'));
+  const armorPen = evalRes ? evalRes.armorPen : 0;
+  const effDef = Math.round(battle.beast.defStat * (1 - armorPen));
+  let furyBonus = 1.0;
+  if (evalRes?.mechanic === 'tiger_fury') {
+    const missingRatio = Math.max(0, 1 - player.hp / Math.max(1, player.maxHp));
+    furyBonus += missingRatio * 0.35;
+  }
+  if (evalRes?.mechanic === 'heavy_crush' && possessActive) {
+    furyBonus += 0.15;
+  }
+  const twinBurstMult = isResonanceBurst && player.secondarySoulId ? 1.15 : 1.0;
+  const resonanceMult = isResonanceBurst ? 1.35 * twinBurstMult : 1.0;
+
   for (let i = 0; i < hits; i++) {
+    const critChance =
+      player.critRate +
+      (skill.vfxType === 'shadow' ? 0.1 : 0) +
+      (evalRes ? evalRes.bonusCrit : 0) +
+      (isResonanceBurst ? 0.15 : 0);
     const { dmg, isCrit } = computeDamage(
       atk,
-      battle.beast.defStat,
-      skill.powerMultiplier * bones.damageMult,
-      player.critRate + (skill.vfxType === 'shadow' ? 0.1 : 0)
+      effDef,
+      skill.powerMultiplier * bones.damageMult * furyBonus * resonanceMult,
+      critChance
     );
     totalDmg += dmg;
     if (isCrit) anyCrit = true;
   }
 
   battle.beast.hp = Math.max(0, battle.beast.hp - totalDmg);
-  battle.playerLunge = 22;
+  battle.playerLunge = isResonanceBurst ? 28 : 22;
   battle.enemyFlashTimer = 0.3;
-  battle.shakeTimer = 0.25;
-  spawnVfxParticles(battle, skill.vfxType, 236, 108);
+  battle.shakeTimer = isResonanceBurst ? 0.35 : 0.25;
+  spawnVfxParticles(battle, isResonanceBurst ? 'light' : skill.vfxType, 236, 108);
+  if (isResonanceBurst && evalRes) {
+    addFloating(battle, `★真身联动·${evalRes.resonanceTitle}!`, 158, 52, '#fde047');
+  }
   addFloating(
     battle,
     `${hits > 1 ? `${hits}连击 ` : ''}${anyCrit ? '暴击!' : ''}-${totalDmg}`,
@@ -507,7 +752,11 @@ export function performPlayerSkill(
   }
 
   let statusNote = '';
-  if (battle.beast.hp > 0 && skill.effectChance > 0 && Math.random() < skill.effectChance) {
+  const effChance = Math.min(
+    1,
+    skill.effectChance + (evalRes ? evalRes.bonusEffectChance : 0)
+  );
+  if (battle.beast.hp > 0 && effChance > 0 && Math.random() < effChance) {
     if (skill.effectType === 'bind') {
       upsertStatus(battle.beast.statuses, {
         type: 'bind',
@@ -540,9 +789,29 @@ export function performPlayerSkill(
     }
   }
 
+  let linkageNote = '';
+  if (evalRes && (evalRes.tier === 'deep' || isResonanceBurst)) {
+    linkageNote = applyLinkageEffects(
+      player,
+      battle,
+      evalRes,
+      totalDmg,
+      anyCrit,
+      isResonanceBurst
+    );
+  }
+
+  if (!isResonanceBurst && isRing && evalRes?.tier === 'deep') {
+    battle.soulResonance = Math.min(3, battle.soulResonance + 1);
+  }
+
+  const headPrefix =
+    isResonanceBurst && evalRes
+      ? `★武魂真身联动【${evalRes.resonanceTitle}】引爆！`
+      : '';
   pushLog(
     battle,
-    `施展${entry.ringIndex ? `第${entry.ringIndex}魂技` : ''}【${skill.name}】，造成 ${totalDmg} 伤害${statusNote}`
+    `${headPrefix}施展${entry.ringIndex ? `第${entry.ringIndex}魂技` : ''}【${skill.name}】，造成 ${totalDmg} 伤害${statusNote}${linkageNote}`
   );
 
   if (battle.beast.hp <= 0) {

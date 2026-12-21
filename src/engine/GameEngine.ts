@@ -154,7 +154,7 @@ export class GameEngine {
     this.autoPath = [];
     this.pendingArrivalInteract = null;
     this.mode = 'explore';
-    this.showBanner('清风村 · 独立魂师传奇启程（点击地面可自动寻路）');
+    this.showBanner('清风村 · 魂师觉醒之路开启（点击地面可自动寻路）');
     saveGame(this.player);
     this.onUiUpdate();
   }
@@ -1446,7 +1446,7 @@ export class GameEngine {
   }
 
   public getBattleSkills(): AvailableSkillEntry[] {
-    return getPlayerBattleSkills(this.player);
+    return getPlayerBattleSkills(this.player, this.battle);
   }
 
   public toggleAutoBattle(): void {
@@ -2064,25 +2064,24 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Draw NPCs
+    // Draw NPCs (40x54 slender Donghua stance)
     for (const npc of map.npcs) {
       const sx = Math.floor(npc.x * TILE_SIZE - camX);
       const sy = Math.floor(npc.y * TILE_SIZE - camY);
 
-      // Soft ground shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
       ctx.beginPath();
-      ctx.ellipse(sx + TILE_SIZE / 2, sy + TILE_SIZE - 4, 14, 5.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx + TILE_SIZE / 2, sy + TILE_SIZE - 3, 14, 5, 0, 0, Math.PI * 2);
       ctx.fill();
 
       const sprite = getCharacterSprite(npc.spriteId, 'down', 0);
-      ctx.drawImage(sprite, sx - 2, sy - 6, 44, 44);
+      ctx.drawImage(sprite, sx, sy - 15, 40, 54);
 
       const isTarget = isNpcQuestTarget(this.player, npc.id);
       this.drawNameplatePill(
         ctx,
         sx + TILE_SIZE / 2,
-        sy - 7,
+        sy - 17,
         npc.name,
         isTarget ? '#fde047' : '#a7f3d0',
         isTarget ? 'rgba(250, 204, 21, 0.85)' : 'rgba(52, 211, 153, 0.45)'
@@ -2095,10 +2094,10 @@ export class GameEngine {
         ctx.strokeStyle = '#78350f';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(sx + TILE_SIZE / 2, sy - 44 + bob);
-        ctx.lineTo(sx + TILE_SIZE / 2 + 7, sy - 35 + bob);
-        ctx.lineTo(sx + TILE_SIZE / 2, sy - 28 + bob);
-        ctx.lineTo(sx + TILE_SIZE / 2 - 7, sy - 35 + bob);
+        ctx.moveTo(sx + TILE_SIZE / 2, sy - 54 + bob);
+        ctx.lineTo(sx + TILE_SIZE / 2 + 7, sy - 45 + bob);
+        ctx.lineTo(sx + TILE_SIZE / 2, sy - 38 + bob);
+        ctx.lineTo(sx + TILE_SIZE / 2 - 7, sy - 45 + bob);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
@@ -2106,7 +2105,7 @@ export class GameEngine {
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('!', sx + TILE_SIZE / 2, sy - 35 + bob);
+        ctx.fillText('!', sx + TILE_SIZE / 2, sy - 45 + bob);
         ctx.restore();
       }
     }
@@ -2122,38 +2121,39 @@ export class GameEngine {
       ctx.fillStyle = ringCol;
       ctx.globalAlpha = rb.isBoss ? 0.45 : 0.3;
       ctx.beginPath();
-      ctx.ellipse(sx + TILE_SIZE / 2, sy + TILE_SIZE - 4, rb.isBoss ? 20 : 16, 6, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx + TILE_SIZE / 2, sy + TILE_SIZE - 3, rb.isBoss ? 22 : 17, 6, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
       const def = getSoulBeastById(rb.beastId);
       const sprite = getBattleOpponentSprite(def.spriteId, def.isHuman);
       const bobY = Math.sin(this.animTime * 4 + rb.homeX) * 2.5;
-      const drawSize = rb.isBoss ? 50 : 42;
+      const drawW = def.isHuman ? 40 : rb.isBoss ? 62 : 52;
+      const drawH = def.isHuman ? 54 : rb.isBoss ? 58 : 48;
       ctx.drawImage(
         sprite,
-        sx + (TILE_SIZE - drawSize) / 2,
-        sy + TILE_SIZE - drawSize - 2 + bobY,
-        drawSize,
-        drawSize
+        sx + (TILE_SIZE - drawW) / 2,
+        sy + TILE_SIZE - drawH - 2 + bobY,
+        drawW,
+        drawH
       );
 
       this.drawNameplatePill(
         ctx,
         sx + TILE_SIZE / 2,
-        sy - 6,
+        sy - 10,
         `${rb.isBoss ? '👑 ' : ''}${def.name}·${rb.years}年`,
         ringCol,
         ringCol
       );
     }
 
-    // Draw Player
+    // Draw Player (40x54 slender Donghua stance)
     const px = Math.floor(this.player.tileX * TILE_SIZE - camX);
     const py = Math.floor(this.player.tileY * TILE_SIZE - camY);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
     ctx.beginPath();
-    ctx.ellipse(px + TILE_SIZE / 2, py + TILE_SIZE - 4, 14, 5.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(px + TILE_SIZE / 2, py + TILE_SIZE - 3, 14, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
     const playerSprite = getCharacterSprite(
@@ -2162,15 +2162,15 @@ export class GameEngine {
       this.stepFrame,
       this.player.avatarId
     );
-    ctx.drawImage(playerSprite, px - 2, py - 6, 44, 44);
+    ctx.drawImage(playerSprite, px, py - 15, 40, 54);
 
     const playerTitle = this.player.awakened
       ? getTitleByLevel(this.player.level, this.player.rings.length)
-      : '见习少年';
+      : '见习魂士';
     this.drawNameplatePill(
       ctx,
       px + TILE_SIZE / 2,
-      py - 7,
+      py - 17,
       `[${playerTitle}] ${this.player.name}`,
       '#fef08a',
       'rgba(243, 210, 122, 0.85)'
@@ -2316,17 +2316,17 @@ export class GameEngine {
     }
 
     const playerX = Math.round((84 + b.playerLunge) * S);
-    const playerGroundY = 395;
+    const playerGroundY = 408;
     const enemyX = Math.round((234 - b.enemyLunge) * S);
-    const enemyGroundY = b.beast.def.isHuman ? 382 : 362;
+    const enemyGroundY = b.beast.def.isHuman ? 404 : 386;
 
     // Ground shadows
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
     ctx.beginPath();
-    ctx.ellipse(playerX, playerGroundY, 72, 20, 0, 0, Math.PI * 2);
+    ctx.ellipse(playerX, playerGroundY, 72, 18, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.ellipse(enemyX, enemyGroundY, 82, 22, 0, 0, Math.PI * 2);
+    ctx.ellipse(enemyX, enemyGroundY, 84, 20, 0, 0, Math.PI * 2);
     ctx.fill();
 
     const soul = getMartialSoulById(this.player.martialSoulId);
@@ -2336,11 +2336,11 @@ export class GameEngine {
       ctx.save();
       ctx.strokeStyle = soul.color;
       ctx.shadowColor = soul.color;
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = 16;
       ctx.lineWidth = 3.5;
       ctx.globalAlpha = 0.65 + Math.sin(this.animTime * 8) * 0.25;
       ctx.beginPath();
-      ctx.ellipse(playerX, 315, 68, 86, 0, 0, Math.PI * 2);
+      ctx.ellipse(playerX, 315, 72, 98, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -2349,11 +2349,11 @@ export class GameEngine {
       ctx.save();
       ctx.strokeStyle = '#38bdf8';
       ctx.shadowColor = '#38bdf8';
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = 14;
       ctx.lineWidth = 4;
       ctx.globalAlpha = 0.8;
       ctx.beginPath();
-      ctx.ellipse(playerX, 320, 60, 72, 0, 0, Math.PI * 2);
+      ctx.ellipse(playerX, 320, 62, 86, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -2362,18 +2362,18 @@ export class GameEngine {
       drawMartialSoulManifest(
         ctx,
         this.player.martialSoulId,
-        playerX - 72,
-        245,
+        playerX - 78,
+        228,
         this.animTime,
         hasPossess,
-        2.2
+        2.3
       );
       if (this.player.secondarySoulId) {
         drawMartialSoulManifest(
           ctx,
           this.player.secondarySoulId,
-          playerX + 60,
-          230,
+          playerX + 66,
+          218,
           this.animTime + 1.2,
           hasPossess,
           2.1
@@ -2383,17 +2383,17 @@ export class GameEngine {
 
     // Player luminous Soul Rings
     this.player.rings.forEach((ring, idx) => {
-      const orbitY = 342 - idx * 18 + Math.sin(this.animTime * 4 + idx) * 4;
+      const orbitY = 362 - idx * 20 + Math.sin(this.animTime * 4 + idx) * 4;
       const isFlashing = b.activeRingFlash === ring.color && b.activeRingTimer > 0;
       const hex = getRingHexColor(ring.color);
       ctx.save();
       ctx.strokeStyle = hex;
       ctx.shadowColor = hex;
       ctx.shadowBlur = isFlashing ? 18 : 10;
-      ctx.lineWidth = isFlashing ? 6 : 3.6;
+      ctx.lineWidth = isFlashing ? 6 : 3.5;
       ctx.globalAlpha = isFlashing ? 1 : 0.88;
       ctx.beginPath();
-      ctx.ellipse(playerX, orbitY, isFlashing ? 82 : 66, isFlashing ? 22 : 16, 0, 0, Math.PI * 2);
+      ctx.ellipse(playerX, orbitY, isFlashing ? 82 : 66, isFlashing ? 20 : 15, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     });
@@ -2403,22 +2403,22 @@ export class GameEngine {
       ctx.globalAlpha = 0.45;
     }
     const pSprite = getBattleCharacterCanvas(this.player.avatarId);
-    const bob = Math.sin(this.animTime * 2.5) * 3;
-    ctx.drawImage(pSprite, playerX - 64, 266 + bob, 128, 128);
+    const bob = Math.sin(this.animTime * 2.5) * 2.5;
+    ctx.drawImage(pSprite, playerX - 72, playerGroundY - 178 + bob, 144, 180);
     ctx.restore();
 
     // Active Pet Companion beside player
     if (this.player.activePetUid) {
       const pet = this.player.pets.find((p) => p.uid === this.player.activePetUid);
       if (pet) {
-        drawPetCompanion(ctx, pet.spriteId, pet.color, playerX - 102, 342, this.animTime, 2.2);
+        drawPetCompanion(ctx, pet.spriteId, pet.color, playerX - 104, 354, this.animTime, 2.2);
       }
     }
 
     // Enemy Soul Rings
     if (b.beast.def.isHuman && b.beast.def.fixedRings) {
       b.beast.def.fixedRings.forEach((ringColor, idx) => {
-        const orbitY = 336 - idx * 18 + Math.sin(this.animTime * 4 + idx) * 4;
+        const orbitY = 358 - idx * 20 + Math.sin(this.animTime * 4 + idx) * 4;
         const hex = getRingHexColor(ringColor);
         ctx.save();
         ctx.strokeStyle = hex;
@@ -2427,7 +2427,7 @@ export class GameEngine {
         ctx.lineWidth = 3.5;
         ctx.globalAlpha = 0.88;
         ctx.beginPath();
-        ctx.ellipse(enemyX, orbitY, 66, 16, 0, 0, Math.PI * 2);
+        ctx.ellipse(enemyX, orbitY, 66, 15, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       });
@@ -2440,15 +2440,16 @@ export class GameEngine {
       ctx.lineWidth = 3.5;
       ctx.globalAlpha = 0.65;
       ctx.beginPath();
-      ctx.ellipse(enemyX, 348, 78, 20, 0, 0, Math.PI * 2);
+      ctx.ellipse(enemyX, 372, 82, 19, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    const beastSize = b.beast.def.isHuman ? 128 : b.beast.def.isBoss ? 144 : 118;
+    const beastW = b.beast.def.isHuman ? 144 : b.beast.def.isBoss ? 176 : 156;
+    const beastH = b.beast.def.isHuman ? 180 : b.beast.def.isBoss ? 165 : 146;
     const beastBob = b.beast.def.isHuman
-      ? Math.sin(this.animTime * 2.5 + 1) * 3
-      : Math.sin(this.animTime * 3.5) * 4.5;
+      ? Math.sin(this.animTime * 2.5 + 1) * 2.5
+      : Math.sin(this.animTime * 3.5) * 4;
     ctx.save();
     if (b.enemyFlashTimer > 0 && Math.floor(b.enemyFlashTimer * 25) % 2 === 1) {
       ctx.globalAlpha = 0.45;
@@ -2459,10 +2460,10 @@ export class GameEngine {
     );
     ctx.drawImage(
       eSprite,
-      Math.round(enemyX - beastSize / 2),
-      Math.round(enemyGroundY - beastSize + beastBob),
-      beastSize,
-      beastSize
+      Math.round(enemyX - beastW / 2),
+      Math.round(enemyGroundY - beastH + 6 + beastBob),
+      beastW,
+      beastH
     );
     ctx.restore();
 
@@ -2537,46 +2538,81 @@ export class GameEngine {
     ctx.fillText(`生命 HP  ${b.beast.hp} / ${b.beast.maxHp}`, 446, 89);
     ctx.restore();
 
-    // Top-left Player Classical Plate
+    // Top-left Player Classical Plate + Soul Resonance Bar
     const title = getTitleByLevel(this.player.level, this.player.rings.length);
     const pHpRatio = Math.max(0, this.player.hp / Math.max(1, this.player.maxHp));
     const pMpRatio = Math.max(0, this.player.mp / Math.max(1, this.player.maxMp));
+    const resCount = b.soulResonance ?? 0;
+    const resReady = resCount >= 3;
     ctx.save();
-    ctx.fillStyle = 'rgba(20, 17, 30, 0.88)';
+    ctx.fillStyle = 'rgba(15, 16, 26, 0.9)';
     ctx.beginPath();
-    ctx.roundRect(16, 16, 338, 86, 10);
+    ctx.roundRect(16, 16, 348, 108, 10);
     ctx.fill();
-    ctx.strokeStyle = '#d4a84f';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = resReady ? '#fde047' : '#d4a84f';
+    ctx.lineWidth = resReady ? 2.5 : 2;
     ctx.stroke();
 
     ctx.fillStyle = '#fde68a';
-    ctx.font = 'bold 18px "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`${this.player.name} · ${title}`, 32, 42);
+    ctx.font = 'bold 17px "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
+    ctx.fillText(`${this.player.name} · ${title}`, 30, 40);
 
-    ctx.fillStyle = '#292238';
+    ctx.fillStyle = '#242236';
     ctx.beginPath();
-    ctx.roundRect(32, 54, 148, 12, 6);
-    ctx.roundRect(190, 54, 148, 12, 6);
+    ctx.roundRect(30, 50, 152, 11, 5);
+    ctx.roundRect(194, 50, 152, 11, 5);
     ctx.fill();
 
     ctx.fillStyle = '#ef4444';
     if (pHpRatio > 0) {
       ctx.beginPath();
-      ctx.roundRect(32, 54, Math.max(6, Math.round(148 * pHpRatio)), 12, 6);
+      ctx.roundRect(30, 50, Math.max(6, Math.round(152 * pHpRatio)), 11, 5);
       ctx.fill();
     }
     ctx.fillStyle = '#0ea5e9';
     if (pMpRatio > 0) {
       ctx.beginPath();
-      ctx.roundRect(190, 54, Math.max(6, Math.round(148 * pMpRatio)), 12, 6);
+      ctx.roundRect(194, 50, Math.max(6, Math.round(152 * pMpRatio)), 11, 5);
       ctx.fill();
     }
 
     ctx.fillStyle = '#f8fafc';
     ctx.font = 'bold 12px monospace';
-    ctx.fillText(`HP ${this.player.hp}/${this.player.maxHp}`, 32, 85);
-    ctx.fillText(`MP ${this.player.mp}/${this.player.maxMp}`, 190, 85);
+    ctx.fillText(`HP ${this.player.hp}/${this.player.maxHp}`, 30, 79);
+    ctx.fillText(`MP ${this.player.mp}/${this.player.maxMp}`, 194, 79);
+
+    // Soul Resonance Crystals (0/3 .. 3/3)
+    const canBurstNow = resReady && this.player.rings.length > 0;
+    ctx.fillStyle = resReady ? '#fde047' : '#cbd5e1';
+    ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+    ctx.fillText(
+      canBurstNow
+        ? '★ 真身联动就绪！释放魂环技引爆'
+        : resReady
+          ? '共鸣 3/3（获首环后即可引爆真身）'
+          : `武魂共鸣 ${resCount}/3`,
+      102,
+      107
+    );
+    for (let i = 0; i < 3; i++) {
+      const cx = 42 + i * 20;
+      const cy = 103;
+      const lit = i < resCount;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 6.5, 0, Math.PI * 2);
+      ctx.fillStyle = lit ? (soul?.color ?? '#facc15') : '#29273a';
+      if (lit) {
+        ctx.shadowColor = soul?.color ?? '#facc15';
+        ctx.shadowBlur = resReady ? 12 : 6;
+      } else {
+        ctx.shadowBlur = 0;
+      }
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = lit ? '#fef08a' : '#64748b';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
     ctx.restore();
 
     // Floating Damage Numbers (scaled from battle.ts 320x240 coords)

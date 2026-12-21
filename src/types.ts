@@ -209,6 +209,7 @@ export interface SoulSkill {
   preferredSoulTypes: SoulType[];
   vfxType: VfxType;
   description: string;
+  linkageTag?: string;
 }
 
 export interface MartialSoulDef {
@@ -241,6 +242,8 @@ export interface MartialSoulDef {
   description: string;
 }
 
+export type LinkageTier = 'deep' | 'affinity' | 'fusion';
+
 export interface SoulRing {
   ringIndex: 1 | 2 | 3 | 4 | 5;
   beastId: string;
@@ -249,6 +252,9 @@ export interface SoulRing {
   color: RingColor;
   skill: SoulSkill;
   affinityMatched: boolean;
+  linkageTier?: LinkageTier;
+  linkageName?: string;
+  linkageDesc?: string;
 }
 
 export interface SoulBeastDef {
@@ -465,4 +471,7 @@ export interface PendingRingDrop {
   skill: SoulSkill;
   affinityMatched: boolean;
   safeLimit: number;
+  linkageTier?: LinkageTier;
+  linkageName?: string;
+  linkageDesc?: string;
 }

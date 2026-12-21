@@ -24,56 +24,56 @@ export const AVATAR_LIST: AvatarDef[] = [
   {
     id: 'swordsman',
     name: '玄衣剑客',
-    tag: '俊朗少年',
-    description: '墨黑束发配玄青武魂袍，身披暗金披风，沉稳凌厉。',
-    hairMain: '#1e293b',
-    hairLight: '#475569',
-    robeMain: '#2563eb',
-    robeDark: '#1e3a8a',
-    accent: '#facc15',
-    capeColor: '#0f172a',
-    pantsColor: '#334155',
+    tag: '剑道青年',
+    description: '墨黑高束长发配玄青鎏金长袍，修长俊朗、剑意凌厉。',
+    hairMain: '#131b2e',
+    hairLight: '#475f8a',
+    robeMain: '#234a9e',
+    robeDark: '#122044',
+    accent: '#e8c164',
+    capeColor: '#0e1629',
+    pantsColor: '#1a2234',
   },
   {
     id: 'flame_boy',
-    name: '赤炎少年',
-    tag: '热血锋芒',
-    description: '赤红额带束起黑发，身着炎纹劲装，战意高昂。',
-    hairMain: '#18181b',
-    hairLight: '#3f3f46',
-    robeMain: '#dc2626',
-    robeDark: '#991b1b',
-    accent: '#fde047',
-    capeColor: '#7f1d1d',
-    pantsColor: '#27272a',
+    name: '赤炎武者',
+    tag: '炽烈战魂',
+    description: '赤金抹额束起黑发，身着暗红流云战袍，气势锋锐昂扬。',
+    hairMain: '#1a181c',
+    hairLight: '#524b54',
+    robeMain: '#b82925',
+    robeDark: '#4e1010',
+    accent: '#f6cb52',
+    capeColor: '#6d1616',
+    pantsColor: '#221b1d',
     hasHeadband: true,
   },
   {
     id: 'jade_girl',
     name: '青衫女侠',
-    tag: '灵秀双髻',
-    description: '深棕双髻搭配碧青长裙与金丝腰带，灵动优雅。',
-    hairMain: '#451a03',
-    hairLight: '#78350f',
-    robeMain: '#0d9488',
-    robeDark: '#115e59',
-    accent: '#fde047',
-    capeColor: '#134e4a',
-    pantsColor: '#0f766e',
+    tag: '飒爽侠女',
+    description: '墨发金钗配碧青修身长裙，身姿高挑、灵动洒脱。',
+    hairMain: '#2e1b13',
+    hairLight: '#6b4230',
+    robeMain: '#148278',
+    robeDark: '#093937',
+    accent: '#f3d27a',
+    capeColor: '#0e524d',
+    pantsColor: '#0d3f3c',
     isFemale: true,
   },
   {
     id: 'silver_girl',
     name: '银发灵女',
-    tag: '冷艳天才',
-    description: '银白长发配星紫学院礼服，自带清冷贵族气质。',
+    tag: '冷冽仙姿',
+    description: '银白长发如瀑配星紫玄礼袍，清冷孤傲、自带威仪。',
     hairMain: '#cbd5e1',
-    hairLight: '#f8fafc',
-    robeMain: '#7c3aed',
-    robeDark: '#4c1d95',
-    accent: '#38bdf8',
-    capeColor: '#312e81',
-    pantsColor: '#3b0764',
+    hairLight: '#ffffff',
+    robeMain: '#6330b8',
+    robeDark: '#261254',
+    accent: '#7dd3fc',
+    capeColor: '#1c1644',
+    pantsColor: '#2b2459',
     isFemale: true,
   },
 ];
@@ -94,7 +94,7 @@ interface HumanoidStyle {
   hasHeadband?: boolean;
 }
 
-const OUTLINE = '#2b1d14';
+const INK = '#2b1e1a';
 
 function makeSmoothCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -106,186 +106,158 @@ function makeSmoothCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRende
   return [c, ctx];
 }
 
+/**
+ * Slender ~6-head heroic Donghua overworld character (40x54).
+ */
 function renderOverworldHumanoid(
   style: HumanoidStyle,
   dir: Direction,
   frame: number
 ): HTMLCanvasElement {
-  const [c, ctx] = makeSmoothCanvas(44, 44);
-  const stride = frame === 1 ? 2.4 : -2.4;
-  const bob = frame === 1 ? -1.2 : 0;
+  const [c, ctx] = makeSmoothCanvas(40, 54);
+  const stride = frame === 1 ? 2.6 : -2.6;
+  const bob = frame === 1 ? -1 : 0;
 
   ctx.save();
   if (dir === 'left') {
-    ctx.translate(44, 0);
+    ctx.translate(40, 0);
     ctx.scale(-1, 1);
   }
   const isSide = dir === 'left' || dir === 'right';
   const isBack = dir === 'up';
 
-  // Boots / feet
-  const leftFootY = 38 + (isSide ? stride * 0.5 : frame === 1 ? -1.5 : 1);
-  const rightFootY = 38 + (isSide ? -stride * 0.5 : frame === 1 ? 1 : -1.5);
-  ctx.fillStyle = '#4a2c18';
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.1;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Slender legs & boots
+  ctx.fillStyle = style.pantsColor;
   ctx.beginPath();
-  ctx.ellipse(isSide ? 19 + stride * 0.6 : 17.5, leftFootY, 3.6, 2.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(isSide ? 25 - stride * 0.6 : 26.5, rightFootY, 3.6, 2.5, 0, 0, Math.PI * 2);
+  ctx.roundRect(isSide ? 16 + stride * 0.6 : 15.5, 34 + bob, 3.6, 15, 1.8);
+  ctx.roundRect(isSide ? 20 - stride * 0.6 : 21, 34 + bob, 3.6, 15, 1.8);
   ctx.fill();
   ctx.stroke();
 
-  // Flowing cloak when facing up or side
+  ctx.fillStyle = '#291c15';
+  ctx.beginPath();
+  ctx.roundRect(isSide ? 15 + stride * 0.6 : 14.8, 45 + bob, 4.6, 4.8, 1.8);
+  ctx.roundRect(isSide ? 19.5 - stride * 0.6 : 20.6, 45 + bob, 4.6, 4.8, 1.8);
+  ctx.fill();
+  ctx.stroke();
+
+  // Flowing cloak
   if (isBack || isSide) {
-    const cg = ctx.createLinearGradient(14, 21 + bob, 30, 38 + bob);
+    const cg = ctx.createLinearGradient(12, 18 + bob, 26, 46 + bob);
     cg.addColorStop(0, style.capeColor ?? style.robeDark);
-    cg.addColorStop(1, style.robeDark);
+    cg.addColorStop(1, '#101320');
     ctx.fillStyle = cg;
     ctx.beginPath();
-    ctx.moveTo(isSide ? 14 : 13, 23 + bob);
-    ctx.quadraticCurveTo(isSide ? 10 : 22, 34 + bob, isSide ? 15 : 31, 37 + bob);
-    ctx.lineTo(isSide ? 23 : 13, 37 + bob);
+    ctx.moveTo(isSide ? 14 : 12, 18 + bob);
+    ctx.quadraticCurveTo(isSide ? 7 : 20, 34 + bob, isSide ? 11 : 28, 46 + bob);
+    ctx.lineTo(isSide ? 22 : 12, 46 + bob);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
   }
 
-  // Q-version robe / tunic torso
-  const rg = ctx.createLinearGradient(13, 22 + bob, 31, 37 + bob);
+  // Long Xuanhuan robe
+  const rg = ctx.createLinearGradient(12, 18 + bob, 28, 44 + bob);
   rg.addColorStop(0, style.robeMain);
   rg.addColorStop(1, style.robeDark);
   ctx.fillStyle = rg;
   ctx.beginPath();
-  if (style.isFemale) {
-    ctx.moveTo(15, 22 + bob);
-    ctx.lineTo(29, 22 + bob);
-    ctx.quadraticCurveTo(32, 31 + bob, 31, 36 + bob);
-    ctx.quadraticCurveTo(22, 38 + bob, 13, 36 + bob);
-    ctx.quadraticCurveTo(12, 31 + bob, 15, 22 + bob);
-  } else {
-    ctx.roundRect(14, 22 + bob, 16, 14, 5);
-  }
+  ctx.moveTo(isSide ? 15 : 13.5, 18 + bob);
+  ctx.lineTo(isSide ? 25 : 26.5, 18 + bob);
+  ctx.lineTo(isSide ? 27 : 28.5, 41 + bob);
+  ctx.quadraticCurveTo(20, 44 + bob, isSide ? 13 : 11.5, 41 + bob);
+  ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // Golden sash / collar trim
+  // Sash
   ctx.fillStyle = style.accent;
   ctx.beginPath();
-  ctx.roundRect(14.5, 29 + bob, 15, 2.8, 1.5);
+  ctx.roundRect(isSide ? 15 : 13.5, 26 + bob, isSide ? 10 : 13, 2.5, 1);
   ctx.fill();
 
-  // Hands
-  ctx.fillStyle = '#fde0c8';
+  // Sleeves
+  ctx.fillStyle = style.robeMain;
   ctx.beginPath();
-  ctx.arc(isSide ? 27 : 13, 29 + bob, 2.6, 0, Math.PI * 2);
-  if (!isSide) ctx.arc(31, 29 + bob, 2.6, 0, Math.PI * 2);
+  ctx.roundRect(isSide ? 21 : 10.5, 19 + bob, 3.6, 11, 1.8);
+  if (!isSide) ctx.roundRect(26, 19 + bob, 3.6, 11, 1.8);
   ctx.fill();
   ctx.stroke();
 
-  // Back long hair for female
+  // Back hair
   if (style.isFemale) {
     ctx.fillStyle = style.hairMain;
     ctx.beginPath();
-    ctx.roundRect(11.5, 11 + bob, 21, 16, 7);
+    ctx.moveTo(14.5, 10 + bob);
+    ctx.quadraticCurveTo(12, 22 + bob, 14, 30 + bob);
+    ctx.lineTo(26, 30 + bob);
+    ctx.quadraticCurveTo(28, 22 + bob, 25.5, 10 + bob);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
   }
 
-  // Q-version big rounded head
-  const hg = ctx.createRadialGradient(20, 12 + bob, 2, 22, 14 + bob, 12);
-  hg.addColorStop(0, '#ffe8d6');
-  hg.addColorStop(1, '#f7c5a3');
+  // Neck + sculpted face
+  ctx.fillStyle = '#e8bca0';
+  ctx.fillRect(18.5, 14 + bob, 3, 4);
+
+  const hg = ctx.createRadialGradient(19.5, 9.5 + bob, 1.5, 20, 10 + bob, 6.5);
+  hg.addColorStop(0, '#ffecdf');
+  hg.addColorStop(1, '#e8b496');
   ctx.fillStyle = hg;
   ctx.beginPath();
-  ctx.ellipse(22, 14.5 + bob, 10.5, 9.5, 0, 0, Math.PI * 2);
+  ctx.moveTo(15.3, 7 + bob);
+  ctx.lineTo(15.5, 11.5 + bob);
+  ctx.quadraticCurveTo(17.5, 15.2 + bob, 20, 16.2 + bob);
+  ctx.quadraticCurveTo(22.5, 15.2 + bob, 24.5, 11.5 + bob);
+  ctx.lineTo(24.7, 7 + bob);
+  ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  // Hair cap
-  const hairG = ctx.createLinearGradient(12, 3 + bob, 32, 16 + bob);
+  // Hair & crown
+  const hairG = ctx.createLinearGradient(14, 2 + bob, 26, 12 + bob);
   hairG.addColorStop(0, style.hairLight);
-  hairG.addColorStop(0.55, style.hairMain);
   hairG.addColorStop(1, style.hairMain);
   ctx.fillStyle = hairG;
-
   if (isBack) {
     ctx.beginPath();
-    ctx.ellipse(22, 13.5 + bob, 11, 10.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(20, 9.5 + bob, 5.6, 6.2, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else {
     ctx.beginPath();
-    ctx.arc(22, 12.2 + bob, 10.8, Math.PI * 0.92, Math.PI * 2.08);
-    ctx.quadraticCurveTo(28, 12.5 + bob, 25, 10.5 + bob);
-    ctx.quadraticCurveTo(22, 14 + bob, 18.5, 10.5 + bob);
-    ctx.quadraticCurveTo(15, 13 + bob, 11.4, 12.5 + bob);
+    ctx.moveTo(14.3, 9.5 + bob);
+    ctx.quadraticCurveTo(14.2, 4 + bob, 20, 3.5 + bob);
+    ctx.quadraticCurveTo(25.8, 4 + bob, 25.7, 9.5 + bob);
+    ctx.quadraticCurveTo(22.5, 7.5 + bob, 20, 9 + bob);
+    ctx.quadraticCurveTo(17.5, 7.5 + bob, 14.3, 9.5 + bob);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Twin buns for female or topknot ornament
-    if (style.isFemale) {
-      ctx.beginPath();
-      ctx.arc(12, 7.5 + bob, 4, 0, Math.PI * 2);
-      ctx.arc(32, 7.5 + bob, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = style.accent;
-      ctx.beginPath();
-      ctx.arc(13.5, 8.5 + bob, 1.6, 0, Math.PI * 2);
-      ctx.arc(30.5, 8.5 + bob, 1.6, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.beginPath();
-      ctx.arc(22, 3.2 + bob, 3.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
+    ctx.beginPath();
+    ctx.roundRect(18.2, 0.8 + bob, 3.6, 3.3, 1.4);
+    ctx.fill();
+    ctx.stroke();
 
     if (style.hasHeadband) {
       ctx.fillStyle = style.accent;
-      ctx.beginPath();
-      ctx.roundRect(11.8, 8.8 + bob, 20.4, 2.7, 1.2);
-      ctx.fill();
-      ctx.stroke();
+      ctx.fillRect(14.8, 6.8 + bob, 10.4, 1.8);
     }
 
-    // Expressive Q-version eyes + rosy cheeks
-    const ex1 = isSide ? 21 : 17.8;
-    const ex2 = isSide ? 27.5 : 26.2;
-    const ey = 16.2 + bob;
-
-    ctx.fillStyle = 'rgba(244, 114, 182, 0.36)';
-    ctx.beginPath();
-    ctx.ellipse(ex1 - 1.2, ey + 2.6, 2.2, 1.1, 0, 0, Math.PI * 2);
-    ctx.ellipse(ex2 + 1.2, ey + 2.6, 2.2, 1.1, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#1e1b2e';
-    ctx.beginPath();
-    ctx.ellipse(ex1, ey, 1.8, 2.3, 0, 0, Math.PI * 2);
-    ctx.ellipse(ex2, ey, 1.8, 2.3, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(ex1 - 0.5, ey - 0.8, 0.75, 0, Math.PI * 2);
-    ctx.arc(ex2 - 0.5, ey - 0.8, 0.75, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Cute smile
-    ctx.strokeStyle = '#9c5244';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.arc(isSide ? 24.5 : 22, 19.3 + bob, 1.8, 0.15 * Math.PI, 0.85 * Math.PI);
-    ctx.stroke();
+    ctx.fillStyle = '#141724';
+    if (isSide) {
+      ctx.fillRect(21.2, 10.2 + bob, 2, 1.2);
+    } else {
+      ctx.fillRect(17, 10.2 + bob, 1.8, 1.2);
+      ctx.fillRect(21.2, 10.2 + bob, 1.8, 1.2);
+    }
   }
 
   ctx.restore();
@@ -301,194 +273,309 @@ function buildHumanoid(key: string, style: HumanoidStyle): void {
   }
 }
 
+/**
+ * Painterly ~6.5-head Donghua Xuanhuan battle cultivator (160x200).
+ */
 function renderDetailedBattleHumanoid(
   style: HumanoidStyle,
   facingRight: boolean
 ): HTMLCanvasElement {
-  const [c, ctx] = makeSmoothCanvas(128, 128);
+  const [c, ctx] = makeSmoothCanvas(160, 200);
 
   ctx.save();
   if (!facingRight) {
-    ctx.translate(128, 0);
+    ctx.translate(160, 0);
     ctx.scale(-1, 1);
   }
 
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = 'rgba(28, 20, 18, 0.88)';
+  ctx.lineWidth = 1.6;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Flowing martial cloak behind character
-  const cg = ctx.createLinearGradient(22, 54, 52, 114);
+  // Flowing silk spirit ribbon behind cultivator
+  const ribG = ctx.createLinearGradient(14, 70, 82, 170);
+  ribG.addColorStop(0, style.accent);
+  ribG.addColorStop(0.5, style.robeMain);
+  ribG.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.save();
+  ctx.strokeStyle = ribG;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(68, 72);
+  ctx.bezierCurveTo(28, 64, 16, 118, 28, 152);
+  ctx.moveTo(86, 98);
+  ctx.bezierCurveTo(38, 112, 18, 146, 36, 176);
+  ctx.stroke();
+  ctx.restore();
+
+  // Layered wind-blown cloak
+  const cg = ctx.createLinearGradient(16, 56, 76, 176);
   cg.addColorStop(0, style.capeColor ?? style.robeDark);
-  cg.addColorStop(1, '#111827');
+  cg.addColorStop(0.6, style.robeDark);
+  cg.addColorStop(1, '#090d16');
   ctx.fillStyle = cg;
   ctx.beginPath();
-  ctx.moveTo(48, 56);
-  ctx.quadraticCurveTo(22, 82, 24, 112);
-  ctx.quadraticCurveTo(40, 116, 56, 108);
+  ctx.moveTo(68, 58);
+  ctx.bezierCurveTo(34, 78, 16, 128, 14, 168);
+  ctx.quadraticCurveTo(38, 178, 62, 162);
+  ctx.quadraticCurveTo(72, 124, 78, 64);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Legs & Xianxia boots
-  const legG = ctx.createLinearGradient(0, 88, 0, 116);
+  // Back & braced athletic legs
+  const legG = ctx.createLinearGradient(50, 116, 108, 188);
   legG.addColorStop(0, style.pantsColor);
-  legG.addColorStop(1, '#1e293b');
+  legG.addColorStop(1, '#0b101b');
   ctx.fillStyle = legG;
   ctx.beginPath();
-  ctx.roundRect(45, 86, 12, 22, 5);
-  ctx.roundRect(69, 86, 12, 22, 5);
+  ctx.moveTo(62, 118);
+  ctx.lineTo(75, 118);
+  ctx.lineTo(64, 182);
+  ctx.lineTo(50, 182);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#5c3419';
   ctx.beginPath();
-  ctx.ellipse(50, 112, 9, 5.5, 0, 0, Math.PI * 2);
-  ctx.ellipse(76, 112, 9, 5.5, 0, 0, Math.PI * 2);
+  ctx.moveTo(79, 118);
+  ctx.lineTo(96, 118);
+  ctx.lineTo(110, 182);
+  ctx.lineTo(94, 182);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Robe / armored tunic
-  const rg = ctx.createLinearGradient(42, 54, 86, 98);
+  // Ornate martial boots with gold rim
+  ctx.fillStyle = '#241812';
+  ctx.beginPath();
+  ctx.moveTo(47, 172);
+  ctx.lineTo(66, 172);
+  ctx.lineTo(69, 191);
+  ctx.lineTo(44, 191);
+  ctx.closePath();
+  ctx.moveTo(92, 172);
+  ctx.lineTo(112, 172);
+  ctx.lineTo(122, 191);
+  ctx.lineTo(92, 191);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = style.accent;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(47, 174);
+  ctx.lineTo(66, 174);
+  ctx.moveTo(92, 174);
+  ctx.lineTo(112, 174);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(28, 20, 18, 0.88)';
+
+  // Flowing split Xuanhuan robe lower hem with embroidered border
+  const rg = ctx.createLinearGradient(54, 56, 108, 168);
   rg.addColorStop(0, style.robeMain);
-  rg.addColorStop(0.65, style.robeDark);
-  rg.addColorStop(1, style.capeColor ?? style.robeDark);
+  rg.addColorStop(0.55, style.robeDark);
+  rg.addColorStop(1, '#0c101c');
   ctx.fillStyle = rg;
   ctx.beginPath();
+  ctx.moveTo(60, 100);
+  ctx.lineTo(96, 100);
+  ctx.quadraticCurveTo(114, 138, 105, 168);
+  ctx.lineTo(88, 152);
+  ctx.lineTo(74, 170);
+  ctx.quadraticCurveTo(50, 146, 60, 100);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Embroidered gold hem trim
+  ctx.strokeStyle = style.accent;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(57, 152);
+  ctx.lineTo(73, 167);
+  ctx.lineTo(88, 149);
+  ctx.lineTo(104, 165);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(28, 20, 18, 0.88)';
+  ctx.lineWidth = 1.6;
+
+  // Tailored Xuanhuan chest coat & crossed lapels
+  ctx.fillStyle = rg;
+  ctx.beginPath();
+  ctx.moveTo(59, 59);
+  ctx.lineTo(99, 59);
+  ctx.lineTo(95, 104);
+  ctx.lineTo(63, 104);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // High standing collar & diagonal lapel trim
+  ctx.strokeStyle = style.accent;
+  ctx.lineWidth = 2.1;
+  ctx.beginPath();
+  ctx.moveTo(69, 57);
+  ctx.lineTo(83, 88);
+  ctx.lineTo(92, 57);
+  ctx.stroke();
+
+  // Jade belt clasp
+  ctx.strokeStyle = 'rgba(28, 20, 18, 0.88)';
+  ctx.lineWidth = 1.5;
+  ctx.fillStyle = style.accent;
+  ctx.beginPath();
+  ctx.roundRect(61, 97, 36, 7, 2.5);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#7dd3fc';
+  ctx.beginPath();
+  ctx.arc(82, 100.5, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sculpted shoulder armor & flowing sleeve
+  ctx.fillStyle = style.accent;
+  ctx.beginPath();
+  ctx.moveTo(52, 65);
+  ctx.quadraticCurveTo(60, 54, 70, 62);
+  ctx.lineTo(64, 70);
+  ctx.closePath();
+  ctx.moveTo(88, 62);
+  ctx.quadraticCurveTo(98, 54, 108, 66);
+  ctx.lineTo(94, 70);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Forward sword-gesture arm & flowing cuff
+  ctx.fillStyle = style.robeMain;
+  ctx.beginPath();
+  ctx.moveTo(93, 66);
+  ctx.lineTo(124, 75);
+  ctx.quadraticCurveTo(122, 92, 106, 94);
+  ctx.lineTo(89, 80);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Bracer & extended martial hand
+  ctx.fillStyle = style.accent;
+  ctx.beginPath();
+  ctx.roundRect(114, 73, 10, 9, 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#f2c6a9';
+  ctx.beginPath();
+  ctx.ellipse(129, 78, 6, 3.8, -0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Slender neck
+  ctx.fillStyle = '#e4b293';
+  ctx.fillRect(73, 47, 12, 13);
+
+  // Flowing dark hair locks in back
+  const hBg = ctx.createLinearGradient(40, 24, 74, 114);
+  hBg.addColorStop(0, style.hairMain);
+  hBg.addColorStop(1, '#090b12');
+  ctx.fillStyle = hBg;
+  ctx.beginPath();
   if (style.isFemale) {
-    ctx.moveTo(46, 55);
-    ctx.lineTo(82, 55);
-    ctx.quadraticCurveTo(92, 82, 88, 99);
-    ctx.quadraticCurveTo(64, 104, 39, 99);
-    ctx.quadraticCurveTo(36, 80, 46, 55);
+    ctx.moveTo(64, 24);
+    ctx.bezierCurveTo(36, 56, 30, 96, 44, 126);
+    ctx.quadraticCurveTo(58, 104, 74, 88);
+    ctx.closePath();
   } else {
-    ctx.moveTo(45, 55);
-    ctx.lineTo(83, 55);
-    ctx.lineTo(85, 95);
-    ctx.quadraticCurveTo(64, 100, 43, 95);
+    ctx.moveTo(64, 24);
+    ctx.bezierCurveTo(44, 42, 42, 68, 52, 82);
+    ctx.quadraticCurveTo(62, 64, 72, 56);
     ctx.closePath();
   }
   ctx.fill();
   ctx.stroke();
 
-  // Golden waist sash & buckle gem
-  ctx.fillStyle = style.accent;
-  ctx.beginPath();
-  ctx.roundRect(43, 76, 42, 7, 3);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#fffbeb';
-  ctx.beginPath();
-  ctx.arc(66, 79.5, 4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Shoulder pauldrons
-  ctx.fillStyle = style.accent;
-  ctx.beginPath();
-  ctx.ellipse(45, 58, 9, 6, -0.3, 0, Math.PI * 2);
-  ctx.ellipse(83, 58, 9, 6, 0.3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Forward battle arm & sleeve
-  ctx.fillStyle = style.robeMain;
-  ctx.beginPath();
-  ctx.roundRect(78, 60, 20, 12, 6);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#fde0c8';
-  ctx.beginPath();
-  ctx.arc(98, 66, 6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Back hair for female
-  if (style.isFemale) {
-    ctx.fillStyle = style.hairMain;
-    ctx.beginPath();
-    ctx.roundRect(32, 24, 52, 42, 16);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Q-version expressive head
-  const faceG = ctx.createRadialGradient(62, 34, 6, 64, 38, 28);
+  // Refined heroic Donghua face (three-quarter view)
+  const faceG = ctx.createRadialGradient(80, 32, 4, 81, 36, 17);
   faceG.addColorStop(0, '#fff0e5');
-  faceG.addColorStop(1, '#f4bfa0');
+  faceG.addColorStop(0.75, '#f0c0a2');
+  faceG.addColorStop(1, '#da9e7c');
   ctx.fillStyle = faceG;
   ctx.beginPath();
-  ctx.ellipse(65, 38, 25, 23, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Layered Xianxia hair
-  const hg = ctx.createLinearGradient(36, 8, 92, 42);
-  hg.addColorStop(0, style.hairLight);
-  hg.addColorStop(0.55, style.hairMain);
-  hg.addColorStop(1, style.hairMain);
-  ctx.fillStyle = hg;
-  ctx.beginPath();
-  ctx.arc(64, 31, 27, Math.PI * 0.9, Math.PI * 2.12);
-  ctx.quadraticCurveTo(83, 35, 76, 26);
-  ctx.quadraticCurveTo(67, 36, 56, 26);
-  ctx.quadraticCurveTo(47, 35, 37, 32);
+  ctx.moveTo(67, 22);
+  ctx.lineTo(68, 37);
+  ctx.quadraticCurveTo(75, 48, 86, 51);
+  ctx.quadraticCurveTo(94, 44, 95, 33);
+  ctx.lineTo(94, 21);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  if (style.isFemale) {
-    ctx.beginPath();
-    ctx.arc(41, 17, 9.5, 0, Math.PI * 2);
-    ctx.arc(85, 17, 9.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = style.accent;
-    ctx.beginPath();
-    ctx.arc(44, 19, 3.5, 0, Math.PI * 2);
-    ctx.arc(82, 19, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    ctx.beginPath();
-    ctx.arc(62, 8, 7.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
+  // Layered swept front bangs & hair crown
+  const hg = ctx.createLinearGradient(62, 8, 98, 34);
+  hg.addColorStop(0, style.hairLight);
+  hg.addColorStop(0.6, style.hairMain);
+  hg.addColorStop(1, '#0a0c14');
+  ctx.fillStyle = hg;
+  ctx.beginPath();
+  ctx.moveTo(63, 33);
+  ctx.quadraticCurveTo(65, 13, 83, 13);
+  ctx.quadraticCurveTo(98, 15, 96, 27);
+  ctx.lineTo(91, 21);
+  ctx.lineTo(86, 29);
+  ctx.lineTo(79, 20);
+  ctx.lineTo(72, 32);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Crown bun + ornamental hairpin
+  ctx.beginPath();
+  ctx.roundRect(72, 6, 11, 9, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = style.accent;
+  ctx.fillRect(71, 13, 13, 3);
 
   if (style.hasHeadband) {
     ctx.fillStyle = style.accent;
     ctx.beginPath();
-    ctx.roundRect(38, 21, 52, 6.5, 3);
+    ctx.roundRect(65, 20.5, 30, 4, 2);
     ctx.fill();
     ctx.stroke();
   }
 
-  // Big anime/Tianshu Qitan eyes facing right
-  const eyePositions = [61, 78];
-  for (const ex of eyePositions) {
-    ctx.fillStyle = 'rgba(244, 114, 182, 0.3)';
-    ctx.beginPath();
-    ctx.ellipse(ex, 48, 5, 2.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#1e1b2e';
-    ctx.beginPath();
-    ctx.ellipse(ex, 41, 4.4, 5.8, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(ex - 1.3, 38.8, 2, 0, Math.PI * 2);
-    ctx.arc(ex + 1.3, 43.2, 1, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Determined smile
-  ctx.strokeStyle = '#9c5244';
-  ctx.lineWidth = 2;
+  // Sharp sword-brows & refined eyes
+  ctx.strokeStyle = style.hairMain;
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.arc(70, 50, 4.2, 0.1 * Math.PI, 0.8 * Math.PI);
+  ctx.moveTo(77, 29.5);
+  ctx.lineTo(85, 28);
+  ctx.moveTo(88.5, 28);
+  ctx.lineTo(94.5, 29);
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.ellipse(81.5, 32.2, 3.2, 1.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(91, 32.2, 2.5, 1.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#141926';
+  ctx.beginPath();
+  ctx.arc(82, 32.2, 1.6, 0, Math.PI * 2);
+  ctx.arc(91.2, 32.2, 1.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle nose & composed lip line
+  ctx.strokeStyle = 'rgba(130, 72, 48, 0.55)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(88.5, 34);
+  ctx.lineTo(89.5, 39);
+  ctx.moveTo(83, 43.5);
+  ctx.lineTo(88, 43);
   ctx.stroke();
 
   ctx.restore();
@@ -498,18 +585,18 @@ function renderDetailedBattleHumanoid(
 const NPC_STYLES: Record<string, HumanoidStyle> = {
   npc_suyuntao: {
     hairMain: '#0f172a',
-    hairLight: '#334155',
-    robeMain: '#e2e8f0',
-    robeDark: '#94a3b8',
+    hairLight: '#3b4f70',
+    robeMain: '#cbd5e1',
+    robeDark: '#475569',
     accent: '#38bdf8',
-    pantsColor: '#475569',
+    pantsColor: '#334155',
     capeColor: '#1e3a8a',
   },
   npc_apothecary: {
     hairMain: '#cbd5e1',
     hairLight: '#f8fafc',
     robeMain: '#7e22ce',
-    robeDark: '#581c87',
+    robeDark: '#4c1d95',
     accent: '#fde047',
     pantsColor: '#3b0764',
     isFemale: true,
@@ -518,15 +605,15 @@ const NPC_STYLES: Record<string, HumanoidStyle> = {
     hairMain: '#e2e8f0',
     hairLight: '#ffffff',
     robeMain: '#92400e',
-    robeDark: '#78350f',
+    robeDark: '#451a03',
     accent: '#fbbf24',
-    pantsColor: '#451a03',
+    pantsColor: '#291c15',
   },
   npc_traveler: {
     hairMain: '#7c2d12',
     hairLight: '#b45309',
     robeMain: '#15803d',
-    robeDark: '#14532d',
+    robeDark: '#052e16',
     accent: '#facc15',
     pantsColor: '#1e293b',
   },
@@ -543,26 +630,26 @@ const NPC_STYLES: Record<string, HumanoidStyle> = {
     hairMain: '#0f172a',
     hairLight: '#334155',
     robeMain: '#b91c1c',
-    robeDark: '#7f1d1d',
+    robeDark: '#450a0a',
     accent: '#cbd5e1',
     pantsColor: '#1e293b',
     capeColor: '#450a0a',
     hasHeadband: true,
   },
   npc_deacon: {
-    hairMain: '#f1f5f9',
+    hairMain: '#e2e8f0',
     hairLight: '#ffffff',
-    robeMain: '#f8fafc',
-    robeDark: '#cbd5e1',
+    robeMain: '#94a3b8',
+    robeDark: '#475569',
     accent: '#eab308',
-    pantsColor: '#64748b',
+    pantsColor: '#334155',
     capeColor: '#ca8a04',
   },
   npc_arena_host: {
     hairMain: '#1e293b',
     hairLight: '#475569',
     robeMain: '#d97706',
-    robeDark: '#92400e',
+    robeDark: '#78350f',
     accent: '#fef08a',
     pantsColor: '#451a03',
     capeColor: '#78350f',
@@ -571,7 +658,7 @@ const NPC_STYLES: Record<string, HumanoidStyle> = {
     hairMain: '#7f1d1d',
     hairLight: '#ef4444',
     robeMain: '#ea580c',
-    robeDark: '#9a3412',
+    robeDark: '#7c2d12',
     accent: '#fde047',
     pantsColor: '#27272a',
     capeColor: '#7c2d12',
@@ -580,7 +667,7 @@ const NPC_STYLES: Record<string, HumanoidStyle> = {
     hairMain: '#115e59',
     hairLight: '#2dd4bf',
     robeMain: '#0f766e',
-    robeDark: '#134e4a',
+    robeDark: '#042f2e',
     accent: '#a7f3d0',
     pantsColor: '#1e293b',
     capeColor: '#042f2e',
@@ -589,7 +676,7 @@ const NPC_STYLES: Record<string, HumanoidStyle> = {
     hairMain: '#0f172a',
     hairLight: '#3b82f6',
     robeMain: '#1d4ed8',
-    robeDark: '#1e3a8a',
+    robeDark: '#172554',
     accent: '#38bdf8',
     pantsColor: '#0f172a',
     capeColor: '#172554',
@@ -598,7 +685,7 @@ const NPC_STYLES: Record<string, HumanoidStyle> = {
     hairMain: '#57534e',
     hairLight: '#a8a29e',
     robeMain: '#b45309',
-    robeDark: '#78350f',
+    robeDark: '#451a03',
     accent: '#f97316',
     pantsColor: '#292524',
     hasHeadband: true,
@@ -607,16 +694,16 @@ const NPC_STYLES: Record<string, HumanoidStyle> = {
     hairMain: '#78350f',
     hairLight: '#d97706',
     robeMain: '#4d7c0f',
-    robeDark: '#365314',
+    robeDark: '#1a2e05',
     accent: '#facc15',
     pantsColor: '#1c1917',
-    capeColor: '#3f6212',
+    capeColor: '#365314',
   },
   npc_zhao: {
     hairMain: '#451a03',
     hairLight: '#92400e',
     robeMain: '#9a3412',
-    robeDark: '#7c2d12',
+    robeDark: '#431407',
     accent: '#fde047',
     pantsColor: '#292524',
     capeColor: '#431407',
@@ -625,16 +712,16 @@ const NPC_STYLES: Record<string, HumanoidStyle> = {
     hairMain: '#15803d',
     hairLight: '#4ade80',
     robeMain: '#166534',
-    robeDark: '#14532d',
+    robeDark: '#052e16',
     accent: '#86efac',
     pantsColor: '#052e16',
     capeColor: '#064e3b',
   },
   npc_daimubai: {
-    hairMain: '#facc15',
+    hairMain: '#eab308',
     hairLight: '#fef08a',
-    robeMain: '#f8fafc',
-    robeDark: '#cbd5e1',
+    robeMain: '#cbd5e1',
+    robeDark: '#475569',
     accent: '#0ea5e9',
     pantsColor: '#1e293b',
     capeColor: '#0f172a',
@@ -643,7 +730,7 @@ const NPC_STYLES: Record<string, HumanoidStyle> = {
     hairMain: '#f472b6',
     hairLight: '#fbcfe8',
     robeMain: '#be185d',
-    robeDark: '#831843',
+    robeDark: '#500724',
     accent: '#fde047',
     pantsColor: '#500724',
     isFemale: true,
@@ -652,7 +739,7 @@ const NPC_STYLES: Record<string, HumanoidStyle> = {
     hairMain: '#e2e8f0',
     hairLight: '#ffffff',
     robeMain: '#4338ca',
-    robeDark: '#312e81',
+    robeDark: '#1e1b4b',
     accent: '#38bdf8',
     pantsColor: '#1e1b4b',
     capeColor: '#1e1b4b',
@@ -660,335 +747,591 @@ const NPC_STYLES: Record<string, HumanoidStyle> = {
 };
 
 function makeBeast(draw: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
-  const [c, ctx] = makeSmoothCanvas(96, 96);
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.4;
+  const [c, ctx] = makeSmoothCanvas(160, 150);
+  ctx.strokeStyle = 'rgba(26, 20, 18, 0.85)';
+  ctx.lineWidth = 1.6;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   draw(ctx);
   return c;
 }
 
-function drawCuteEye(ctx: CanvasRenderingContext2D, x: number, y: number, glowColor: string): void {
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.ellipse(x, y, 4.2, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
+function drawFierceBeastEye(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  glowColor: string,
+  angle = -0.2
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = 10;
   ctx.fillStyle = glowColor;
   ctx.beginPath();
-  ctx.arc(x, y + 1, 2.2, 0, Math.PI * 2);
+  ctx.moveTo(-7, 0);
+  ctx.quadraticCurveTo(0, -4, 7, -1);
+  ctx.quadraticCurveTo(0, 3.5, -7, 0);
+  ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#ffffff';
+
+  ctx.fillStyle = '#090d16';
   ctx.beginPath();
-  ctx.arc(x - 1.3, y - 1.6, 1.6, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, 1.2, 3, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 }
 
 function buildBeasts(): void {
-  // 1. 孤竹
+  // 1. 孤竹 — Painterly emerald spirit bamboo swords
   spriteCache.set(
     'beast_guzhu',
     makeBeast((ctx) => {
-      const g = ctx.createLinearGradient(34, 14, 62, 84);
-      g.addColorStop(0, '#86efac');
-      g.addColorStop(0.5, '#22c55e');
-      g.addColorStop(1, '#14532d');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.roundRect(35, 16, 26, 68, 12);
-      ctx.fill();
-      ctx.stroke();
+      const aura = ctx.createRadialGradient(80, 78, 12, 80, 78, 66);
+      aura.addColorStop(0, 'rgba(74, 222, 128, 0.4)');
+      aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = aura;
+      ctx.fillRect(0, 0, 160, 150);
 
-      // Bamboo segments & leaves
-      ctx.strokeStyle = '#14532d';
-      ctx.beginPath();
-      ctx.moveTo(36, 36);
-      ctx.lineTo(60, 36);
-      ctx.moveTo(36, 58);
-      ctx.lineTo(60, 58);
-      ctx.stroke();
-
-      ctx.strokeStyle = OUTLINE;
+      for (const [ox, rot, h] of [
+        [-22, -0.14, 98],
+        [24, 0.16, 94],
+        [0, 0, 124],
+      ] as Array<[number, number, number]>) {
+        ctx.save();
+        ctx.translate(80 + ox, 134);
+        ctx.rotate(rot);
+        const bg = ctx.createLinearGradient(-10, -h, 10, 0);
+        bg.addColorStop(0, '#bbf7d0');
+        bg.addColorStop(0.55, '#16a34a');
+        bg.addColorStop(1, '#052e16');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.moveTo(-9, 0);
+        ctx.lineTo(-7.5, -h + 18);
+        ctx.lineTo(0, -h);
+        ctx.lineTo(7.5, -h + 18);
+        ctx.lineTo(9, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.fillStyle = '#4ade80';
-      ctx.beginPath();
-      ctx.ellipse(24, 30, 12, 5, -0.45, 0, Math.PI * 2);
-      ctx.ellipse(72, 34, 12, 5, 0.45, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      drawCuteEye(ctx, 42, 47, '#fde047');
-      drawCuteEye(ctx, 54, 47, '#fde047');
+      for (const [lx, ly, ang] of [
+        [44, 48, -0.6],
+        [116, 52, 0.6],
+        [36, 78, -0.4],
+        [124, 82, 0.4],
+      ]) {
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.moveTo(-22, 0);
+        ctx.quadraticCurveTo(0, -6.5, 22, 0);
+        ctx.quadraticCurveTo(0, 6.5, -22, 0);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawFierceBeastEye(ctx, 72, 56, '#fde047', 0.25);
+      drawFierceBeastEye(ctx, 88, 56, '#fde047', -0.25);
     })
   );
 
-  // 2. 幽冥狼
+  // 2. 幽冥狼 — Sleek painterly dark-mist wolf
   spriteCache.set(
     'beast_wolf',
     makeBeast((ctx) => {
-      const bg = ctx.createRadialGradient(46, 48, 8, 48, 52, 34);
+      const mist = ctx.createRadialGradient(78, 86, 12, 80, 86, 68);
+      mist.addColorStop(0, 'rgba(99, 102, 241, 0.28)');
+      mist.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = mist;
+      ctx.fillRect(0, 0, 160, 150);
+
+      // Wispy spectral tail
+      const tg = ctx.createLinearGradient(96, 62, 152, 34);
+      tg.addColorStop(0, '#64748b');
+      tg.addColorStop(0.6, '#334155');
+      tg.addColorStop(1, 'rgba(15, 23, 42, 0.15)');
+      ctx.fillStyle = tg;
+      ctx.beginPath();
+      ctx.moveTo(96, 76);
+      ctx.bezierCurveTo(128, 54, 146, 36, 152, 48);
+      ctx.bezierCurveTo(138, 68, 120, 88, 98, 90);
+      ctx.closePath();
+      ctx.fill();
+
+      // Sleek muscular body
+      const bg = ctx.createLinearGradient(34, 48, 122, 130);
       bg.addColorStop(0, '#94a3b8');
-      bg.addColorStop(1, '#334155');
+      bg.addColorStop(0.45, '#475569');
+      bg.addColorStop(1, '#111827');
       ctx.fillStyle = bg;
-      // Tail
       ctx.beginPath();
-      ctx.ellipse(74, 58, 15, 7, -0.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // Body
-      ctx.beginPath();
-      ctx.ellipse(52, 62, 24, 16, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // Ears
-      ctx.fillStyle = '#475569';
-      ctx.beginPath();
-      ctx.moveTo(26, 34);
-      ctx.lineTo(22, 16);
-      ctx.lineTo(36, 26);
-      ctx.closePath();
-      ctx.moveTo(48, 28);
-      ctx.lineTo(54, 14);
-      ctx.lineTo(58, 32);
+      ctx.moveTo(38, 72);
+      ctx.bezierCurveTo(64, 54, 96, 56, 114, 74);
+      ctx.bezierCurveTo(124, 94, 128, 114, 126, 128);
+      ctx.lineTo(112, 128);
+      ctx.quadraticCurveTo(106, 102, 98, 94);
+      ctx.quadraticCurveTo(78, 98, 62, 92);
+      ctx.quadraticCurveTo(56, 114, 52, 132);
+      ctx.lineTo(38, 132);
+      ctx.quadraticCurveTo(40, 104, 44, 88);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Head
-      ctx.fillStyle = bg;
+
+      // Layered neck fur ruff & wolf head
+      const hg = ctx.createLinearGradient(16, 26, 74, 82);
+      hg.addColorStop(0, '#cbd5e1');
+      hg.addColorStop(0.5, '#475569');
+      hg.addColorStop(1, '#1e293b');
+      ctx.fillStyle = hg;
       ctx.beginPath();
-      ctx.ellipse(38, 42, 20, 17, 0, 0, Math.PI * 2);
+      ctx.moveTo(34, 48);
+      ctx.lineTo(27, 22);
+      ctx.lineTo(43, 39);
+      ctx.lineTo(54, 21);
+      ctx.lineTo(60, 44);
+      ctx.quadraticCurveTo(74, 58, 70, 76);
+      ctx.lineTo(56, 86);
+      ctx.lineTo(48, 76);
+      ctx.lineTo(38, 82);
+      ctx.quadraticCurveTo(22, 76, 14, 62);
+      ctx.quadraticCurveTo(20, 52, 34, 48);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      drawCuteEye(ctx, 30, 40, '#ef4444');
-      drawCuteEye(ctx, 44, 40, '#ef4444');
+
+      // Glowing fur streaks on flank
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(64, 68);
+      ctx.quadraticCurveTo(86, 66, 102, 76);
+      ctx.stroke();
+
+      // Fangs
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.moveTo(20, 66);
+      ctx.lineTo(23, 73);
+      ctx.lineTo(26, 67);
+      ctx.fill();
+
+      drawFierceBeastEye(ctx, 35, 55, '#ef4444', 0.25);
     })
   );
 
-  // 3. 风狒狒
+  // 3. 风狒狒 — Fierce Gale Demon Ape
   spriteCache.set(
     'beast_baboon',
     makeBeast((ctx) => {
-      // Wind green mane
-      ctx.fillStyle = '#4ade80';
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.55)';
+      ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(48, 38, 26, 0, Math.PI * 2);
+      ctx.arc(80, 74, 56, 0.5, 4.8);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(26, 20, 18, 0.85)';
+      ctx.lineWidth = 1.6;
+
+      const bg = ctx.createLinearGradient(42, 56, 124, 126);
+      bg.addColorStop(0, '#92400e');
+      bg.addColorStop(1, '#451a03');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.moveTo(42, 56);
+      ctx.lineTo(118, 56);
+      ctx.lineTo(132, 120);
+      ctx.lineTo(108, 126);
+      ctx.lineTo(100, 96);
+      ctx.lineTo(60, 96);
+      ctx.lineTo(52, 126);
+      ctx.lineTo(28, 120);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Body
+
+      const mg = ctx.createLinearGradient(44, 16, 116, 54);
+      mg.addColorStop(0, '#86efac');
+      mg.addColorStop(1, '#15803d');
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.moveTo(52, 52);
+      ctx.lineTo(44, 24);
+      ctx.lineTo(66, 34);
+      ctx.lineTo(80, 16);
+      ctx.lineTo(94, 34);
+      ctx.lineTo(116, 24);
+      ctx.lineTo(108, 52);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
       ctx.fillStyle = '#b45309';
       ctx.beginPath();
-      ctx.ellipse(48, 66, 21, 18, 0, 0, Math.PI * 2);
+      ctx.ellipse(80, 48, 20, 17, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Face
-      ctx.fillStyle = '#fde68a';
-      ctx.beginPath();
-      ctx.ellipse(48, 40, 17, 15, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      drawCuteEye(ctx, 41, 37, '#ef4444');
-      drawCuteEye(ctx, 55, 37, '#ef4444');
+
+      drawFierceBeastEye(ctx, 70, 44, '#ef4444', 0.25);
+      drawFierceBeastEye(ctx, 90, 44, '#ef4444', -0.25);
     })
   );
 
-  // 4. 铁甲龟
+  // 4. 铁甲龟 — Armored Spiked Xuanwu Beast
   spriteCache.set(
     'beast_turtle',
     makeBeast((ctx) => {
-      // Legs & head
-      ctx.fillStyle = '#22c55e';
+      ctx.fillStyle = '#15803d';
       ctx.beginPath();
-      ctx.ellipse(24, 58, 12, 10, -0.2, 0, Math.PI * 2);
-      ctx.roundRect(30, 68, 12, 14, 5);
-      ctx.roundRect(58, 68, 12, 14, 5);
-      ctx.fill();
-      ctx.stroke();
-      // Armored steel shell
-      const sg = ctx.createRadialGradient(50, 46, 6, 54, 54, 30);
-      sg.addColorStop(0, '#cbd5e1');
-      sg.addColorStop(0.6, '#64748b');
-      sg.addColorStop(1, '#1e293b');
-      ctx.fillStyle = sg;
-      ctx.beginPath();
-      ctx.ellipse(54, 56, 28, 22, 0, Math.PI, Math.PI * 2);
-      ctx.lineTo(82, 68);
-      ctx.lineTo(26, 68);
+      ctx.moveTo(22, 84);
+      ctx.lineTo(52, 76);
+      ctx.lineTo(56, 102);
+      ctx.lineTo(20, 100);
+      ctx.lineTo(12, 88);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      drawCuteEye(ctx, 21, 56, '#fef08a');
+
+      ctx.beginPath();
+      ctx.roundRect(46, 106, 20, 26, 4);
+      ctx.roundRect(102, 106, 22, 26, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      const sg = ctx.createRadialGradient(88, 66, 8, 90, 78, 54);
+      sg.addColorStop(0, '#cbd5e1');
+      sg.addColorStop(0.55, '#475569');
+      sg.addColorStop(1, '#0f172a');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.moveTo(42, 108);
+      ctx.lineTo(54, 58);
+      ctx.lineTo(74, 34);
+      ctx.lineTo(92, 46);
+      ctx.lineTo(114, 32);
+      ctx.lineTo(132, 62);
+      ctx.lineTo(140, 108);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(76, 68);
+      ctx.lineTo(106, 68);
+      ctx.lineTo(91, 92);
+      ctx.closePath();
+      ctx.stroke();
+
+      drawFierceBeastEye(ctx, 27, 87, '#facc15', 0.25);
     })
   );
 
-  // 5. 鬼藤
+  // 5. 鬼藤 — Razor Thorny Demon Vine
   spriteCache.set(
     'beast_vine',
     makeBeast((ctx) => {
-      ctx.fillStyle = '#7e22ce';
+      const vg = ctx.createLinearGradient(30, 20, 130, 134);
+      vg.addColorStop(0, '#a855f7');
+      vg.addColorStop(0.6, '#581c87');
+      vg.addColorStop(1, '#1e1b4b');
+      ctx.fillStyle = vg;
+
+      for (const [tx, ty, cx1] of [
+        [24, 34, 44],
+        [136, 32, 114],
+        [36, 126, 24],
+        [128, 126, 140],
+      ]) {
+        ctx.beginPath();
+        ctx.moveTo(80, 78);
+        ctx.quadraticCurveTo(cx1, 56, tx, ty);
+        ctx.quadraticCurveTo(cx1 + 14, 72, 80, 92);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
       ctx.beginPath();
-      ctx.moveTo(22, 76);
-      ctx.quadraticCurveTo(16, 40, 32, 24);
-      ctx.quadraticCurveTo(48, 42, 64, 22);
-      ctx.quadraticCurveTo(82, 42, 74, 76);
+      ctx.moveTo(80, 32);
+      ctx.lineTo(106, 64);
+      ctx.lineTo(96, 108);
+      ctx.lineTo(64, 108);
+      ctx.lineTo(54, 64);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#581c87';
-      ctx.beginPath();
-      ctx.ellipse(48, 52, 22, 20, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      drawCuteEye(ctx, 40, 48, '#ef4444');
-      drawCuteEye(ctx, 56, 48, '#ef4444');
+      drawFierceBeastEye(ctx, 70, 68, '#ef4444', 0.28);
+      drawFierceBeastEye(ctx, 90, 68, '#ef4444', -0.28);
     })
   );
 
-  // 6. 曼陀罗蛇
+  // 6. 曼陀罗蛇 — Coiled Venomous Mandara Serpent
   spriteCache.set(
     'beast_snake',
     makeBeast((ctx) => {
-      const sg = ctx.createLinearGradient(20, 20, 76, 80);
+      const sg = ctx.createLinearGradient(28, 22, 132, 136);
       sg.addColorStop(0, '#4ade80');
-      sg.addColorStop(1, '#14532d');
+      sg.addColorStop(0.5, '#15803d');
+      sg.addColorStop(1, '#052e16');
       ctx.fillStyle = sg;
-      // Coiled body
+
       ctx.beginPath();
-      ctx.ellipse(50, 70, 28, 12, 0, 0, Math.PI * 2);
+      ctx.ellipse(84, 118, 48, 18, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.beginPath();
-      ctx.ellipse(48, 58, 21, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(84, 96, 36, 14, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Raised snake hood & head
+
       ctx.beginPath();
-      ctx.ellipse(45, 34, 18, 16, 0, 0, Math.PI * 2);
+      ctx.moveTo(68, 92);
+      ctx.quadraticCurveTo(46, 56, 66, 26);
+      ctx.lineTo(92, 26);
+      ctx.quadraticCurveTo(114, 56, 94, 92);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      drawCuteEye(ctx, 37, 32, '#facc15');
-      drawCuteEye(ctx, 51, 32, '#facc15');
-      // Red forked tongue
+
+      ctx.fillStyle = '#166534';
+      ctx.beginPath();
+      ctx.moveTo(52, 42);
+      ctx.lineTo(74, 20);
+      ctx.lineTo(96, 36);
+      ctx.lineTo(78, 52);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      drawFierceBeastEye(ctx, 68, 36, '#facc15', 0.28);
+
       ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(43, 44);
-      ctx.lineTo(43, 52);
+      ctx.moveTo(54, 42);
+      ctx.lineTo(38, 50);
+      ctx.lineTo(32, 46);
+      ctx.moveTo(38, 50);
+      ctx.lineTo(34, 56);
       ctx.stroke();
     })
   );
 
-  // 7. 人面魔蛛
+  // 7. 人面魔蛛 — Razor Scythe-Legged Demon Spider
   spriteCache.set(
     'beast_spider',
     makeBeast((ctx) => {
-      ctx.strokeStyle = '#4c1d95';
+      ctx.strokeStyle = '#3b0764';
       ctx.lineWidth = 4.5;
       for (const side of [-1, 1]) {
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < 4; i++) {
+          const sx = 80 + side * 14;
+          const sy = 64 + i * 7;
+          const mx = 80 + side * (50 + (i % 2) * 14);
+          const my = 32 + i * 18;
+          const ex = 80 + side * (62 - i * 4);
+          const ey = 126 - i * 6;
           ctx.beginPath();
-          ctx.moveTo(48 + side * 12, 48 + i * 5);
-          ctx.quadraticCurveTo(48 + side * 34, 34 + i * 10, 48 + side * 38, 62 + i * 8);
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(mx, my);
+          ctx.lineTo(ex, ey);
           ctx.stroke();
         }
       }
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 2.4;
-      const ag = ctx.createRadialGradient(48, 44, 4, 48, 48, 24);
+
+      ctx.strokeStyle = 'rgba(26, 20, 18, 0.85)';
+      ctx.lineWidth = 1.6;
+      const ag = ctx.createRadialGradient(80, 66, 6, 80, 74, 34);
       ag.addColorStop(0, '#9333ea');
-      ag.addColorStop(1, '#1e1b4b');
+      ag.addColorStop(0.6, '#3b0764');
+      ag.addColorStop(1, '#090d16');
       ctx.fillStyle = ag;
       ctx.beginPath();
-      ctx.ellipse(48, 50, 22, 20, 0, 0, Math.PI * 2);
+      ctx.moveTo(80, 38);
+      ctx.lineTo(106, 66);
+      ctx.lineTo(94, 108);
+      ctx.lineTo(66, 108);
+      ctx.lineTo(54, 66);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      drawCuteEye(ctx, 40, 46, '#ef4444');
-      drawCuteEye(ctx, 56, 46, '#ef4444');
+
+      drawFierceBeastEye(ctx, 70, 68, '#ef4444', 0.28);
+      drawFierceBeastEye(ctx, 90, 68, '#ef4444', -0.28);
     })
   );
 
-  // 8. 火焰魔狮
+  // 8. 火焰魔狮 — Roaring Inferno Lion
   spriteCache.set(
     'beast_lion',
     makeBeast((ctx) => {
-      // Flame mane
-      const mg = ctx.createRadialGradient(44, 40, 8, 44, 40, 28);
-      mg.addColorStop(0, '#fde047');
-      mg.addColorStop(0.6, '#f97316');
-      mg.addColorStop(1, '#dc2626');
-      ctx.fillStyle = mg;
-      for (let a = 0; a < 10; a++) {
-        const ang = (Math.PI * 2 * a) / 10;
-        ctx.beginPath();
-        ctx.arc(44 + Math.cos(ang) * 19, 40 + Math.sin(ang) * 19, 9, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      // Body
-      ctx.fillStyle = '#f97316';
+      const fg = ctx.createRadialGradient(58, 56, 8, 60, 60, 44);
+      fg.addColorStop(0, '#fde047');
+      fg.addColorStop(0.55, '#f97316');
+      fg.addColorStop(1, '#991b1b');
+      ctx.fillStyle = fg;
       ctx.beginPath();
-      ctx.ellipse(54, 66, 22, 16, 0, 0, Math.PI * 2);
+      for (let i = 0; i < 12; i++) {
+        const a = (Math.PI * 2 * i) / 12;
+        const rad = i % 2 === 0 ? 42 : 28;
+        const px = 58 + Math.cos(a) * rad;
+        const py = 58 + Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Head
+
+      ctx.fillStyle = '#ea580c';
+      ctx.beginPath();
+      ctx.moveTo(64, 68);
+      ctx.quadraticCurveTo(108, 62, 132, 86);
+      ctx.lineTo(136, 128);
+      ctx.lineTo(116, 128);
+      ctx.lineTo(108, 98);
+      ctx.lineTo(66, 98);
+      ctx.lineTo(54, 130);
+      ctx.lineTo(36, 130);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
       ctx.fillStyle = '#fb923c';
       ctx.beginPath();
-      ctx.ellipse(44, 41, 18, 17, 0, 0, Math.PI * 2);
+      ctx.moveTo(34, 48);
+      ctx.lineTo(60, 36);
+      ctx.lineTo(78, 52);
+      ctx.lineTo(66, 76);
+      ctx.lineTo(32, 70);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      drawCuteEye(ctx, 37, 39, '#fef08a');
-      drawCuteEye(ctx, 51, 39, '#fef08a');
+
+      drawFierceBeastEye(ctx, 48, 52, '#fef08a', 0.25);
     })
   );
 
-  // 9. 幽冥影豹
+  // 9. 幽冥影豹 — Agile Shadow Leopard
   spriteCache.set(
     'beast_leopard',
     makeBeast((ctx) => {
-      const lg = ctx.createRadialGradient(46, 52, 6, 48, 56, 30);
+      const lg = ctx.createLinearGradient(28, 34, 138, 126);
       lg.addColorStop(0, '#6366f1');
-      lg.addColorStop(1, '#1e1b4b');
+      lg.addColorStop(0.5, '#312e81');
+      lg.addColorStop(1, '#090d16');
       ctx.fillStyle = lg;
+
       ctx.beginPath();
-      ctx.ellipse(54, 64, 24, 15, 0, 0, Math.PI * 2);
+      ctx.moveTo(112, 78);
+      ctx.quadraticCurveTo(148, 42, 146, 26);
+      ctx.quadraticCurveTo(132, 48, 106, 86);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
+
       ctx.beginPath();
-      ctx.ellipse(38, 42, 19, 17, 0, 0, Math.PI * 2);
+      ctx.moveTo(32, 70);
+      ctx.quadraticCurveTo(78, 48, 118, 72);
+      ctx.lineTo(128, 128);
+      ctx.lineTo(110, 128);
+      ctx.lineTo(100, 92);
+      ctx.lineTo(60, 92);
+      ctx.lineTo(48, 128);
+      ctx.lineTo(30, 128);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      drawCuteEye(ctx, 31, 40, '#c084fc');
-      drawCuteEye(ctx, 45, 40, '#c084fc');
+
+      ctx.beginPath();
+      ctx.moveTo(22, 54);
+      ctx.lineTo(40, 32);
+      ctx.lineTo(60, 44);
+      ctx.lineTo(54, 70);
+      ctx.lineTo(20, 66);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      drawFierceBeastEye(ctx, 36, 52, '#c084fc', 0.25);
     })
   );
 
-  // 10. 千年鬼虎 (Boss)
+  // 10. 千年鬼虎 (Boss) — Towering Spectral Tiger King
   spriteCache.set(
     'beast_ghost_tiger',
     makeBeast((ctx) => {
-      const tg = ctx.createRadialGradient(48, 44, 8, 48, 52, 34);
-      tg.addColorStop(0, '#a855f7');
-      tg.addColorStop(1, '#3b0764');
+      const aura = ctx.createRadialGradient(80, 74, 16, 80, 74, 70);
+      aura.addColorStop(0, 'rgba(168, 85, 247, 0.45)');
+      aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = aura;
+      ctx.fillRect(0, 0, 160, 150);
+
+      ctx.fillStyle = '#7e22ce';
+      ctx.beginPath();
+      ctx.moveTo(56, 56);
+      ctx.lineTo(18, 22);
+      ctx.lineTo(42, 68);
+      ctx.moveTo(104, 56);
+      ctx.lineTo(142, 22);
+      ctx.lineTo(118, 68);
+      ctx.fill();
+      ctx.stroke();
+
+      const tg = ctx.createRadialGradient(80, 64, 10, 80, 72, 52);
+      tg.addColorStop(0, '#c084fc');
+      tg.addColorStop(0.55, '#581c87');
+      tg.addColorStop(1, '#1e1b4b');
       ctx.fillStyle = tg;
+
       ctx.beginPath();
-      ctx.ellipse(52, 64, 26, 18, 0, 0, Math.PI * 2);
+      ctx.moveTo(46, 54);
+      ctx.lineTo(114, 54);
+      ctx.lineTo(128, 128);
+      ctx.lineTo(104, 130);
+      ctx.lineTo(96, 98);
+      ctx.lineTo(64, 98);
+      ctx.lineTo(56, 130);
+      ctx.lineTo(32, 128);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
+
       ctx.beginPath();
-      ctx.ellipse(44, 40, 22, 20, 0, 0, Math.PI * 2);
+      ctx.moveTo(50, 34);
+      ctx.lineTo(44, 14);
+      ctx.lineTo(64, 24);
+      ctx.lineTo(96, 24);
+      ctx.lineTo(116, 14);
+      ctx.lineTo(110, 34);
+      ctx.lineTo(104, 68);
+      ctx.lineTo(80, 78);
+      ctx.lineTo(56, 68);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Tiger forehead 王 mark
+
       ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(39, 27);
-      ctx.lineTo(49, 27);
-      ctx.moveTo(44, 27);
-      ctx.lineTo(44, 34);
+      ctx.moveTo(72, 30);
+      ctx.lineTo(88, 30);
+      ctx.moveTo(74, 37);
+      ctx.lineTo(86, 37);
+      ctx.moveTo(80, 30);
+      ctx.lineTo(80, 44);
       ctx.stroke();
-      ctx.strokeStyle = OUTLINE;
-      drawCuteEye(ctx, 36, 40, '#facc15');
-      drawCuteEye(ctx, 52, 40, '#facc15');
+
+      drawFierceBeastEye(ctx, 68, 46, '#facc15', 0.28);
+      drawFierceBeastEye(ctx, 92, 46, '#facc15', -0.28);
     })
   );
 }
@@ -1061,7 +1404,7 @@ export function getBattleOpponentSprite(
 }
 
 /**
- * Draws a luminous hand-painted Q-version Martial Soul manifestation.
+ * Draws a sharp luminous Martial Soul manifestation behind the cultivator.
  */
 export function drawMartialSoulManifest(
   ctx: CanvasRenderingContext2D,
@@ -1073,17 +1416,17 @@ export function drawMartialSoulManifest(
   scale = 1
 ): void {
   if (!soulId) return;
-  const bob = Math.sin(time * 3.2) * 3 * scale;
-  const pulse = 0.78 + Math.sin(time * 4.8) * 0.18;
+  const bob = Math.sin(time * 3.0) * 3 * scale;
+  const pulse = 0.8 + Math.sin(time * 4.8) * 0.16;
 
   ctx.save();
   ctx.translate(cx, cy + bob);
   ctx.scale(scale, scale);
-  ctx.globalAlpha = isPossessed ? 0.96 : pulse;
-  ctx.shadowBlur = isPossessed ? 18 : 10;
+  ctx.globalAlpha = isPossessed ? 0.98 : pulse;
+  ctx.shadowBlur = isPossessed ? 20 : 12;
   ctx.shadowColor = '#fde047';
 
-  const r = (dx: number, dy: number, w: number, h: number, col: string, rad = 2) => {
+  const r = (dx: number, dy: number, w: number, h: number, col: string, rad = 1.5) => {
     ctx.fillStyle = col;
     ctx.beginPath();
     ctx.roundRect(dx, dy, w, h, rad);
@@ -1092,60 +1435,84 @@ export function drawMartialSoulManifest(
 
   if (soulId === 'haotianchui') {
     ctx.shadowColor = '#ef4444';
-    r(-2, -2, 4, 18, '#78350f', 2);
-    r(-10, -14, 20, 11, '#0f172a', 3);
-    r(-8, -12, 16, 7, '#334155', 2);
-    r(-8, -9, 16, 2.5, '#facc15', 1);
+    r(-2, -2, 4, 24, '#78350f', 1.5);
+    r(-12, -16, 24, 13, '#0f172a', 2);
+    r(-10, -14, 20, 9, '#334155', 1.5);
+    r(-10, -10, 20, 2.5, '#facc15', 1);
   } else if (soulId === 'lanyincao') {
     ctx.shadowColor = '#38bdf8';
     ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
-    for (const ox of [-5, 0, 5]) {
+    for (const ox of [-6, 0, 6]) {
       ctx.beginPath();
-      ctx.moveTo(ox, 12);
-      ctx.quadraticCurveTo(ox * 1.8, 0, ox * 1.4, -12 + Math.abs(ox));
+      ctx.moveTo(ox, 15);
+      ctx.bezierCurveTo(ox * 2.2, 2, -ox * 1.4, -8, ox * 1.5, -16 + Math.abs(ox));
       ctx.stroke();
     }
     ctx.fillStyle = '#bae6fd';
     ctx.beginPath();
-    ctx.arc(0, -11, 3.2, 0, Math.PI * 2);
+    ctx.arc(0, -14, 3.2, 0, Math.PI * 2);
     ctx.fill();
   } else if (soulId === 'tiejian' || soulId === 'qishajian') {
     ctx.shadowColor = '#7dd3fc';
-    r(-2.2, -18, 4.4, 22, soulId === 'qishajian' ? '#bae6fd' : '#e2e8f0', 2);
-    r(-1, -20, 2, 24, '#ffffff', 1);
-    r(-7, 3, 14, 3, '#facc15', 1.5);
-    r(-1.8, 6, 3.6, 7, '#475569', 1.5);
+    ctx.fillStyle = soulId === 'qishajian' ? '#bae6fd' : '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(0, -26);
+    ctx.lineTo(4, -18);
+    ctx.lineTo(3, 6);
+    ctx.lineTo(-3, 6);
+    ctx.lineTo(-4, -18);
+    ctx.closePath();
+    ctx.fill();
+    r(-1, -24, 2, 28, '#ffffff', 1);
+    r(-8, 5, 16, 3, '#facc15', 1);
+    r(-1.8, 8, 3.6, 8, '#475569', 1);
   } else if (soulId === 'qibaoliulita') {
     ctx.shadowColor = '#facc15';
-    r(-9, 6, 18, 5, '#f59e0b', 2);
-    r(-7, 1, 14, 5, '#38bdf8', 2);
-    r(-5.5, -4, 11, 5, '#facc15', 2);
-    r(-4, -9, 8, 5, '#7dd3fc', 2);
-    r(-2, -14, 4, 5, '#fef08a', 2);
+    r(-10, 8, 20, 5, '#f59e0b', 1.5);
+    r(-8, 3, 16, 5, '#38bdf8', 1.5);
+    r(-6.5, -2, 13, 5, '#facc15', 1.5);
+    r(-5, -7, 10, 5, '#7dd3fc', 1.5);
+    r(-3, -12, 6, 5, '#fef08a', 1.5);
+    r(-1, -18, 2, 6, '#ffffff', 1);
   } else if (soulId === 'xiehuofenghuang') {
     ctx.shadowColor = '#f97316';
     ctx.fillStyle = '#f97316';
     ctx.beginPath();
-    ctx.ellipse(-9, -4, 9, 4.5, -0.45, 0, Math.PI * 2);
-    ctx.ellipse(9, -4, 9, 4.5, 0.45, 0, Math.PI * 2);
+    ctx.moveTo(0, -14);
+    ctx.lineTo(-18, -10);
+    ctx.lineTo(-8, 4);
+    ctx.lineTo(0, 12);
+    ctx.lineTo(8, 4);
+    ctx.lineTo(18, -10);
+    ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
-    ctx.arc(0, -4, 6.5, 0, Math.PI * 2);
+    ctx.arc(0, -3, 5.5, 0, Math.PI * 2);
     ctx.fill();
   } else if (soulId === 'liuyizhitian') {
     ctx.shadowColor = '#fde047';
     ctx.fillStyle = '#fde047';
-    for (const dy of [-9, -3, 3]) {
+    for (const [dy, len] of [
+      [-10, 18],
+      [-3, 21],
+      [4, 15],
+    ]) {
       ctx.beginPath();
-      ctx.ellipse(-10, dy, 8, 3.2, -0.25, 0, Math.PI * 2);
-      ctx.ellipse(10, dy, 8, 3.2, 0.25, 0, Math.PI * 2);
+      ctx.moveTo(-3, dy);
+      ctx.lineTo(-len, dy - 6);
+      ctx.lineTo(-len + 5, dy + 3);
+      ctx.closePath();
+      ctx.moveTo(3, dy);
+      ctx.lineTo(len, dy - 6);
+      ctx.lineTo(len - 5, dy + 3);
+      ctx.closePath();
       ctx.fill();
     }
-    r(-1.5, -16, 3, 24, '#ffffff', 1.5);
-    r(-6, 3, 12, 2.5, '#f59e0b', 1);
+    r(-1.5, -20, 3, 28, '#ffffff', 1);
+    r(-7, 4, 14, 2.5, '#f59e0b', 1);
   } else if (soulId === 'xiemoubaihu' || soulId === 'youminglingmao' || soulId === 'yaomeihu') {
     const col =
       soulId === 'xiemoubaihu' ? '#f8fafc' : soulId === 'youminglingmao' ? '#7e22ce' : '#f43f5e';
@@ -1154,40 +1521,39 @@ export function drawMartialSoulManifest(
     ctx.shadowColor = col;
     ctx.fillStyle = col;
     ctx.beginPath();
-    ctx.ellipse(0, -1, 10, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(-9, -6);
-    ctx.lineTo(-10, -14);
-    ctx.lineTo(-3, -9);
-    ctx.moveTo(9, -6);
-    ctx.lineTo(10, -14);
-    ctx.lineTo(3, -9);
+    ctx.moveTo(0, -12);
+    ctx.lineTo(10, -16);
+    ctx.lineTo(12, 0);
+    ctx.lineTo(0, 10);
+    ctx.lineTo(-12, 0);
+    ctx.lineTo(-10, -16);
+    ctx.closePath();
     ctx.fill();
     ctx.fillStyle = eye;
     ctx.beginPath();
-    ctx.arc(-4, -2, 2, 0, Math.PI * 2);
-    ctx.arc(4, -2, 2, 0, Math.PI * 2);
+    ctx.ellipse(-4, -2, 2.6, 1.4, 0.25, 0, Math.PI * 2);
+    ctx.ellipse(4, -2, 2.6, 1.4, -0.25, 0, Math.PI * 2);
     ctx.fill();
   } else if (soulId === 'rougutu') {
     ctx.shadowColor = '#f472b6';
     ctx.fillStyle = '#fbcfe8';
     ctx.beginPath();
-    ctx.ellipse(-4, -10, 3, 7, -0.15, 0, Math.PI * 2);
-    ctx.ellipse(4, -10, 3, 7, 0.15, 0, Math.PI * 2);
-    ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ec4899';
-    ctx.beginPath();
-    ctx.arc(-3, -1, 1.6, 0, Math.PI * 2);
-    ctx.arc(3, -1, 1.6, 0, Math.PI * 2);
+    ctx.ellipse(-4, -12, 2.5, 9, -0.2, 0, Math.PI * 2);
+    ctx.ellipse(4, -12, 2.5, 9, 0.2, 0, Math.PI * 2);
+    ctx.ellipse(0, 1, 7, 6, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (soulId === 'landianbawanglong' || soulId === 'bilinshehuang') {
     const col = soulId === 'landianbawanglong' ? '#38bdf8' : '#22c55e';
     ctx.shadowColor = col;
     ctx.fillStyle = col;
     ctx.beginPath();
-    ctx.ellipse(0, -2, 10, 8, 0, 0, Math.PI * 2);
+    ctx.moveTo(-12, -8);
+    ctx.lineTo(0, -16);
+    ctx.lineTo(12, -8);
+    ctx.lineTo(8, 8);
+    ctx.lineTo(0, 12);
+    ctx.lineTo(-8, 8);
+    ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
@@ -1200,18 +1566,18 @@ export function drawMartialSoulManifest(
     for (let a = 0; a < 5; a++) {
       const ang = (Math.PI * 2 * a) / 5;
       ctx.beginPath();
-      ctx.arc(Math.cos(ang) * 7, -2 + Math.sin(ang) * 6, 4.5, 0, Math.PI * 2);
+      ctx.ellipse(Math.cos(ang) * 7, -2 + Math.sin(ang) * 6, 5, 3, ang, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
-    ctx.arc(0, -2, 3.5, 0, Math.PI * 2);
+    ctx.arc(0, -2, 3.2, 0, Math.PI * 2);
     ctx.fill();
   } else if (soulId === 'panlonggun' || soulId === 'pojunqiang') {
     ctx.shadowColor = soulId === 'panlonggun' ? '#facc15' : '#38bdf8';
-    r(-2, -16, 4, 28, soulId === 'panlonggun' ? '#92400e' : '#38bdf8', 2);
-    r(-4, -12, 8, 4, '#facc15', 2);
-    r(-4, 4, 8, 3, '#facc15', 1.5);
+    r(-2, -20, 4, 34, soulId === 'panlonggun' ? '#92400e' : '#38bdf8', 1.5);
+    r(-4, -14, 8, 4, '#facc15', 1.5);
+    r(-4, 6, 8, 3, '#facc15', 1);
   } else if (soulId === 'xiangchang') {
     ctx.shadowColor = '#fb923c';
     ctx.fillStyle = '#ea580c';
@@ -1227,11 +1593,11 @@ export function drawMartialSoulManifest(
     ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.arc(0, -2, 10, 0, Math.PI * 2);
+    ctx.arc(0, -2, 11, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = '#4f46e5';
     ctx.beginPath();
-    ctx.arc(0, -2, 7, 0, Math.PI * 2);
+    ctx.arc(0, -2, 7.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#e0f2fe';
     ctx.beginPath();
@@ -1239,13 +1605,18 @@ export function drawMartialSoulManifest(
     ctx.fill();
   } else if (soulId === 'xuanshuangren') {
     ctx.shadowColor = '#67e8f9';
-    r(-8, -14, 4, 20, '#67e8f9', 2);
-    r(4, -14, 4, 20, '#a5f3fc', 2);
+    r(-8, -18, 3.5, 26, '#67e8f9', 1.5);
+    r(4.5, -18, 3.5, 26, '#a5f3fc', 1.5);
   } else if (soulId === 'xuanwugui') {
     ctx.shadowColor = '#2dd4bf';
     ctx.fillStyle = '#0f766e';
     ctx.beginPath();
-    ctx.ellipse(0, 0, 10, 8, 0, 0, Math.PI * 2);
+    ctx.moveTo(0, -12);
+    ctx.lineTo(12, -3);
+    ctx.lineTo(8, 10);
+    ctx.lineTo(-8, 10);
+    ctx.lineTo(-12, -3);
+    ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = '#2dd4bf';
     ctx.lineWidth = 2;
@@ -1266,7 +1637,7 @@ export function drawPetCompanion(
 ): void {
   const bob = Math.sin(time * 4.2 + 1) * 3.5 * scale;
   const sprite = getBeastSprite(spriteId);
-  const drawSize = 26 * scale;
+  const drawSize = 28 * scale;
   ctx.save();
   ctx.fillStyle = color;
   ctx.globalAlpha = 0.32;
@@ -1277,9 +1648,9 @@ export function drawPetCompanion(
   ctx.drawImage(
     sprite,
     cx - drawSize / 2,
-    cy - drawSize * 0.55 + bob,
+    cy - drawSize * 0.58 + bob,
     drawSize,
-    drawSize
+    drawSize * (150 / 160)
   );
   ctx.restore();
 }
@@ -1299,42 +1670,41 @@ export function drawAvatarPreview(
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
-  // Glowing Xianxia pedestal
-  const pedG = ctx.createRadialGradient(w * 0.5, h * 0.85, 2, w * 0.5, h * 0.85, w * 0.36);
-  pedG.addColorStop(0, 'rgba(250, 204, 21, 0.32)');
+  const pedG = ctx.createRadialGradient(w * 0.5, h * 0.88, 2, w * 0.5, h * 0.88, w * 0.38);
+  pedG.addColorStop(0, 'rgba(234, 179, 8, 0.32)');
   pedG.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = pedG;
   ctx.beginPath();
-  ctx.ellipse(w * 0.5, h * 0.85, w * 0.36, h * 0.1, 0, 0, Math.PI * 2);
+  ctx.ellipse(w * 0.5, h * 0.88, w * 0.38, h * 0.09, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Orbiting glowing soul rings
   rings.forEach((ring, idx) => {
-    const ry = h * 0.66 - idx * (h * 0.095) + Math.sin(time * 4 + idx) * 2;
+    const ry = h * 0.7 - idx * (h * 0.09) + Math.sin(time * 4 + idx) * 2;
     const hex = getRingHexColor(ring.color);
     ctx.save();
     ctx.strokeStyle = hex;
     ctx.shadowColor = hex;
     ctx.shadowBlur = 8;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.ellipse(w * 0.5, ry, w * 0.36, h * 0.08, 0, 0, Math.PI * 2);
+    ctx.ellipse(w * 0.5, ry, w * 0.36, h * 0.075, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   });
 
   if (soulId) {
-    drawMartialSoulManifest(ctx, soulId, w * 0.24, h * 0.32, time, false, w / 86);
+    drawMartialSoulManifest(ctx, soulId, w * 0.24, h * 0.34, time, false, w / 96);
   }
 
   const sprite = getBattleCharacterCanvas(avatarId);
-  const drawSize = Math.round(h * 0.82);
-  const bob = Math.sin(time * 2.5) * 1.8;
+  const drawH = Math.round(h * 0.84);
+  const drawW = Math.round(drawH * (160 / 200));
+  const bob = Math.sin(time * 2.5) * 1.5;
   ctx.drawImage(
     sprite,
-    Math.round((w - drawSize) / 2),
-    Math.round(h * 0.88 - drawSize + bob),
-    drawSize,
-    drawSize
+    Math.round((w - drawW) / 2),
+    Math.round(h * 0.91 - drawH + bob),
+    drawW,
+    drawH
   );
 }

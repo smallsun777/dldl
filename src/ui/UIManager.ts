@@ -42,6 +42,7 @@ import {
   getQuestProgressSummary,
 } from '../systems/quest';
 import { exportSaveCode, importSaveCode, saveGame } from '../systems/save';
+import { evaluateRingLinkage, getSoulLinkProfile } from '../systems/soulLinkage';
 import { AllocatedStats, AvatarId, GearSlot, MapId, SoulBoneSlot } from '../types';
 
 export class UIManager {
@@ -70,8 +71,8 @@ export class UIManager {
         <div class="cabinet-left">
           <div class="top-bar">
             <div class="brand">
-              <span class="brand-badge">斗罗奇谭</span>
-              <span class="brand-sub">2.5 · 国风大世界</span>
+              <span class="brand-badge">斗罗魂师录</span>
+              <span class="brand-sub">3.0 · 武魂联动篇</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -255,6 +256,7 @@ export class UIManager {
     const p = this.engine.player;
     const soul = getMartialSoulById(p.martialSoulId);
     const twinSoul = getMartialSoulById(p.secondarySoulId);
+    const linkProfile = getSoulLinkProfile(p.martialSoulId);
     const title = p.awakened ? getTitleByLevel(p.level, p.rings.length) : '未觉醒';
     const bottleneck = isAtBottleneck(p);
     const hpPct = Math.round((p.hp / Math.max(1, p.maxHp)) * 100);
@@ -353,7 +355,7 @@ export class UIManager {
               }</div>
             </div>
           </div>
-          <div class="coins-pill">🪙 ${p.coins}</div>
+          <div class="coins-pill"><span class="coin-dot">币</span> ${p.coins}</div>
         </div>
 
         ${
@@ -399,9 +401,20 @@ export class UIManager {
           <div class="ring-pips-row">${ringOrbsHtml}</div>
           <div class="soul-meta">${
             p.rings.length > 0
-              ? p.rings.map((r) => `${r.skill.name}(${r.years}年)`).join(' · ')
+              ? p.rings
+                  .map((r) => {
+                    const ev = evaluateRingLinkage(p.martialSoulId, p.secondarySoulId, r.skill, r.beastId);
+                    const tag = ev.tier === 'deep' ? '★' : ev.tier === 'affinity' ? '✦' : '◆';
+                    return `${tag}${ev.transformedName}(${r.years}年)`;
+                  })
+                  .join(' · ')
               : '尚未吸收魂环'
           }</div>
+          ${
+            linkProfile
+              ? `<div class="soul-linkage-box"><strong>联动·${linkProfile.resonanceTitle}</strong>：${linkProfile.passiveSummary}</div>`
+              : ''
+          }
         `
             : `<div class="soul-empty">尚未觉醒！点右上角【🧭 寻路】去找素云涛觉醒武魂。</div>`
         }
@@ -468,8 +481,8 @@ export class UIManager {
 
       this.overlayEl.innerHTML = `
         <div class="modal-card title-card wide-title">
-          <div class="title-emblem">✦ 斗罗奇谭 · Q版国风录 ✦</div>
-          <p class="title-desc">20 种武魂觉醒 · 7 张国风大世界 · 魂灵战宠 · 魂导锻造 · 20 层试炼塔</p>
+          <div class="title-emblem">✦ 斗罗魂师录 · 玄幻觉醒 ✦</div>
+          <p class="title-desc">20 种武魂觉醒 · 魂技深度联动 · 7 张玄幻大世界 · 魂灵战宠 · 20 层试炼塔</p>
           <div class="avatar-grid">${avatarCards}</div>
           <div class="field-row">
             <label for="hero-name">魂师名号：</label>
@@ -548,6 +561,7 @@ export class UIManager {
       const av = getAvatarDef(p.avatarId);
       const soul = getMartialSoulById(p.martialSoulId);
       const twin = getMartialSoulById(p.secondarySoulId);
+      const linkProfile = getSoulLinkProfile(p.martialSoulId);
       const bones = getEquippedBoneTotals(p);
 
       const tabButtons = `
@@ -590,6 +604,11 @@ export class UIManager {
               .join('')}
           </div>
           <div class="char-bonus-box" style="margin-top:8px;">
+            ${
+              linkProfile
+                ? `<div class="safe">武魂联动【${linkProfile.resonanceTitle}】：${linkProfile.passiveSummary}</div>`
+                : ''
+            }
             <div>天材地宝永久加成：生命 +${p.permBonusHp} · 攻击 +${p.permBonusAtk}</div>
             <div>魂骨总加成：HP+${bones.hp} 攻+${bones.atk} 防+${bones.def} 速+${bones.spd}</div>
             ${bones.mpRegen > 0 ? `<div class="safe">魂骨被动：每回合回复 ${bones.mpRegen} MP</div>` : ''}
@@ -801,8 +820,8 @@ export class UIManager {
       this.overlayEl.innerHTML = `
         <div class="modal-card quests-modal">
           <div class="shop-header">
-            <span>🐾 天书奇谭式 · 魂灵与魂导器工坊</span>
-            <span class="coins-pill">🪙 ${p.coins} 魂币</span>
+            <span>🐾 契约魂灵与魂导器工坊</span>
+            <span class="coins-pill"><span class="coin-dot">币</span> ${p.coins} 魂币</span>
           </div>
           ${tabBar}
           ${body}
@@ -1155,7 +1174,7 @@ export class UIManager {
         <div class="modal-card shop-card">
           <div class="shop-header">
             <span>百草灵药铺</span>
-            <span class="coins-pill">🪙 ${this.engine.player.coins} 魂币</span>
+            <span class="coins-pill"><span class="coin-dot">币</span> ${this.engine.player.coins} 魂币</span>
           </div>
           <div class="shop-list">${rows}</div>
           <div class="modal-actions">
@@ -1198,9 +1217,16 @@ export class UIManager {
             <div>预计吸收成功率：<strong class="${ratePct >= 80 ? 'safe' : 'warn'}">${ratePct}%</strong></div>
           </div>
           <div class="awaken-skill-box">
-            <strong>可获得第 ${drop.ringIndex} 魂技·${drop.skill.name}</strong>
-            ${drop.affinityMatched ? '<span class="affinity-badge">系别契合 +15%威力</span>' : ''}
+            <strong>第 ${drop.ringIndex} 魂技·${drop.skill.name}</strong>
+            ${
+              drop.linkageName
+                ? `<span class="linkage-badge ${drop.linkageTier ?? 'fusion'}">${drop.linkageName}</span>`
+                : drop.affinityMatched
+                  ? '<span class="affinity-badge">系别契合 +15%威力</span>'
+                  : ''
+            }
             <div>${drop.skill.description}（耗蓝 ${drop.skill.mpCost}）</div>
+            ${drop.linkageDesc ? `<div class="linkage-desc-line">联动增益：${drop.linkageDesc}</div>` : ''}
           </div>
           ${
             isOverLimit
@@ -1242,12 +1268,14 @@ export class UIManager {
       const canCapture = !b.beast.def.isHuman && !b.towerFloor;
       const isAuto = this.engine.player.autoBattle;
 
+      const resReady = b.soulResonance >= 3 && this.engine.player.rings.length > 0;
+
       let rightPanelHtml = '';
       if (this.battleSubmenu === 'root') {
         rightPanelHtml = `
           <div class="battle-btn-grid six">
-            <button id="bat-basic" class="bat-btn primary" ${!isPlayerTurn ? 'disabled' : ''}>⚔ ${soul?.basicAttackName ?? '普攻'} <small>+8MP</small></button>
-            <button id="bat-skills" class="bat-btn" ${!isPlayerTurn ? 'disabled' : ''}>✨ 武魂技</button>
+            <button id="bat-basic" class="bat-btn primary" ${!isPlayerTurn ? 'disabled' : ''}>⚔ ${soul?.basicAttackName ?? '普攻'} <small>+8MP·共鸣+1</small></button>
+            <button id="bat-skills" class="bat-btn ${resReady ? 'resonance-ready' : ''}" ${!isPlayerTurn ? 'disabled' : ''}>✨ 武魂技${resReady ? ' <small>★真身就绪</small>' : ''}</button>
             <button id="bat-guard" class="bat-btn ${telegraphing ? 'guard-pulse' : ''}" ${!isPlayerTurn ? 'disabled' : ''}>🛡 防御 <small>+22MP</small></button>
             <button id="bat-capture" class="bat-btn" ${!isPlayerTurn || !canCapture ? 'disabled' : ''}>🔮 收服魂灵</button>
             <button id="bat-items" class="bat-btn" ${!isPlayerTurn ? 'disabled' : ''}>💊 丹药</button>
@@ -1260,13 +1288,22 @@ export class UIManager {
           <div class="battle-sub-list">
             ${skills
               .map((entry, i) => {
-                const noMp = this.engine.player.mp < entry.skill.mpCost;
+                const cost = entry.effectiveMpCost ?? entry.skill.mpCost;
+                const noMp = this.engine.player.mp < cost;
                 const badgeColor = entry.ringColor ? getRingHexColor(entry.ringColor) : '#38bdf8';
+                const tierChip =
+                  entry.kind === 'ring' && entry.linkageBadge
+                    ? `<span class="linkage-badge ${entry.linkageTier ?? 'fusion'}">${entry.linkageBadge}</span>`
+                    : '';
+                const burstMark =
+                  entry.kind === 'ring' && entry.isResonanceReady
+                    ? '<span class="burst-tag">★真身</span>'
+                    : '';
                 return `
-                  <button class="bat-skill-btn" data-skill-idx="${i}" ${!isPlayerTurn || noMp ? 'disabled' : ''}>
+                  <button class="bat-skill-btn ${entry.kind === 'ring' && entry.isResonanceReady ? 'resonance-ready' : ''}" data-skill-idx="${i}" title="${this.escapeHtml(entry.linkageSummary ?? entry.skill.description)}" ${!isPlayerTurn || noMp ? 'disabled' : ''}>
                     <span class="skill-dot" style="background:${badgeColor}"></span>
-                    <span class="skill-name">${entry.skill.name}</span>
-                    <span class="skill-cost">${entry.skill.mpCost} MP</span>
+                    <span class="skill-name">${entry.skill.name} ${tierChip}${burstMark}</span>
+                    <span class="skill-cost">${cost} MP</span>
                   </button>
                 `;
               })

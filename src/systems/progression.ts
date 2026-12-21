@@ -2,6 +2,7 @@ import { getGearEffectiveStats } from '../data/equipment';
 import { getMartialSoulById } from '../data/martialSouls';
 import { getSoulBoneById, SOUL_BONES } from '../data/soulBones';
 import { getSoulSkillById } from '../data/soulSkills';
+import { transformSkillForPlayer } from './soulLinkage';
 import {
   AllocatedStats,
   PendingRingDrop,
@@ -374,21 +375,30 @@ export function buildPendingRingDrop(
   years: number,
   ringIndex: 1 | 2 | 3 | 4 | 5
 ): PendingRingDrop {
-  const soul = getMartialSoulById(player.martialSoulId);
   const baseSkill = getSoulSkillById(beast.skillId);
-  const affinityMatched = Boolean(
-    soul && baseSkill.preferredSoulTypes.includes(soul.soulType)
+  const { skill: transformedSkill, evalResult } = transformSkillForPlayer(
+    player,
+    baseSkill,
+    beast.id
   );
+  const affinityMatched = evalResult.tier !== 'fusion';
   const safeLimit = getRingLimit(ringIndex);
   const yearScale = 1 + Math.min(0.7, Math.log10(Math.max(10, years)) * 0.14);
-  const affinityScale = affinityMatched ? 1.15 : 1.0;
 
   const scaledSkill: SoulSkill = {
-    ...baseSkill,
+    ...transformedSkill,
     powerMultiplier:
-      Math.round(baseSkill.powerMultiplier * yearScale * affinityScale * 100) / 100,
+      Math.round(
+        transformedSkill.powerMultiplier * yearScale * evalResult.powerMult * 100
+      ) / 100,
     effectValue:
-      Math.round(baseSkill.effectValue * (1 + (yearScale - 1) * 0.45) * 100) / 100,
+      Math.round(
+        transformedSkill.effectValue * (1 + (yearScale - 1) * 0.45) * 100
+      ) / 100,
+    effectChance: Math.min(
+      1,
+      Math.round((transformedSkill.effectChance + evalResult.bonusEffectChance) * 100) / 100
+    ),
   };
 
   return {
@@ -400,6 +410,9 @@ export function buildPendingRingDrop(
     skill: scaledSkill,
     affinityMatched,
     safeLimit,
+    linkageTier: evalResult.tier,
+    linkageName: evalResult.badgeLabel,
+    linkageDesc: evalResult.effectDesc,
   };
 }
 
@@ -435,6 +448,9 @@ export function attemptRingAbsorption(
       color: drop.color,
       skill: drop.skill,
       affinityMatched: drop.affinityMatched,
+      linkageTier: drop.linkageTier,
+      linkageName: drop.linkageName,
+      linkageDesc: drop.linkageDesc,
     };
     player.rings.push(newRing);
     player.level += 1;
