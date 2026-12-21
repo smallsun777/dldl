@@ -154,7 +154,97 @@ export type GameMode =
   | 'arena'
   | 'world_map'
   | 'pets_forge'
-  | 'tower';
+  | 'tower'
+  | 'party';
+
+export type CompanionAssetKind = 'hero' | 'npc';
+
+export interface CompanionSkillDef {
+  name: string;
+  description: string;
+  vfxType: VfxType;
+  powerMultiplier: number;
+  hitCount?: number;
+  effectType: SkillEffectType;
+  effectChance: number;
+  effectValue: number;
+  effectTurns: number;
+  isSupport?: boolean;
+}
+
+export interface CompanionDef {
+  id: string;
+  name: string;
+  title: string;
+  martialSoulId: string;
+  martialSoulName: string;
+  soulType: SoulType;
+  color: string;
+  assetKind: CompanionAssetKind;
+  assetId: string;
+  unlockDesc: string;
+  earlyRecruitCost: number;
+  passiveDesc: string;
+  passiveBonus: {
+    hpPct?: number;
+    atkPct?: number;
+    defPct?: number;
+    crit?: number;
+    mpRegen?: number;
+  };
+  baseStats: {
+    hp: number;
+    atk: number;
+    def: number;
+    spd: number;
+    crit: number;
+  };
+  growthPerLevel: {
+    hp: number;
+    atk: number;
+    def: number;
+    spd: number;
+  };
+  basicAttackName: string;
+  skill: CompanionSkillDef;
+}
+
+export interface FusionSkillDef {
+  id: string;
+  name: string;
+  subtitle: string;
+  description: string;
+  accentColor: string;
+  vfxPrimary: VfxType;
+  vfxSecondary: VfxType;
+  powerMultiplier: number;
+  hitCount?: number;
+  armorPen?: number;
+  bonusCrit?: number;
+  healPct?: number;
+  shieldPct?: number;
+  mpRestore?: number;
+  statusEffect?: {
+    type: 'bind' | 'burn' | 'poison';
+    turns: number;
+    chance: number;
+    valueMult: number;
+  };
+  detonateDot?: boolean;
+}
+
+export interface BattleCompanionInstance {
+  def: CompanionDef;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  defStat: number;
+  spd: number;
+  crit: number;
+  turnCount: number;
+  lunge: number;
+  flashTimer: number;
+}
 
 export interface BountyProgress {
   count: number;
@@ -338,6 +428,8 @@ export interface PlayerState {
   unlockedMaps: MapId[];
   towerFloor: number;
   autoBattle: boolean;
+  unlockedCompanions: string[];
+  partyCompanionIds: string[];
 }
 
 export type TileType =

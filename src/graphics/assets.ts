@@ -91,6 +91,38 @@ export function getNpcPortraitUrl(spriteId?: string): string | null {
   return getNpcPortraitDataUrl(spriteId);
 }
 
+export function getNpcPortraitImage(spriteId: string): HTMLImageElement | null {
+  if (!CORE_NPC_IDS.has(spriteId)) return null;
+  return getReadyImage(`./assets/donghua/portraits/${spriteId}.png`);
+}
+
+export function getCompanionPortraitUrl(
+  assetKind: 'hero' | 'npc',
+  assetId: string
+): string {
+  return assetKind === 'hero'
+    ? getAvatarPortraitUrl(assetId)
+    : `./assets/donghua/portraits/${assetId}.png`;
+}
+
+export function getCompanionSpriteImage(
+  assetKind: 'hero' | 'npc',
+  assetId: string
+): HTMLImageElement | null {
+  return assetKind === 'hero'
+    ? getHeroSpriteImage(assetId)
+    : getNpcSpriteImage(assetId);
+}
+
+export function getCompanionPortraitImage(
+  assetKind: 'hero' | 'npc',
+  assetId: string
+): HTMLImageElement | null {
+  return assetKind === 'hero'
+    ? getAvatarPortraitImage(assetId)
+    : getNpcPortraitImage(assetId);
+}
+
 export function preloadGameAssets(): void {
   if (preloaded) return;
   preloaded = true;

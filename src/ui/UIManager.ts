@@ -1,5 +1,10 @@
 import { sfx } from '../audio/sfx';
 import {
+  COMPANIONS,
+  getCompanionById,
+  resolveActiveFusionSkill,
+} from '../data/companions';
+import {
   GEAR_DEFS,
   getEnhanceRate,
   getGearEffectiveStats,
@@ -18,14 +23,21 @@ import {
 } from '../data/soulBones';
 import { getTowerFloor } from '../data/tower';
 import { GameEngine, VIEWPORT_H, VIEWPORT_W } from '../engine/GameEngine';
-import { getAvatarPortraitUrl, getNpcPortraitUrl } from '../graphics/assets';
+import {
+  getAvatarPortraitUrl,
+  getCompanionPortraitUrl,
+  getNpcPortraitUrl,
+} from '../graphics/assets';
 import {
   AVATAR_LIST,
   drawAvatarPreview,
   getAvatarDef,
   getBattleHumanOpponentCanvas,
 } from '../graphics/sprites';
-import { isEnemyTelegraphingHeavy } from '../systems/battle';
+import {
+  canUseFusionSkill,
+  isEnemyTelegraphingHeavy,
+} from '../systems/battle';
 import {
   calcAbsorptionRate,
   getEquippedBoneTotals,
@@ -72,11 +84,12 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">4.0 · 亮环演出篇</span>
+              <span class="brand-sub">4.5 · 史莱克小队篇</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
-              <button id="btn-pf-top" class="btn-mini">🐾 魂灵/锻造</button>
+              <button id="btn-party-top" class="btn-mini">👥 小队</button>
+              <button id="btn-pf-top" class="btn-mini">🐾 魂灵</button>
               <button id="btn-map-top" class="btn-mini">🗺 舆图</button>
               <button id="btn-tower-top" class="btn-mini">🗼 试炼塔</button>
               <button id="btn-quests-top" class="btn-mini">📜 任务</button>
@@ -137,6 +150,11 @@ export class UIManager {
     this.root.querySelector('#btn-char-top')?.addEventListener('click', () => {
       if (this.engine.mode === 'explore') this.engine.openCharacterPanel();
       else if (this.engine.mode === 'character') this.engine.closeModalToExplore();
+    });
+
+    this.root.querySelector('#btn-party-top')?.addEventListener('click', () => {
+      if (this.engine.mode === 'explore') this.engine.openPartyModal();
+      else if (this.engine.mode === 'party') this.engine.closeModalToExplore();
     });
 
     this.root.querySelector('#btn-pf-top')?.addEventListener('click', () => {
@@ -280,6 +298,14 @@ export class UIManager {
     const activePet = p.activePetUid
       ? p.pets.find((pet) => pet.uid === p.activePetUid)
       : undefined;
+    const deployedNames = (p.partyCompanionIds ?? [])
+      .map((id) => getCompanionById(id)?.name)
+      .filter(Boolean);
+    const activeFusion = resolveActiveFusionSkill(p);
+    const squadLine =
+      deployedNames.length > 0
+        ? `小队：${deployedNames.join(' · ')}${activeFusion ? ` · ★${activeFusion.def.name}` : ''}`
+        : '小队：未上阵（点击顶部【👥 小队】编队）';
 
     const bagQuickIds = ['hp_potion', 'mp_potion', 'exp_pill', 'heart_pill', 'soul_seal', 'enhance_stone'];
     const bagHtml = bagQuickIds
@@ -423,14 +449,20 @@ export class UIManager {
 
       <div class="hud-card">
         <div class="card-title-row">
-          <span class="card-title">随行魂灵 & 行囊</span>
+          <span class="card-title">小队 · 随行魂灵 & 行囊</span>
           <span class="soul-meta">${
-            activePet ? `${activePet.name}(${activePet.quality} Lv.${activePet.level})` : '无出战魂灵'
+            activePet ? `${activePet.name}(Lv.${activePet.level})` : '无战宠'
           }</span>
         </div>
+        <div class="hud-squad-strip" id="hud-squad-open" title="点击打开小队编队与武魂融合技">${squadLine}</div>
         <div class="bag-grid">${bagHtml}</div>
       </div>
     `;
+
+    this.hudEl.querySelector('#hud-squad-open')?.addEventListener('click', () => {
+      if (this.engine.mode === 'explore') this.engine.openPartyModal();
+      else if (this.engine.mode === 'party') this.engine.closeModalToExplore();
+    });
 
     this.hudEl.querySelector('#btn-nav-quest')?.addEventListener('click', () => {
       this.engine.autoNavigateToQuest();
@@ -482,8 +514,8 @@ export class UIManager {
 
       this.overlayEl.innerHTML = `
         <div class="modal-card title-card wide-title">
-          <div class="title-emblem">✦ 斗罗魂师录 · 亮环演出篇 ✦</div>
-          <p class="title-desc">亮环喊招演出 · 9系大招特效 · 斗罗动画立绘 · 丝滑大世界 · 国风配乐</p>
+          <div class="title-emblem">✦ 斗罗魂师录 · 史莱克小队篇 ✦</div>
+          <p class="title-desc">三人协同作战 · 6大武魂融合技 · 双头像喊招演出 · 斗罗动画立绘 · 国风配乐</p>
           <div class="avatar-grid">${avatarCards}</div>
           <div class="field-row">
             <label for="hero-name">魂师名号：</label>
@@ -713,6 +745,108 @@ export class UIManager {
         this.engine.closeModalToExplore();
       });
       this.updatePreviews(0);
+      return;
+    }
+
+    if (mode === 'party') {
+      this.overlayEl.classList.remove('battle-dock');
+      const p = this.engine.player;
+      const partyIds = p.partyCompanionIds ?? [];
+      const activeFusion = resolveActiveFusionSkill(p);
+
+      const slotsHtml = [
+        `<div class="party-slot-card hero">
+          <img class="party-slot-img" src="${getAvatarPortraitUrl(p.avatarId)}" alt="${this.escapeHtml(p.name)}" />
+          <div class="party-slot-name">${this.escapeHtml(p.name)}</div>
+          <div class="party-slot-tag">队长 · Lv.${p.level}</div>
+        </div>`,
+        ...[0, 1].map((slotIdx) => {
+          const cid = partyIds[slotIdx];
+          const comp = getCompanionById(cid);
+          if (!comp) {
+            return `<div class="party-slot-card empty">
+              <div class="party-slot-plus">+</div>
+              <div class="party-slot-name">空位 ${slotIdx + 1}</div>
+              <div class="party-slot-tag">可编入伙伴</div>
+            </div>`;
+          }
+          return `<div class="party-slot-card active" style="border-color:${comp.color}">
+            <img class="party-slot-img" src="${getCompanionPortraitUrl(comp.assetKind, comp.assetId)}" alt="${comp.name}" />
+            <div class="party-slot-name" style="color:${comp.color}">${comp.name}</div>
+            <div class="party-slot-tag">${comp.soulType} · ${comp.title}</div>
+          </div>`;
+        }),
+      ].join('');
+
+      const fusionHtml = activeFusion
+        ? `<div class="fusion-preview-box" style="border-color:${activeFusion.def.accentColor}">
+            <div class="fusion-preview-title" style="color:${activeFusion.def.accentColor}">
+              ★ 当前武魂融合技：${activeFusion.def.name}
+              <span class="fusion-preview-sub">${activeFusion.def.subtitle}</span>
+            </div>
+            <div class="fusion-preview-desc">${activeFusion.def.description}（战斗中融合度蓄满 100% 释放）</div>
+          </div>`
+        : `<div class="fusion-preview-box empty">
+            <div class="fusion-preview-desc">编入至少 1 名伙伴即可激活【武魂融合技】与三人协同作战！</div>
+          </div>`;
+
+      const rosterHtml = COMPANIONS.map((c) => {
+        const unlocked = (p.unlockedCompanions ?? []).includes(c.id);
+        const deployed = partyIds.includes(c.id);
+        const canBuy = !unlocked && c.earlyRecruitCost > 0 && p.coins >= c.earlyRecruitCost;
+        const btnHtml = unlocked
+          ? `<button class="btn-claim-bounty" data-party-toggle="${c.id}">${
+              deployed ? '下阵' : partyIds.length >= 2 ? '替换2号位' : '上阵'
+            }</button>`
+          : c.earlyRecruitCost > 0
+            ? `<button class="btn-buy" data-party-recruit="${c.id}" ${!canBuy ? 'disabled' : ''}>${c.earlyRecruitCost}币结交</button>`
+            : `<span class="bounty-pending">觉醒后自动解锁</span>`;
+        return `
+          <div class="bounty-row ${deployed ? 'ready' : ''}">
+            <img class="party-roster-img" src="${getCompanionPortraitUrl(c.assetKind, c.assetId)}" alt="${c.name}" />
+            <div class="bounty-main">
+              <div class="bounty-title">
+                <span class="bounty-tag ${deployed ? 'mile' : 'rep'}">${c.soulType}</span>
+                <span style="color:${c.color}">${c.name}</span>
+                <span class="bounty-prog">${c.martialSoulName} · ${c.title}</span>
+              </div>
+              <div class="bounty-desc">技能【${c.skill.name}】· 被动：${c.passiveDesc}</div>
+              <div class="bounty-reward">${unlocked ? (deployed ? '✓ 当前出战中' : '已解锁待命') : c.unlockDesc}</div>
+            </div>
+            <div class="bounty-act">${btnHtml}</div>
+          </div>
+        `;
+      }).join('');
+
+      this.overlayEl.innerHTML = `
+        <div class="modal-card quests-modal party-modal">
+          <div class="shop-header">
+            <span>👥 史莱克小队 · 伙伴编队与武魂融合技</span>
+            <span class="coins-pill"><span class="coin-dot">币</span> ${p.coins} 魂币</span>
+          </div>
+          <div class="party-formation-row">${slotsHtml}</div>
+          ${fusionHtml}
+          <div class="qb-section-title">可招募伙伴名录（${(p.unlockedCompanions ?? []).length}/${COMPANIONS.length} 已解锁，最多上阵 2 名）</div>
+          <div class="bounty-list party-roster-list">${rosterHtml}</div>
+          <div class="modal-actions">
+            <button id="btn-close-party" class="btn-secondary">关闭 [Esc]</button>
+          </div>
+        </div>
+      `;
+
+      this.overlayEl.querySelectorAll('[data-party-toggle]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.togglePartyCompanion((btn as HTMLElement).dataset.partyToggle!);
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-party-recruit]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.recruitCompanionEarly((btn as HTMLElement).dataset.partyRecruit!);
+        });
+      });
+      this.overlayEl.querySelector('#btn-close-party')?.addEventListener('click', () => {
+        this.engine.closeModalToExplore();
+      });
       return;
     }
 
@@ -1270,10 +1404,18 @@ export class UIManager {
       const isAuto = this.engine.player.autoBattle;
 
       const resReady = b.soulResonance >= 3 && this.engine.player.rings.length > 0;
+      const fusionReady = canUseFusionSkill(b);
+      const fusionBarBtn =
+        b.activeFusionDef && this.battleSubmenu === 'root'
+          ? `<button id="bat-fusion" class="bat-fusion-btn ${fusionReady ? 'fusion-ready' : ''}" ${
+              !isPlayerTurn || !fusionReady ? 'disabled' : ''
+            }>🔥 融合技·${b.activeFusionDef.name} (${fusionReady ? 'MAX! 点击释放' : `${b.fusionEnergy}%`})</button>`
+          : '';
 
       let rightPanelHtml = '';
       if (this.battleSubmenu === 'root') {
         rightPanelHtml = `
+          ${fusionBarBtn}
           <div class="battle-btn-grid six">
             <button id="bat-basic" class="bat-btn primary" ${!isPlayerTurn ? 'disabled' : ''}>⚔ ${soul?.basicAttackName ?? '普攻'} <small>+8MP·共鸣+1</small></button>
             <button id="bat-skills" class="bat-btn ${resReady ? 'resonance-ready' : ''}" ${!isPlayerTurn ? 'disabled' : ''}>✨ 武魂技${resReady ? ' <small>★真身就绪</small>' : ''}</button>
@@ -1343,6 +1485,9 @@ export class UIManager {
 
       this.overlayEl.querySelector('#bat-auto')?.addEventListener('click', () => {
         this.engine.toggleAutoBattle();
+      });
+      this.overlayEl.querySelector('#bat-fusion')?.addEventListener('click', () => {
+        this.engine.battleActionFusion();
       });
       this.overlayEl.querySelector('#bat-basic')?.addEventListener('click', () => {
         this.engine.battleActionBasic();

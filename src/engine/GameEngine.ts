@@ -1,5 +1,9 @@
 import { sfx } from '../audio/sfx';
 import {
+  getCompanionById,
+  syncUnlockedCompanions,
+} from '../data/companions';
+import {
   attemptEnhanceGear,
   createOwnedGear,
   getGearDefById,
@@ -16,6 +20,8 @@ import {
   getAvatarPortraitImage,
   getBattleBgImage,
   getBeastSpriteImage,
+  getCompanionPortraitImage,
+  getCompanionSpriteImage,
   getHeroSpriteImage,
   getNpcSpriteImage,
 } from '../graphics/assets';
@@ -41,11 +47,14 @@ import {
   attemptFlee,
   AvailableSkillEntry,
   BattleState,
+  canUseFusionSkill,
   chooseAutoBattleAction,
   createBattleState,
   getPlayerBattleSkills,
   isEnemyTelegraphingHeavy,
+  performCompanionTurn,
   performEnemyTurn,
+  performFusionSkill,
   performPlayerBasicAttack,
   performPlayerGuard,
   performPlayerItem,
@@ -132,6 +141,8 @@ export class GameEngine {
   private moveCooldown = 0;
   private visualX = 0;
   private visualY = 0;
+  private playerTrail: Array<{ x: number; y: number }> = [];
+  private followerVisuals: Array<{ x: number; y: number }> = [];
   private heldKeys = new Set<string>();
   private dpadDir: Direction | null = null;
   private autoPath: GridPoint[] = [];
@@ -149,6 +160,14 @@ export class GameEngine {
   public snapVisualPosition(): void {
     this.visualX = this.player.tileX;
     this.visualY = this.player.tileY;
+    this.playerTrail = [
+      { x: this.player.tileX, y: this.player.tileY },
+      { x: this.player.tileX, y: this.player.tileY },
+    ];
+    this.followerVisuals = [
+      { x: this.player.tileX, y: this.player.tileY },
+      { x: this.player.tileX, y: this.player.tileY },
+    ];
   }
 
   private initAllBeasts(): void {
@@ -182,12 +201,19 @@ export class GameEngine {
     if (saved) {
       this.player = saved;
     }
+    const unlocked = syncUnlockedCompanions(this.player);
+    recalcStats(this.player, false);
     this.snapVisualPosition();
     this.autoPath = [];
     this.pendingArrivalInteract = null;
     this.mode = 'explore';
     const map = MAPS[this.player.mapId];
-    this.showBanner(`${map.name} · ${map.subtitle}`);
+    this.showBanner(
+      unlocked.length > 0
+        ? `新队友【${unlocked.join('、')}】已加入小队！`
+        : `${map.name} · ${map.subtitle}`
+    );
+    saveGame(this.player);
     this.onUiUpdate();
   }
 
@@ -295,12 +321,71 @@ export class GameEngine {
       this.mode === 'arena' ||
       this.mode === 'world_map' ||
       this.mode === 'pets_forge' ||
-      this.mode === 'tower'
+      this.mode === 'tower' ||
+      this.mode === 'party'
     ) {
       this.dialogue = null;
       this.mode = 'explore';
       this.onUiUpdate();
     }
+  }
+
+  public openPartyModal(): void {
+    sfx.playUiClick();
+    this.dialogue = null;
+    this.mode = 'party';
+    this.clearMovement();
+    this.onUiUpdate();
+  }
+
+  public togglePartyCompanion(compId: string): void {
+    const comp = getCompanionById(compId);
+    if (!comp || !this.player.unlockedCompanions.includes(compId)) return;
+    const idx = this.player.partyCompanionIds.indexOf(compId);
+    if (idx >= 0) {
+      this.player.partyCompanionIds.splice(idx, 1);
+      this.showBanner(`已将【${comp.name}】移出出战小队。`);
+    } else if (this.player.partyCompanionIds.length < 2) {
+      this.player.partyCompanionIds.push(compId);
+      this.showBanner(`【${comp.name}】已加入出战小队！`);
+    } else {
+      const removed = getCompanionById(this.player.partyCompanionIds[1]);
+      this.player.partyCompanionIds[1] = compId;
+      this.showBanner(`【${comp.name}】替换【${removed?.name ?? '队友'}】上阵！`);
+    }
+    sfx.playUiClick();
+    recalcStats(this.player, false);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public recruitCompanionEarly(compId: string): void {
+    const comp = getCompanionById(compId);
+    if (!comp || this.player.unlockedCompanions.includes(compId)) return;
+    if (this.player.coins < comp.earlyRecruitCost) {
+      sfx.playFail();
+      this.showBanner(`魂币不足！提前结交【${comp.name}】需要 ${comp.earlyRecruitCost} 魂币。`);
+      return;
+    }
+    this.player.coins -= comp.earlyRecruitCost;
+    this.player.unlockedCompanions.push(compId);
+    if (this.player.partyCompanionIds.length < 2) {
+      this.player.partyCompanionIds.push(compId);
+    }
+    sfx.playRingAbsorb();
+    recalcStats(this.player, false);
+    this.showBanner(`结交成功！伙伴【${comp.name}】加入你的斗罗小队！`);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  private checkAndNotifyNewCompanions(): string {
+    const newly = syncUnlockedCompanions(this.player);
+    if (newly.length > 0) {
+      recalcStats(this.player, false);
+      return ` 🎉 新伙伴【${newly.join('、')}】加入小队！`;
+    }
+    return '';
   }
 
   public openQuestBoard(): void {
@@ -537,7 +622,8 @@ export class GameEngine {
       f.enemyId,
       f.enemyLevel,
       f.enemyYears,
-      floorNum
+      floorNum,
+      this.player
     );
     this.mode = 'battle';
     this.clearMovement();
@@ -697,6 +783,11 @@ export class GameEngine {
         b.cutIn = null;
       }
     }
+
+    for (const c of b.companions) {
+      if (c.lunge > 0) c.lunge = Math.max(0, c.lunge - 90 * dt);
+      if (c.flashTimer > 0) c.flashTimer = Math.max(0, c.flashTimer - dt);
+    }
   }
 
   private getInputDirection(): Direction | null {
@@ -715,6 +806,20 @@ export class GameEngine {
     this.visualY += (this.player.tileY - this.visualY) * lerp;
     if (Math.abs(this.player.tileX - this.visualX) < 0.01) this.visualX = this.player.tileX;
     if (Math.abs(this.player.tileY - this.visualY) < 0.01) this.visualY = this.player.tileY;
+
+    // Smoothly interpolate deployed companions along player trail
+    for (let i = 0; i < 2; i++) {
+      const target = this.playerTrail[i] ?? {
+        x: this.player.tileX - (i + 1) * 0.65,
+        y: this.player.tileY,
+      };
+      if (!this.followerVisuals[i]) {
+        this.followerVisuals[i] = { x: target.x, y: target.y };
+      }
+      const fLerp = 1 - Math.exp(-(14 - i * 2) * dt);
+      this.followerVisuals[i].x += (target.x - this.followerVisuals[i].x) * fLerp;
+      this.followerVisuals[i].y += (target.y - this.followerVisuals[i].y) * fLerp;
+    }
 
     if (this.moveCooldown > 0) {
       this.moveCooldown = Math.max(0, this.moveCooldown - dt);
@@ -837,6 +942,8 @@ export class GameEngine {
 
     const prevX = this.player.tileX;
     const prevY = this.player.tileY;
+    this.playerTrail.unshift({ x: prevX, y: prevY });
+    if (this.playerTrail.length > 4) this.playerTrail.length = 4;
     this.player.tileX = nx;
     this.player.tileY = ny;
     this.stepFrame = (this.stepFrame + 1) % 2;
@@ -931,6 +1038,7 @@ export class GameEngine {
           this.player.story.iceFireRefined = true;
           this.player.permBonusHp += 40;
           this.player.permBonusAtk += 6;
+          this.checkAndNotifyNewCompanions();
           recalcStats(this.player, true);
           gainExp(this.player, 300);
           sfx.playRingAbsorb();
@@ -1354,13 +1462,14 @@ export class GameEngine {
     this.pendingAwakening = null;
     this.mode = 'explore';
     syncAutoQuestProgress(this.player);
+    const compNote = this.checkAndNotifyNewCompanions();
     this.unlockMap('forest_outer');
     this.unlockMap('notting_city');
     const soul = getMartialSoulById(this.player.martialSoulId);
     this.showBanner(
       `武魂【${soul?.name ?? ''}】${
         this.player.secondarySoulId ? '（★双生武魂！）' : ''
-      }觉醒完成！请向村中央老村长复命`
+      }觉醒完成！${compNote || '请向村中央老村长复命'}`
     );
     saveGame(this.player);
     this.onUiUpdate();
@@ -1473,7 +1582,9 @@ export class GameEngine {
       roaming.uid,
       roaming.beastId,
       roaming.level,
-      roaming.years
+      roaming.years,
+      undefined,
+      this.player
     );
     this.mode = 'battle';
     this.clearMovement();
@@ -1489,7 +1600,9 @@ export class GameEngine {
       `duel_${opponentId}`,
       def.id,
       def.levelRange[0],
-      def.yearRange[0]
+      def.yearRange[0],
+      undefined,
+      this.player
     );
     this.mode = 'battle';
     this.clearMovement();
@@ -1517,10 +1630,28 @@ export class GameEngine {
       if (!this.player.autoBattle || this.mode !== 'battle' || !this.battle) return;
       if (this.battle.turn !== 'player') return;
       const act = chooseAutoBattleAction(this.player, this.battle);
-      if (act.type === 'guard') this.battleActionGuard();
+      if (act.type === 'fusion') this.battleActionFusion();
+      else if (act.type === 'guard') this.battleActionGuard();
       else if (act.type === 'skill') this.battleActionSkill(act.entry);
       else this.battleActionBasic();
     }, 360);
+  }
+
+  public battleActionFusion(): void {
+    if (!this.battle || this.battle.turn !== 'player') return;
+    if (!canUseFusionSkill(this.battle)) {
+      sfx.playFail();
+      this.onUiUpdate();
+      return;
+    }
+    const ok = performFusionSkill(this.player, this.battle);
+    if (!ok) {
+      sfx.playFail();
+      this.onUiUpdate();
+      return;
+    }
+    sfx.playFusionBurst();
+    this.afterPlayerAction();
   }
 
   public battleActionBasic(): void {
@@ -1611,32 +1742,63 @@ export class GameEngine {
   }
 
   private afterPlayerAction(): void {
-    const b = this.battle;
-    if (!b) return;
+    const activeBattle = this.battle;
+    if (!activeBattle) return;
 
-    if (b.outcome === 'win') {
+    if (activeBattle.outcome === 'win') {
       this.handleBattleVictory();
       return;
     }
 
-    b.turn = 'busy';
+    activeBattle.turn = 'busy';
     this.onUiUpdate();
 
-    window.setTimeout(() => {
-      if (!this.battle || this.mode !== 'battle') return;
-      performEnemyTurn(this.player, this.battle);
-      if (this.battle.outcome === 'win') {
+    const aliveIndices: number[] = [];
+    for (let i = 0; i < activeBattle.companions.length; i++) {
+      if (activeBattle.companions[i].hp > 0) aliveIndices.push(i);
+    }
+
+    const runEnemyStep = () => {
+      if (this.battle !== activeBattle || this.mode !== 'battle' || activeBattle.outcome !== 'none') return;
+      performEnemyTurn(this.player, activeBattle);
+      const outcome = this.battle?.outcome;
+      if (outcome === 'win') {
         this.handleBattleVictory();
         return;
       }
-      if (this.battle.outcome === 'lose') {
+      if (outcome === 'lose') {
         this.handleBattleDefeat();
         return;
       }
       sfx.playHit();
       this.onUiUpdate();
       this.maybeTriggerAutoBattleTurn();
-    }, 420);
+    };
+
+    const runCompanionStep = (step: number) => {
+      if (this.battle !== activeBattle || this.mode !== 'battle' || activeBattle.outcome !== 'none') return;
+      if (step >= aliveIndices.length) {
+        window.setTimeout(runEnemyStep, 320);
+        return;
+      }
+      const res = performCompanionTurn(this.player, activeBattle, aliveIndices[step]);
+      if (res === 'heal') sfx.playHeal();
+      else if (res === 'skill') sfx.playSkill();
+      else if (res === 'basic') sfx.playHit();
+
+      if (this.battle?.outcome === 'win') {
+        this.handleBattleVictory();
+        return;
+      }
+      this.onUiUpdate();
+      window.setTimeout(() => runCompanionStep(step + 1), 240);
+    };
+
+    if (aliveIndices.length > 0) {
+      window.setTimeout(() => runCompanionStep(0), 260);
+    } else {
+      window.setTimeout(runEnemyStep, 420);
+    }
   }
 
   private handleBattleVictory(): void {
@@ -1730,6 +1892,7 @@ export class GameEngine {
 
     const expRes = gainExp(this.player, expGain);
     gainActivePetExp(this.player, expGain);
+    const compNote = this.checkAndNotifyNewCompanions();
     if (expRes.levelsGained > 0) {
       sfx.playLevelUp();
     } else {
@@ -1861,7 +2024,7 @@ export class GameEngine {
       }
 
       this.mode = 'explore';
-      this.showBanner(`切磋获胜！经验 +${expGain}，魂币 +${coinGain}${arenaBonusText}${bountyAlert}`);
+      this.showBanner(`切磋获胜！经验 +${expGain}，魂币 +${coinGain}${arenaBonusText}${bountyAlert}${compNote}`);
       saveGame(this.player);
       this.onUiUpdate();
       return;
@@ -1902,10 +2065,10 @@ export class GameEngine {
     this.mode = 'explore';
     this.showBanner(
       questSync.advanced && questSync.message
-        ? `${questSync.message}${boneText}`
+        ? `${questSync.message}${boneText}${compNote}`
         : `击败${b.beast.def.name}！经验 +${expGain}${firstKillTag}，魂币 +${coinGain}${bonusDropText}${
             expRes.levelsGained > 0 ? `（升至 ${this.player.level} 级！）` : ''
-          }${boneText}${bountyAlert}`
+          }${boneText}${bountyAlert}${compNote}`
     );
     saveGame(this.player);
     this.onUiUpdate();
@@ -1943,10 +2106,11 @@ export class GameEngine {
     if (res.success) {
       sfx.playRingAbsorb();
       const questSync = syncAutoQuestProgress(this.player);
+      const compNote = this.checkAndNotifyNewCompanions();
       this.pendingDrop = null;
       this.mode = 'explore';
       this.showBanner(
-        questSync.advanced && questSync.message ? questSync.message : res.message
+        (questSync.advanced && questSync.message ? questSync.message : res.message) + compNote
       );
     } else {
       sfx.playFail();
@@ -2276,6 +2440,43 @@ export class GameEngine {
       );
     }
 
+    // Draw deployed Party Companions trailing behind player (visual only)
+    const partyIds = this.player.partyCompanionIds ?? [];
+    for (let i = partyIds.length - 1; i >= 0; i--) {
+      const comp = getCompanionById(partyIds[i]);
+      const fv = this.followerVisuals[i];
+      if (!comp || !fv) continue;
+      const fx = Math.floor(fv.x * TILE_SIZE - camX);
+      const fy = Math.floor(fv.y * TILE_SIZE - camY);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(fx + TILE_SIZE / 2, fy + TILE_SIZE - 3, 12, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const cImg = getCompanionSpriteImage(comp.assetKind, comp.assetId);
+      const bobF = Math.sin(this.animTime * 4 + i * 1.4) * 1.4;
+      let cTopY = fy - 10;
+      if (cImg) {
+        const { dw, dh } = this.fitImageBox(cImg, 44, 52);
+        ctx.drawImage(
+          cImg,
+          Math.round(fx + (TILE_SIZE - dw) / 2),
+          Math.round(fy + TILE_SIZE - dh - 2 + bobF),
+          dw,
+          dh
+        );
+        cTopY = Math.round(fy + TILE_SIZE - dh - 4);
+      }
+      this.drawNameplatePill(
+        ctx,
+        fx + TILE_SIZE / 2,
+        cTopY,
+        comp.name,
+        comp.color,
+        'rgba(240, 207, 123, 0.5)'
+      );
+    }
+
     // Draw Player (60fps smoothly interpolated Douluo donghua full-body image)
     const px = Math.floor(this.visualX * TILE_SIZE - camX);
     const py = Math.floor(this.visualY * TILE_SIZE - camY);
@@ -2477,15 +2678,76 @@ export class GameEngine {
       ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
     }
 
-    const playerX = Math.round((84 + b.playerLunge) * S);
-    const playerGroundY = 434;
-    const enemyX = Math.round((234 - b.enemyLunge) * S);
-    const enemyGroundY = b.beast.def.isHuman ? 430 : 416;
+    const hasParty = b.companions.length > 0;
+    const playerX = hasParty
+      ? Math.round(294 + b.playerLunge * S)
+      : Math.round((84 + b.playerLunge) * S);
+    const playerGroundY = hasParty ? 442 : 434;
+    const enemyX = hasParty
+      ? Math.round(594 - b.enemyLunge * S)
+      : Math.round((234 - b.enemyLunge) * S);
+    const enemyGroundY = b.beast.def.isHuman ? 434 : 418;
+
+    // Companion formation slots behind hero (drawn before hero so depth reads cleanly)
+    const compSlots = [
+      { cx: 104, groundY: 384, maxW: 140, maxH: 164 },
+      { cx: 184, groundY: 446, maxW: 144, maxH: 168 },
+    ];
+    b.companions.forEach((comp, idx) => {
+      const slot = compSlots[idx] ?? compSlots[1];
+      const cx = Math.round(slot.cx + comp.lunge * S);
+      const gy = slot.groundY;
+      const alive = comp.hp > 0;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(cx, gy, 48, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (!alive) ctx.globalAlpha = 0.35;
+      else if (comp.flashTimer > 0 && Math.floor(comp.flashTimer * 25) % 2 === 1) ctx.globalAlpha = 0.48;
+
+      const cImg = getCompanionSpriteImage(comp.def.assetKind, comp.def.assetId);
+      const cBob = alive ? Math.sin(this.animTime * 2.8 + idx * 1.3) * 2 : 0;
+      let cTop = gy - slot.maxH;
+      if (cImg) {
+        const { dw, dh } = this.fitImageBox(cImg, slot.maxW, slot.maxH);
+        ctx.drawImage(cImg, Math.round(cx - dw / 2), Math.round(gy - dh + 4 + cBob), dw, dh);
+        cTop = gy - dh;
+      }
+      ctx.restore();
+
+      // Compact HP bar + name pill for each companion
+      const barW = 72;
+      const barX = Math.round(cx - barW / 2);
+      const barY = Math.round(Math.max(150, cTop - 16));
+      const cRatio = Math.max(0, comp.hp / Math.max(1, comp.maxHp));
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 16, 26, 0.85)';
+      ctx.beginPath();
+      ctx.roundRect(barX - 4, barY - 16, barW + 8, 26, 5);
+      ctx.fill();
+      ctx.strokeStyle = alive ? comp.def.color : '#64748b';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = alive ? comp.def.color : '#94a3b8';
+      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(alive ? comp.def.name : `${comp.def.name}(退场)`, cx, barY - 5);
+      ctx.fillStyle = '#242236';
+      ctx.fillRect(barX, barY, barW, 6);
+      if (alive && cRatio > 0) {
+        ctx.fillStyle = cRatio > 0.35 ? '#4ade80' : '#f59e0b';
+        ctx.fillRect(barX, barY, Math.max(3, Math.round(barW * cRatio)), 6);
+      }
+      ctx.restore();
+    });
 
     // Ground shadows
     ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
     ctx.beginPath();
-    ctx.ellipse(playerX, playerGroundY, 76, 18, 0, 0, Math.PI * 2);
+    ctx.ellipse(playerX, playerGroundY, hasParty ? 64 : 76, 16, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
     ctx.ellipse(enemyX, enemyGroundY, 88, 20, 0, 0, Math.PI * 2);
@@ -2524,21 +2786,21 @@ export class GameEngine {
       drawMartialSoulManifest(
         ctx,
         this.player.martialSoulId,
-        playerX - 96,
-        228,
+        hasParty ? playerX - 36 : playerX - 96,
+        hasParty ? 204 : 228,
         this.animTime,
         hasPossess,
-        2.3
+        hasParty ? 1.85 : 2.3
       );
       if (this.player.secondarySoulId) {
         drawMartialSoulManifest(
           ctx,
           this.player.secondarySoulId,
-          playerX + 82,
-          220,
+          hasParty ? playerX + 62 : playerX + 82,
+          hasParty ? 198 : 220,
           this.animTime + 1.2,
           hasPossess,
-          2.1
+          hasParty ? 1.75 : 2.1
         );
       }
     }
@@ -2579,7 +2841,7 @@ export class GameEngine {
     const bob = Math.sin(this.animTime * 2.4) * 2.5;
     const heroImg = getHeroSpriteImage(this.player.avatarId);
     if (heroImg) {
-      const { dw, dh } = this.fitImageBox(heroImg, 210, 246);
+      const { dw, dh } = this.fitImageBox(heroImg, hasParty ? 186 : 210, hasParty ? 218 : 246);
       ctx.drawImage(
         heroImg,
         Math.round(playerX - dw / 2),
@@ -2597,7 +2859,15 @@ export class GameEngine {
     if (this.player.activePetUid) {
       const pet = this.player.pets.find((p) => p.uid === this.player.activePetUid);
       if (pet) {
-        drawPetCompanion(ctx, pet.spriteId, pet.color, playerX - 116, 376, this.animTime, 2.2);
+        drawPetCompanion(
+          ctx,
+          pet.spriteId,
+          pet.color,
+          hasParty ? 248 : playerX - 116,
+          hasParty ? 244 : 376,
+          this.animTime,
+          hasParty ? 1.8 : 2.2
+        );
       }
     }
 
@@ -2674,7 +2944,7 @@ export class GameEngine {
     }
     ctx.restore();
 
-    if (isEnemyTelegraphingHeavy(b) && b.turn === 'player') {
+    if (isEnemyTelegraphingHeavy(b) && b.turn === 'player' && !b.cutIn) {
       const warnPulse = 0.78 + Math.sin(this.animTime * 8) * 0.22;
       ctx.save();
       ctx.fillStyle = `rgba(185, 28, 28, ${warnPulse * 0.9})`;
@@ -2745,85 +3015,114 @@ export class GameEngine {
     ctx.fillText(`生命 HP  ${b.beast.hp} / ${b.beast.maxHp}`, 446, 89);
     ctx.restore();
 
-    // Top-left Player Classical Plate + Soul Resonance Bar
+    // Top-left Player Classical Plate + Soul Resonance Bar + Fusion Gauge
     const title = getTitleByLevel(this.player.level, this.player.rings.length);
     const pHpRatio = Math.max(0, this.player.hp / Math.max(1, this.player.maxHp));
     const pMpRatio = Math.max(0, this.player.mp / Math.max(1, this.player.maxMp));
     const resCount = b.soulResonance ?? 0;
     const resReady = resCount >= 3;
+    const fusionReady = canUseFusionSkill(b);
     ctx.save();
     ctx.fillStyle = 'rgba(15, 16, 26, 0.9)';
     ctx.beginPath();
-    ctx.roundRect(16, 16, 348, 108, 10);
+    ctx.roundRect(16, 14, 354, 122, 10);
     ctx.fill();
-    ctx.strokeStyle = resReady ? '#fde047' : '#d4a84f';
-    ctx.lineWidth = resReady ? 2.5 : 2;
+    ctx.strokeStyle = fusionReady ? '#f97316' : resReady ? '#fde047' : '#d4a84f';
+    ctx.lineWidth = fusionReady || resReady ? 2.5 : 2;
     ctx.stroke();
 
     ctx.fillStyle = '#fde68a';
-    ctx.font = 'bold 17px "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`${this.player.name} · ${title}`, 30, 40);
+    ctx.font = 'bold 16px "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
+    ctx.fillText(`${this.player.name} · ${title}`, 30, 36);
 
     ctx.fillStyle = '#242236';
     ctx.beginPath();
-    ctx.roundRect(30, 50, 152, 11, 5);
-    ctx.roundRect(194, 50, 152, 11, 5);
+    ctx.roundRect(30, 45, 154, 10, 5);
+    ctx.roundRect(198, 45, 154, 10, 5);
     ctx.fill();
 
     ctx.fillStyle = '#ef4444';
     if (pHpRatio > 0) {
       ctx.beginPath();
-      ctx.roundRect(30, 50, Math.max(6, Math.round(152 * pHpRatio)), 11, 5);
+      ctx.roundRect(30, 45, Math.max(6, Math.round(154 * pHpRatio)), 10, 5);
       ctx.fill();
     }
     ctx.fillStyle = '#0ea5e9';
     if (pMpRatio > 0) {
       ctx.beginPath();
-      ctx.roundRect(194, 50, Math.max(6, Math.round(152 * pMpRatio)), 11, 5);
+      ctx.roundRect(198, 45, Math.max(6, Math.round(154 * pMpRatio)), 10, 5);
       ctx.fill();
     }
 
     ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 12px monospace';
-    ctx.fillText(`HP ${this.player.hp}/${this.player.maxHp}`, 30, 79);
-    ctx.fillText(`MP ${this.player.mp}/${this.player.maxMp}`, 194, 79);
+    ctx.font = 'bold 11px monospace';
+    ctx.fillText(`HP ${this.player.hp}/${this.player.maxHp}`, 30, 71);
+    ctx.fillText(`MP ${this.player.mp}/${this.player.maxMp}`, 198, 71);
 
     // Soul Resonance Crystals (0/3 .. 3/3)
     const canBurstNow = resReady && this.player.rings.length > 0;
     ctx.fillStyle = resReady ? '#fde047' : '#cbd5e1';
-    ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+    ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
     ctx.fillText(
       canBurstNow
         ? '★ 真身联动就绪！释放魂环技引爆'
         : resReady
-          ? '共鸣 3/3（获首环后即可引爆真身）'
+          ? '共鸣 3/3（获首环后引爆真身）'
           : `武魂共鸣 ${resCount}/3`,
       102,
-      107
+      95
     );
     for (let i = 0; i < 3; i++) {
       const cx = 42 + i * 20;
-      const cy = 103;
+      const cy = 91;
       const lit = i < resCount;
       ctx.beginPath();
-      ctx.arc(cx, cy, 6.5, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
       ctx.fillStyle = lit ? (soul?.color ?? '#facc15') : '#29273a';
       if (lit) {
         ctx.shadowColor = soul?.color ?? '#facc15';
-        ctx.shadowBlur = resReady ? 12 : 6;
+        ctx.shadowBlur = resReady ? 10 : 5;
       } else {
         ctx.shadowBlur = 0;
       }
       ctx.fill();
       ctx.shadowBlur = 0;
       ctx.strokeStyle = lit ? '#fef08a' : '#64748b';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
     }
+
+    // Fusion Energy Gauge (0..100%)
+    const fPct = Math.max(0, Math.min(100, b.fusionEnergy ?? 0));
+    const fBarW = 216;
+    ctx.fillStyle = fusionReady ? '#fde047' : '#fdba74';
+    ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+    ctx.fillText(b.activeFusionDef ? '融合度' : '单人作战', 30, 118);
+    ctx.fillStyle = '#242236';
+    ctx.beginPath();
+    ctx.roundRect(82, 109, fBarW, 10, 5);
+    ctx.fill();
+    if (fPct > 0) {
+      const fg = ctx.createLinearGradient(82, 0, 82 + fBarW, 0);
+      fg.addColorStop(0, '#f97316');
+      fg.addColorStop(1, '#fde047');
+      ctx.fillStyle = fg;
+      if (fusionReady) {
+        ctx.shadowColor = '#facc15';
+        ctx.shadowBlur = 10;
+      }
+      ctx.beginPath();
+      ctx.roundRect(82, 109, Math.max(6, Math.round(fBarW * (fPct / 100))), 10, 5);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    ctx.fillStyle = fusionReady ? '#fde047' : '#f8fafc';
+    ctx.font = 'bold 11px monospace';
+    ctx.fillText(fusionReady ? 'MAX!' : `${fPct}%`, 306, 118);
     ctx.restore();
 
     // Bespoke 9-type Skill VFX animations
-    const playerPos = { x: playerX, y: playerGroundY - 120 };
+    const playerPos = { x: playerX, y: playerGroundY - 115 };
     const enemyPos = { x: enemyX, y: enemyGroundY - 108 };
     for (const anim of b.vfxAnims) {
       renderBattleVfxAnim(ctx, anim, playerPos, enemyPos);
@@ -2843,15 +3142,22 @@ export class GameEngine {
     }
     ctx.restore();
 
-    // Douluo "亮环喊招" Diagonal Cut-In Banner (drawn above damage numbers so calligraphy stays crisp)
+    // Douluo "亮环喊招" / Dual-Portrait Fusion Cut-In Banner (drawn above damage numbers)
     if (b.cutIn) {
+      const p1 = b.cutIn.primaryPortrait
+        ? getCompanionPortraitImage(b.cutIn.primaryPortrait.kind, b.cutIn.primaryPortrait.id)
+        : getAvatarPortraitImage(this.player.avatarId);
+      const p2 = b.cutIn.secondaryPortrait
+        ? getCompanionPortraitImage(b.cutIn.secondaryPortrait.kind, b.cutIn.secondaryPortrait.id)
+        : null;
       renderBattleCutIn(
         ctx,
         b.cutIn,
-        getAvatarPortraitImage(this.player.avatarId),
+        p1,
         soul?.color ?? '#fde047',
         VIEWPORT_W,
-        VIEWPORT_H
+        VIEWPORT_H,
+        p2
       );
     }
 

@@ -1623,6 +1623,175 @@ kbd {
   box-shadow: 0 0 10px rgba(250, 204, 21, 0.45);
 }
 
+.resonance-ready {
+  border-color: #fde047 !important;
+  background: linear-gradient(135deg, #3b2a14, #1e182e) !important;
+  color: #fef08a !important;
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.45);
+}
+
+.hud-squad-strip {
+  font-size: 10px;
+  line-height: 1.35;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(212, 168, 79, 0.4);
+  border-radius: 5px;
+  padding: 2px 6px;
+  margin-bottom: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-squad-strip:hover {
+  border-color: var(--gold);
+  background: rgba(245, 158, 11, 0.22);
+}
+
+.party-modal {
+  max-width: 600px;
+}
+
+.party-formation-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.party-slot-card {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1.5px solid #475569;
+  border-radius: 8px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.party-slot-card.hero {
+  border-color: var(--gold);
+}
+
+.party-slot-card.empty {
+  border-style: dashed;
+  justify-content: center;
+  min-height: 92px;
+  opacity: 0.7;
+}
+
+.party-slot-img {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid rgba(240, 207, 123, 0.65);
+}
+
+.party-slot-plus {
+  font-size: 22px;
+  color: #64748b;
+  line-height: 1;
+}
+
+.party-slot-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fef3c7;
+}
+
+.party-slot-tag {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.fusion-preview-box {
+  background: linear-gradient(135deg, rgba(66, 28, 18, 0.88), rgba(24, 18, 36, 0.92));
+  border: 1.5px solid #f59e0b;
+  border-radius: 7px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+}
+
+.fusion-preview-box.empty {
+  background: rgba(15, 23, 42, 0.65);
+  border-color: #475569;
+}
+
+.fusion-preview-title {
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fusion-preview-sub {
+  font-size: 10px;
+  font-weight: 400;
+  color: #cbd5e1;
+}
+
+.fusion-preview-desc {
+  font-size: 11px;
+  color: #e2e8f0;
+  margin-top: 2px;
+}
+
+.party-roster-list {
+  max-height: 210px;
+}
+
+.party-roster-img {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid rgba(240, 207, 123, 0.55);
+  flex-shrink: 0;
+}
+
+.bat-fusion-btn {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #9a3412;
+  background: linear-gradient(90deg, rgba(67, 20, 7, 0.85), rgba(30, 20, 36, 0.9));
+  color: #fdba74;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bat-fusion-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.bat-fusion-btn.fusion-ready {
+  border-color: #fde047;
+  background: linear-gradient(90deg, #b91c1c, #d97706, #b91c1c);
+  color: #fffbeb;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.65);
+  animation: fusionPulse 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes fusionPulse {
+  from { filter: brightness(1); }
+  to { filter: brightness(1.18); }
+}
+
+.battle-btn-grid.six .bat-btn {
+  padding: 5px 6px;
+}
+
 @media (max-width: 920px) {
   .game-layout {
     grid-template-columns: 1fr;

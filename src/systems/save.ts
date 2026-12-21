@@ -1,3 +1,4 @@
+import { getCompanionById, syncUnlockedCompanions } from '../data/companions';
 import { AvatarId, MainQuestStepId, PlayerState } from '../types';
 import { expForLevel, recalcStats } from './progression';
 import { createInitialStory } from './quest';
@@ -66,6 +67,8 @@ export function createInitialPlayer(
     unlockedMaps: ['village'],
     towerFloor: 0,
     autoBattle: false,
+    unlockedCompanions: [],
+    partyCompanionIds: [],
   };
 }
 
@@ -127,7 +130,16 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
         : ['village'],
     towerFloor: typeof parsed.towerFloor === 'number' ? parsed.towerFloor : 0,
     autoBattle: Boolean(parsed.autoBattle),
+    unlockedCompanions: Array.isArray(parsed.unlockedCompanions)
+      ? parsed.unlockedCompanions.filter((id) => Boolean(getCompanionById(id)))
+      : [],
+    partyCompanionIds: Array.isArray(parsed.partyCompanionIds)
+      ? parsed.partyCompanionIds
+          .filter((id) => Boolean(getCompanionById(id)))
+          .slice(0, 2)
+      : [],
   };
+  syncUnlockedCompanions(merged);
   recalcStats(merged, false);
   return merged;
 }

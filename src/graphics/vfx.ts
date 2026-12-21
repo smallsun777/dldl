@@ -106,26 +106,75 @@ export function renderBattleVfxAnim(
     }
 
     case 'hammer': {
-      // Colossal descending spiritual hammer phantom + ground shockwave
+      // Ornate descending Douluo spiritual warhammer + shockwave ring + rune core
       const impactT = Math.min(1, t / 0.42);
-      const waveT = Math.max(0, (t - 0.35) / 0.65);
-      const hammerY = pos.y - 230 * (1 - impactT * impactT) - 24;
+      const waveT = Math.max(0, (t - 0.32) / 0.68);
+      const hammerY = pos.y - 210 * (1 - impactT * impactT) - 18;
+      const hw = 52 * burstScale;
+      const hh = 32 * burstScale;
 
       ctx.save();
       ctx.translate(pos.x, hammerY);
-      ctx.rotate(-0.42 + impactT * 0.52);
-      ctx.shadowColor = '#ef4444';
+      ctx.rotate(-0.42 + impactT * 0.5);
+      ctx.globalAlpha = fade * (anim.isBurst ? 0.88 : 0.84);
+      ctx.shadowColor = anim.isBurst ? '#f59e0b' : '#ef4444';
       ctx.shadowBlur = 22;
-      ctx.fillStyle = anim.isBurst ? 'rgba(250, 204, 21, 0.9)' : 'rgba(239, 68, 68, 0.85)';
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 3;
-      // Handle
-      ctx.fillRect(-6, -18, 12, 95);
-      // Hammer head
+
+      // Ornate metallic shaft + pommel
+      const shaftG = ctx.createLinearGradient(-6, 0, 6, 0);
+      shaftG.addColorStop(0, '#78350f');
+      shaftG.addColorStop(0.5, '#fde68a');
+      shaftG.addColorStop(1, '#78350f');
+      ctx.fillStyle = shaftG;
+      ctx.fillRect(-5, -18, 10, 96);
       ctx.beginPath();
-      ctx.roundRect(-52 * burstScale, -68 * burstScale, 104 * burstScale, 58 * burstScale, 10);
+      ctx.arc(0, 82, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Beveled octagonal hammer head (replaces plain rectangle)
+      const headG = ctx.createLinearGradient(-hw, -hh - 28, hw, hh - 28);
+      if (anim.isBurst) {
+        headG.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
+        headG.addColorStop(0.45, 'rgba(245, 158, 11, 0.85)');
+        headG.addColorStop(1, 'rgba(180, 83, 9, 0.88)');
+      } else {
+        headG.addColorStop(0, 'rgba(248, 113, 113, 0.9)');
+        headG.addColorStop(0.5, 'rgba(185, 28, 28, 0.85)');
+        headG.addColorStop(1, 'rgba(127, 29, 29, 0.9)');
+      }
+      ctx.fillStyle = headG;
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.82, -hh - 36);
+      ctx.lineTo(hw * 0.82, -hh - 36);
+      ctx.lineTo(hw, -hh * 0.45 - 36);
+      ctx.lineTo(hw, hh * 0.45 - 36);
+      ctx.lineTo(hw * 0.82, hh - 36);
+      ctx.lineTo(-hw * 0.82, hh - 36);
+      ctx.lineTo(-hw, hh * 0.45 - 36);
+      ctx.lineTo(-hw, -hh * 0.45 - 36);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
+
+      // Engraved center bands & glowing diamond rune core
+      ctx.strokeStyle = 'rgba(255, 251, 235, 0.72)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.45, -hh - 35);
+      ctx.lineTo(-hw * 0.45, hh - 37);
+      ctx.moveTo(hw * 0.45, -hh - 35);
+      ctx.lineTo(hw * 0.45, hh - 37);
+      ctx.stroke();
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath();
+      ctx.moveTo(0, -52);
+      ctx.lineTo(13 * burstScale, -36);
+      ctx.lineTo(0, -20);
+      ctx.lineTo(-13 * burstScale, -36);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
 
       if (waveT > 0) {
@@ -329,6 +378,7 @@ export function renderBattleVfxAnim(
 
 /**
  * Renders the iconic Douluo Dalu diagonal "亮环喊招" cut-in banner.
+ * Supports dual-portrait layout for Martial Soul Fusion skills (武魂融合技).
  */
 export function renderBattleCutIn(
   ctx: CanvasRenderingContext2D,
@@ -336,59 +386,114 @@ export function renderBattleCutIn(
   portraitImg: HTMLImageElement | null,
   soulColor: string,
   viewportW: number,
-  viewportH: number
+  viewportH: number,
+  secondaryPortraitImg: HTMLImageElement | null = null
 ): void {
   const t = Math.max(0, Math.min(1, cutIn.elapsed / Math.max(0.01, cutIn.duration)));
   const enter = easeOutCubic(Math.min(1, t / 0.18));
   const exit = t > 0.76 ? 1 - (t - 0.76) / 0.24 : 1;
   const alpha = Math.min(enter, exit);
+  const isFusion = Boolean(cutIn.isFusion);
+  const isDual = isFusion && Boolean(secondaryPortraitImg);
 
   ctx.save();
 
-  // Cinematic dark spotlight scrim for Resonance Burst or strong ring skills
-  const scrimAlpha = (cutIn.isResonanceBurst ? 0.56 : 0.28) * alpha;
+  // Cinematic dark spotlight scrim for Resonance Burst / Fusion / strong ring skills
+  const scrimAlpha = (isFusion ? 0.62 : cutIn.isResonanceBurst ? 0.56 : 0.28) * alpha;
   ctx.fillStyle = `rgba(6, 8, 16, ${scrimAlpha})`;
   ctx.fillRect(0, 0, viewportW, viewportH);
 
-  // Banner position between top HP plates (y<=124) and lower half fighters
-  const bannerY = 132;
-  const bannerH = cutIn.isResonanceBurst ? 86 : 74;
+  // Banner clears the expanded top-left player plate (y=14..136)
+  const bannerY = 142;
+  const bannerH = isFusion ? 88 : cutIn.isResonanceBurst ? 84 : 74;
   const slideX = (1 - enter) * -280 + (1 - exit) * 120;
 
   ctx.translate(slideX, 0);
   ctx.globalAlpha = alpha;
 
   // Diagonal swept backdrop strip
-  const bg = ctx.createLinearGradient(0, bannerY, viewportW * 0.85, bannerY + bannerH);
-  bg.addColorStop(0, 'rgba(12, 14, 26, 0.96)');
-  bg.addColorStop(0.58, cutIn.isResonanceBurst ? 'rgba(66, 36, 12, 0.94)' : 'rgba(20, 26, 48, 0.92)');
-  bg.addColorStop(1, 'rgba(12, 14, 26, 0)');
+  const bg = ctx.createLinearGradient(0, bannerY, viewportW * 0.9, bannerY + bannerH);
+  if (isFusion) {
+    bg.addColorStop(0, 'rgba(88, 22, 22, 0.95)');
+    bg.addColorStop(0.55, 'rgba(120, 62, 12, 0.92)');
+    bg.addColorStop(1, 'rgba(12, 14, 26, 0)');
+  } else {
+    bg.addColorStop(0, 'rgba(12, 14, 26, 0.96)');
+    bg.addColorStop(0.58, cutIn.isResonanceBurst ? 'rgba(66, 36, 12, 0.94)' : 'rgba(20, 26, 48, 0.92)');
+    bg.addColorStop(1, 'rgba(12, 14, 26, 0)');
+  }
 
   ctx.fillStyle = bg;
   ctx.beginPath();
   ctx.moveTo(0, bannerY);
-  ctx.lineTo(viewportW * 0.9, bannerY);
-  ctx.lineTo(viewportW * 0.82, bannerY + bannerH);
+  ctx.lineTo(viewportW * 0.92, bannerY);
+  ctx.lineTo(viewportW * 0.84, bannerY + bannerH);
   ctx.lineTo(0, bannerY + bannerH);
   ctx.closePath();
   ctx.fill();
 
   // Glowing top & bottom border accent lines
-  const accent = cutIn.isResonanceBurst ? '#fde047' : cutIn.accentColor || soulColor;
+  const accent = isFusion || cutIn.isResonanceBurst ? '#fde047' : cutIn.accentColor || soulColor;
   ctx.strokeStyle = accent;
-  ctx.shadowColor = accent;
-  ctx.shadowBlur = cutIn.isResonanceBurst ? 18 : 10;
-  ctx.lineWidth = cutIn.isResonanceBurst ? 3.5 : 2.5;
+  ctx.shadowColor = isFusion ? '#f97316' : accent;
+  ctx.shadowBlur = isFusion || cutIn.isResonanceBurst ? 20 : 10;
+  ctx.lineWidth = isFusion || cutIn.isResonanceBurst ? 3.5 : 2.5;
   ctx.beginPath();
   ctx.moveTo(0, bannerY);
-  ctx.lineTo(viewportW * 0.9, bannerY);
+  ctx.lineTo(viewportW * 0.92, bannerY);
   ctx.moveTo(0, bannerY + bannerH);
-  ctx.lineTo(viewportW * 0.82, bannerY + bannerH);
+  ctx.lineTo(viewportW * 0.84, bannerY + bannerH);
   ctx.stroke();
   ctx.shadowBlur = 0;
 
-  // Portrait medallion clipped inside the banner left side
-  if (portraitImg) {
+  // Portrait medallions clipped inside the banner left side
+  let textX = 34;
+  if (isDual && portraitImg && secondaryPortraitImg) {
+    // Primary portrait (left)
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(12, bannerY + 2);
+    ctx.lineTo(124, bannerY + 2);
+    ctx.lineTo(108, bannerY + bannerH - 2);
+    ctx.lineTo(12, bannerY + bannerH - 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(portraitImg, 10, bannerY - 12, 122, 122);
+    ctx.restore();
+
+    // Secondary portrait (right)
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(122, bannerY + 2);
+    ctx.lineTo(222, bannerY + 2);
+    ctx.lineTo(206, bannerY + bannerH - 2);
+    ctx.lineTo(106, bannerY + bannerH - 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(secondaryPortraitImg, 106, bannerY - 12, 122, 122);
+    ctx.restore();
+
+    // Glowing diagonal lightning seam between dual portraits
+    ctx.save();
+    ctx.strokeStyle = '#fef08a';
+    ctx.shadowColor = '#f97316';
+    ctx.shadowBlur = 14;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(123, bannerY + 2);
+    ctx.lineTo(112, bannerY + bannerH * 0.42);
+    ctx.lineTo(119, bannerY + bannerH * 0.56);
+    ctx.lineTo(107, bannerY + bannerH - 2);
+    ctx.stroke();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(222, bannerY + 2);
+    ctx.lineTo(206, bannerY + bannerH - 2);
+    ctx.stroke();
+    ctx.restore();
+    textX = 232;
+  } else if (portraitImg) {
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(14, bannerY + 2);
@@ -406,10 +511,10 @@ export function renderBattleCutIn(
     ctx.moveTo(132, bannerY + 2);
     ctx.lineTo(116, bannerY + bannerH - 2);
     ctx.stroke();
+    textX = 148;
   }
 
-  // Label ("第一魂技 · ★蓝银深度联动")
-  const textX = portraitImg ? 148 : 34;
+  // Label ("第一魂技 · ★蓝银深度联动" or "★ 武魂融合技 · 戴沐白 × 朱竹清")
   ctx.fillStyle = accent;
   ctx.font = 'bold 14px "Microsoft YaHei", sans-serif';
   ctx.textBaseline = 'middle';
@@ -419,10 +524,12 @@ export function renderBattleCutIn(
   ctx.fillStyle = '#fffbeb';
   ctx.strokeStyle = 'rgba(10, 8, 18, 0.9)';
   ctx.lineWidth = 4;
-  ctx.font = cutIn.isResonanceBurst
-    ? 'bold 34px "STKaiti", "KaiTi", "Songti SC", serif'
-    : 'bold 28px "STKaiti", "KaiTi", "Songti SC", serif';
-  const titleText = `${cutIn.skillName}${cutIn.isResonanceBurst ? '！' : ''}`;
+  ctx.font = isFusion
+    ? 'bold 36px "STKaiti", "KaiTi", "Songti SC", serif'
+    : cutIn.isResonanceBurst
+      ? 'bold 34px "STKaiti", "KaiTi", "Songti SC", serif'
+      : 'bold 28px "STKaiti", "KaiTi", "Songti SC", serif';
+  const titleText = `${cutIn.skillName}${isFusion || cutIn.isResonanceBurst ? '！' : ''}`;
   ctx.strokeText(titleText, textX, bannerY + bannerH * 0.7);
   ctx.fillText(titleText, textX, bannerY + bannerH * 0.7);
 

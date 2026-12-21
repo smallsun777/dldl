@@ -152,6 +152,16 @@ class SoundEngine {
     });
   }
 
+  playFusionBurst(): void {
+    // Dramatic low resonant swell + 7-note ascending D-pentatonic fanfare chord
+    this.beep(73.42, 0.55, 'sawtooth', 0.1, 0);
+    this.beep(146.83, 0.45, 'triangle', 0.09, 0.06);
+    const fanfare = [293.66, 369.99, 440.0, 493.88, 587.33, 739.99, 880.0];
+    fanfare.forEach((n, idx) => {
+      this.beep(n, 0.32, idx >= 5 ? 'sine' : 'triangle', 0.085, 0.08 + idx * 0.055);
+    });
+  }
+
   playHeal(): void {
     this.beep(523, 0.08, 'sine', 0.08, 0);
     this.beep(659, 0.08, 'sine', 0.08, 0.08);

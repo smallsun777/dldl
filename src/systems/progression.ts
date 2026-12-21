@@ -1,3 +1,4 @@
+import { getPartyPassiveTotals } from '../data/companions';
 import { getGearEffectiveStats } from '../data/equipment';
 import { getMartialSoulById } from '../data/martialSouls';
 import { getSoulBoneById, SOUL_BONES } from '../data/soulBones';
@@ -134,6 +135,7 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
   const soul = getMartialSoulById(player.martialSoulId);
   const bones = getEquippedBoneTotals(player);
   const gear = getEquippedGearTotals(player);
+  const party = getPartyPassiveTotals(player);
   const alloc = player.allocStats ?? { str: 0, vit: 0, agi: 0, spi: 0 };
   const permHp = player.permBonusHp ?? 0;
   const permAtk = player.permBonusAtk ?? 0;
@@ -146,12 +148,12 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
   const allocCrit = alloc.agi * 0.006;
 
   if (!soul) {
-    player.maxHp = 90 + permHp + bones.hp + gear.hp + allocHp;
+    player.maxHp = Math.round((90 + permHp + bones.hp + gear.hp + allocHp) * (1 + party.hpPct));
     player.maxMp = 50 + bones.mp + gear.mp + allocMp;
-    player.baseAtk = 10 + permAtk + bones.atk + gear.atk + allocAtk;
-    player.baseDef = 7 + bones.def + gear.def + allocDef;
+    player.baseAtk = Math.round((10 + permAtk + bones.atk + gear.atk + allocAtk) * (1 + party.atkPct));
+    player.baseDef = Math.round((7 + bones.def + gear.def + allocDef) * (1 + party.defPct));
     player.baseSpd = 10 + bones.spd + gear.spd + allocSpd;
-    player.critRate = Math.min(0.75, 0.05 + bones.crit + allocCrit);
+    player.critRate = Math.min(0.8, 0.05 + bones.crit + allocCrit + party.crit);
     player.expToNext = expForLevel(player.level);
     if (fullRestore) {
       player.hp = player.maxHp;
@@ -176,13 +178,14 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
   const rankBonusDef = player.rings.length * 4;
 
   player.maxHp = Math.round(
-    (soul.baseStats.hp + lvSteps * soul.growthPerLevel.hp) * twinMult +
+    ((soul.baseStats.hp + lvSteps * soul.growthPerLevel.hp) * twinMult +
       rankBonusHp +
       ringYearBonus * 3 +
       permHp +
       bones.hp +
       gear.hp +
-      allocHp
+      allocHp) *
+      (1 + party.hpPct)
   );
   player.maxMp = Math.round(
     (soul.baseStats.mp + lvSteps * soul.growthPerLevel.mp) * twinMult +
@@ -193,21 +196,23 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
       allocMp
   );
   player.baseAtk = Math.round(
-    (soul.baseStats.atk + lvSteps * soul.growthPerLevel.atk) * twinMult +
+    ((soul.baseStats.atk + lvSteps * soul.growthPerLevel.atk) * twinMult +
       rankBonusAtk +
       ringYearBonus * 0.55 +
       permAtk +
       bones.atk +
       gear.atk +
-      allocAtk
+      allocAtk) *
+      (1 + party.atkPct)
   );
   player.baseDef = Math.round(
-    (soul.baseStats.def + lvSteps * soul.growthPerLevel.def) * twinMult +
+    ((soul.baseStats.def + lvSteps * soul.growthPerLevel.def) * twinMult +
       rankBonusDef +
       ringYearBonus * 0.35 +
       bones.def +
       gear.def +
-      allocDef
+      allocDef) *
+      (1 + party.defPct)
   );
   player.baseSpd = Math.round(
     (soul.baseStats.spd + lvSteps * soul.growthPerLevel.spd) * twinMult +
@@ -217,8 +222,8 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
       allocSpd
   );
   player.critRate = Math.min(
-    0.75,
-    soul.baseStats.crit + player.rings.length * 0.02 + bones.crit + allocCrit
+    0.8,
+    soul.baseStats.crit + player.rings.length * 0.02 + bones.crit + allocCrit + party.crit
   );
   player.expToNext = expForLevel(player.level);
 
