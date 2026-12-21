@@ -2,6 +2,7 @@ import { sfx } from '../audio/sfx';
 import {
   COMPANIONS,
   getCompanionById,
+  getConfiguredPartyIds,
   resolveActiveFusionSkill,
 } from '../data/companions';
 import {
@@ -302,10 +303,9 @@ export class UIManager {
       .map((id) => getCompanionById(id)?.name)
       .filter(Boolean);
     const activeFusion = resolveActiveFusionSkill(p);
-    const squadLine =
-      deployedNames.length > 0
-        ? `小队：${deployedNames.join(' · ')}${activeFusion ? ` · ★${activeFusion.def.name}` : ''}`
-        : '小队：未上阵（点击顶部【👥 小队】编队）';
+    const squadLine = p.partyEnabled
+      ? `👥 小队同行：${deployedNames.join(' · ')}${activeFusion ? ` · ★${activeFusion.def.name}` : ''}`
+      : '🚶 单人独行（打Boss可临时召援 · 点此切小队）';
 
     const bagQuickIds = ['hp_potion', 'mp_potion', 'exp_pill', 'heart_pill', 'soul_seal', 'enhance_stone'];
     const bagHtml = bagQuickIds
@@ -748,6 +748,65 @@ export class UIManager {
       return;
     }
 
+    if (mode === 'battle_prep' && this.engine.pendingBattlePrep) {
+      this.overlayEl.classList.remove('battle-dock');
+      const prep = this.engine.pendingBattlePrep;
+      const p = this.engine.player;
+      const presetIds = getConfiguredPartyIds(p);
+      const presetComps = presetIds
+        .map((id) => getCompanionById(id))
+        .filter((c): c is NonNullable<typeof c> => Boolean(c));
+      const fusion = resolveActiveFusionSkill(p, presetIds);
+
+      const squadChips = presetComps
+        .map(
+          (c) => `
+          <div class="prep-comp-chip" style="border-color:${c.color}">
+            <img class="party-roster-img" src="${getCompanionPortraitUrl(c.assetKind, c.assetId)}" alt="${c.name}" />
+            <div>
+              <div style="color:${c.color};font-weight:700;font-size:12px;">${c.name}</div>
+              <div style="font-size:10px;color:#cbd5e1;">${c.soulType} · ${c.martialSoulName}</div>
+            </div>
+          </div>`
+        )
+        .join('');
+
+      this.overlayEl.innerHTML = `
+        <div class="modal-card prep-modal">
+          <div class="modal-eyebrow">战前抉择 · 首领 / 强敌挑战</div>
+          <div class="prep-boss-box">
+            <div class="prep-boss-title">${this.escapeHtml(prep.title)}</div>
+            <div class="prep-boss-sub">${this.escapeHtml(prep.subtitle)}</div>
+          </div>
+          <div class="qb-section-title">是否召唤预设小队临时助战？（仅限本场战斗，结束后恢复单人独行）</div>
+          <div class="prep-squad-row">${squadChips}</div>
+          ${
+            fusion
+              ? `<div class="fusion-preview-box" style="border-color:${fusion.def.accentColor};margin-bottom:4px;">
+                  <div class="fusion-preview-desc">可释放武魂融合技：<strong style="color:${fusion.def.accentColor}">★ ${fusion.def.name}</strong>（${fusion.def.subtitle}）</div>
+                </div>`
+              : ''
+          }
+          <div class="modal-actions">
+            <button id="btn-prep-cancel" class="btn-secondary">暂不交手</button>
+            <button id="btn-prep-solo" class="btn-secondary">⚔ 单人迎战</button>
+            <button id="btn-prep-party" class="btn-primary">👥 召唤小队助战（仅本场）</button>
+          </div>
+        </div>
+      `;
+
+      this.overlayEl.querySelector('#btn-prep-cancel')?.addEventListener('click', () => {
+        this.engine.cancelBattlePrep();
+      });
+      this.overlayEl.querySelector('#btn-prep-solo')?.addEventListener('click', () => {
+        this.engine.confirmBattlePrep(false);
+      });
+      this.overlayEl.querySelector('#btn-prep-party')?.addEventListener('click', () => {
+        this.engine.confirmBattlePrep(true);
+      });
+      return;
+    }
+
     if (mode === 'party') {
       this.overlayEl.classList.remove('battle-dock');
       const p = this.engine.player;
@@ -821,18 +880,32 @@ export class UIManager {
       this.overlayEl.innerHTML = `
         <div class="modal-card quests-modal party-modal">
           <div class="shop-header">
-            <span>👥 史莱克小队 · 伙伴编队与武魂融合技</span>
+            <span>👥 史莱克小队 · 预设编队与出行模式</span>
             <span class="coins-pill"><span class="coin-dot">币</span> ${p.coins} 魂币</span>
+          </div>
+          <div class="party-mode-bar ${p.partyEnabled ? 'on' : ''}">
+            <span>${
+              p.partyEnabled
+                ? '👥 当前：常驻小队同行（大地图跟随 + 全程参战）'
+                : '🚶 当前：单人独行（打 Boss / 强敌时可选召唤小队）'
+            }</span>
+            <button id="btn-toggle-party-mode" class="btn-claim-bounty">${
+              p.partyEnabled ? '切换为单人独行' : '切换为常驻组队'
+            }</button>
           </div>
           <div class="party-formation-row">${slotsHtml}</div>
           ${fusionHtml}
-          <div class="qb-section-title">可招募伙伴名录（${(p.unlockedCompanions ?? []).length}/${COMPANIONS.length} 已解锁，最多上阵 2 名）</div>
+          <div class="qb-section-title">预设伙伴名录（${(p.unlockedCompanions ?? []).length}/${COMPANIONS.length} 已解锁，最多上阵 2 名）</div>
           <div class="bounty-list party-roster-list">${rosterHtml}</div>
           <div class="modal-actions">
             <button id="btn-close-party" class="btn-secondary">关闭 [Esc]</button>
           </div>
         </div>
       `;
+
+      this.overlayEl.querySelector('#btn-toggle-party-mode')?.addEventListener('click', () => {
+        this.engine.setPartyEnabled(!this.engine.player.partyEnabled);
+      });
 
       this.overlayEl.querySelectorAll('[data-party-toggle]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1405,12 +1478,20 @@ export class UIManager {
 
       const resReady = b.soulResonance >= 3 && this.engine.player.rings.length > 0;
       const fusionReady = canUseFusionSkill(b);
+      const canSummonMidBattle =
+        b.companions.length === 0 &&
+        (this.engine.player.unlockedCompanions?.length ?? 0) > 0 &&
+        this.battleSubmenu === 'root';
       const fusionBarBtn =
         b.activeFusionDef && this.battleSubmenu === 'root'
           ? `<button id="bat-fusion" class="bat-fusion-btn ${fusionReady ? 'fusion-ready' : ''}" ${
               !isPlayerTurn || !fusionReady ? 'disabled' : ''
             }>🔥 融合技·${b.activeFusionDef.name} (${fusionReady ? 'MAX! 点击释放' : `${b.fusionEnergy}%`})</button>`
-          : '';
+          : canSummonMidBattle
+            ? `<button id="bat-summon-party" class="bat-summon-btn" ${
+                !isPlayerTurn ? 'disabled' : ''
+              }>📣 召唤小队助阵（本场临时组队 · 不耗回合）</button>`
+            : '';
 
       let rightPanelHtml = '';
       if (this.battleSubmenu === 'root') {
@@ -1488,6 +1569,9 @@ export class UIManager {
       });
       this.overlayEl.querySelector('#bat-fusion')?.addEventListener('click', () => {
         this.engine.battleActionFusion();
+      });
+      this.overlayEl.querySelector('#bat-summon-party')?.addEventListener('click', () => {
+        this.engine.battleActionSummonParty();
       });
       this.overlayEl.querySelector('#bat-basic')?.addEventListener('click', () => {
         this.engine.battleActionBasic();

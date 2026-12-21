@@ -1,6 +1,7 @@
 import { sfx } from '../audio/sfx';
 import {
   getCompanionById,
+  getConfiguredPartyIds,
   syncUnlockedCompanions,
 } from '../data/companions';
 import {
@@ -59,6 +60,7 @@ import {
   performPlayerGuard,
   performPlayerItem,
   performPlayerSkill,
+  summonPartyIntoBattle,
 } from '../systems/battle';
 import { findPath, GridPoint } from '../systems/pathfinding';
 import {
@@ -116,10 +118,22 @@ export interface DialoguePayload {
   portraitId?: string;
 }
 
+export interface PendingBattlePrep {
+  kind: 'roaming' | 'duel' | 'tower';
+  roamingUid: string;
+  beastId: string;
+  level: number;
+  years: number;
+  towerFloor?: number;
+  title: string;
+  subtitle: string;
+}
+
 export class GameEngine {
   public player: PlayerState;
   public mode: GameMode = 'title';
   public battle: BattleState | null = null;
+  public pendingBattlePrep: PendingBattlePrep | null = null;
   public pendingAwakening: AwakeningResult | null = null;
   public pendingDrop: PendingRingDrop | null = null;
   public dialogue: DialoguePayload | null = null;
@@ -185,6 +199,7 @@ export class GameEngine {
     sfx.playUiClick();
     clearSave();
     this.player = createInitialPlayer(name, avatarId);
+    this.pendingBattlePrep = null;
     this.snapVisualPosition();
     this.initAllBeasts();
     this.autoPath = [];
@@ -203,6 +218,7 @@ export class GameEngine {
     }
     const unlocked = syncUnlockedCompanions(this.player);
     recalcStats(this.player, false);
+    this.pendingBattlePrep = null;
     this.snapVisualPosition();
     this.autoPath = [];
     this.pendingArrivalInteract = null;
@@ -313,6 +329,10 @@ export class GameEngine {
   }
 
   public closeModalToExplore(): void {
+    if (this.mode === 'battle_prep') {
+      this.cancelBattlePrep();
+      return;
+    }
     if (
       this.mode === 'shop' ||
       this.mode === 'dialogue' ||
@@ -328,6 +348,81 @@ export class GameEngine {
       this.mode = 'explore';
       this.onUiUpdate();
     }
+  }
+
+  public setPartyEnabled(enabled: boolean): void {
+    if (enabled && this.player.unlockedCompanions.length === 0) {
+      sfx.playFail();
+      this.showBanner('尚未解锁任何伙伴！完成武魂觉醒后即可邀请同行。');
+      return;
+    }
+    this.player.partyEnabled = enabled;
+    if (enabled && this.player.partyCompanionIds.length === 0) {
+      this.player.partyCompanionIds = getConfiguredPartyIds(this.player);
+    }
+    sfx.playUiClick();
+    recalcStats(this.player, false);
+    this.snapVisualPosition();
+    this.showBanner(
+      enabled
+        ? '已切换为【常驻小队同行】（大地图跟随 + 全程参战）'
+        : '已切换为【单人独行】（遇 Boss 或强敌时可临时召唤小队助战）'
+    );
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  private shouldPromptPartyForBattle(
+    beastId: string,
+    isBossFlag: boolean,
+    towerFloor?: number
+  ): boolean {
+    if (this.player.partyEnabled) return false;
+    if (this.player.unlockedCompanions.length === 0) return false;
+    const def = getSoulBeastById(beastId);
+    if (isBossFlag || def.isBoss || def.isHuman) return true;
+    if (towerFloor !== undefined && (towerFloor % 5 === 0 || Boolean(def.isBoss))) return true;
+    return false;
+  }
+
+  public confirmBattlePrep(withSquad: boolean): void {
+    const prep = this.pendingBattlePrep;
+    if (!prep) return;
+    this.pendingBattlePrep = null;
+    sfx.playEncounter();
+    this.dialogue = null;
+    this.battle = createBattleState(
+      prep.roamingUid,
+      prep.beastId,
+      prep.level,
+      prep.years,
+      prep.towerFloor,
+      this.player,
+      withSquad
+    );
+    this.mode = 'battle';
+    this.clearMovement();
+    this.onUiUpdate();
+    this.maybeTriggerAutoBattleTurn();
+  }
+
+  public cancelBattlePrep(): void {
+    const prevKind = this.pendingBattlePrep?.kind;
+    this.pendingBattlePrep = null;
+    sfx.playUiClick();
+    this.mode = prevKind === 'tower' ? 'tower' : 'explore';
+    this.onUiUpdate();
+  }
+
+  public battleActionSummonParty(): void {
+    if (!this.battle || this.battle.turn !== 'player') return;
+    const ok = summonPartyIntoBattle(this.player, this.battle);
+    if (!ok) {
+      sfx.playFail();
+      return;
+    }
+    sfx.playRingAbsorb();
+    this.onUiUpdate();
   }
 
   public openPartyModal(): void {
@@ -615,6 +710,24 @@ export class GameEngine {
     }
     const f = getTowerFloor(floorNum);
     if (!f) return;
+    if (this.shouldPromptPartyForBattle(f.enemyId, floorNum % 5 === 0, floorNum)) {
+      const eDef = getSoulBeastById(f.enemyId);
+      this.dialogue = null;
+      this.pendingBattlePrep = {
+        kind: 'tower',
+        roamingUid: `tower_${floorNum}`,
+        beastId: f.enemyId,
+        level: f.enemyLevel,
+        years: f.enemyYears,
+        towerFloor: floorNum,
+        title: `试炼塔第 ${floorNum} 层 · ${eDef.name}`,
+        subtitle: `Lv.${f.enemyLevel} · ${f.enemyYears} 年${eDef.isHuman ? ' 魂师' : ' 首领'}`,
+      };
+      this.mode = 'battle_prep';
+      this.clearMovement();
+      this.onUiUpdate();
+      return;
+    }
     sfx.playEncounter();
     this.dialogue = null;
     this.battle = createBattleState(
@@ -1577,6 +1690,22 @@ export class GameEngine {
   }
 
   private startBattle(roaming: RoamingBeast): void {
+    if (this.shouldPromptPartyForBattle(roaming.beastId, roaming.isBoss)) {
+      const def = getSoulBeastById(roaming.beastId);
+      this.pendingBattlePrep = {
+        kind: 'roaming',
+        roamingUid: roaming.uid,
+        beastId: roaming.beastId,
+        level: roaming.level,
+        years: roaming.years,
+        title: `👑 ${def.name}`,
+        subtitle: `Lv.${roaming.level} · ${roaming.years} 年首领魂兽`,
+      };
+      this.mode = 'battle_prep';
+      this.clearMovement();
+      this.onUiUpdate();
+      return;
+    }
     sfx.playEncounter();
     this.battle = createBattleState(
       roaming.uid,
@@ -1594,6 +1723,22 @@ export class GameEngine {
 
   public startDuelBattle(opponentId: string): void {
     const def = getSoulBeastById(opponentId);
+    if (this.shouldPromptPartyForBattle(def.id, false)) {
+      this.dialogue = null;
+      this.pendingBattlePrep = {
+        kind: 'duel',
+        roamingUid: `duel_${opponentId}`,
+        beastId: def.id,
+        level: def.levelRange[0],
+        years: def.yearRange[0],
+        title: `⚔ ${def.name}`,
+        subtitle: `Lv.${def.levelRange[0]} · ${def.martialSoulName ?? '魂师强敌'}`,
+      };
+      this.mode = 'battle_prep';
+      this.clearMovement();
+      this.onUiUpdate();
+      return;
+    }
     sfx.playEncounter();
     this.dialogue = null;
     this.battle = createBattleState(
@@ -2440,8 +2585,8 @@ export class GameEngine {
       );
     }
 
-    // Draw deployed Party Companions trailing behind player (visual only)
-    const partyIds = this.player.partyCompanionIds ?? [];
+    // Draw deployed Party Companions trailing behind player only when squad mode is ON
+    const partyIds = this.player.partyEnabled ? this.player.partyCompanionIds ?? [] : [];
     for (let i = partyIds.length - 1; i >= 0; i--) {
       const comp = getCompanionById(partyIds[i]);
       const fv = this.followerVisuals[i];
@@ -3015,17 +3160,18 @@ export class GameEngine {
     ctx.fillText(`生命 HP  ${b.beast.hp} / ${b.beast.maxHp}`, 446, 89);
     ctx.restore();
 
-    // Top-left Player Classical Plate + Soul Resonance Bar + Fusion Gauge
+    // Top-left Player Classical Plate (+ Fusion Gauge only when fighting in a squad)
     const title = getTitleByLevel(this.player.level, this.player.rings.length);
     const pHpRatio = Math.max(0, this.player.hp / Math.max(1, this.player.maxHp));
     const pMpRatio = Math.max(0, this.player.mp / Math.max(1, this.player.maxMp));
     const resCount = b.soulResonance ?? 0;
     const resReady = resCount >= 3;
     const fusionReady = canUseFusionSkill(b);
+    const plateH = hasParty ? 122 : 104;
     ctx.save();
     ctx.fillStyle = 'rgba(15, 16, 26, 0.9)';
     ctx.beginPath();
-    ctx.roundRect(16, 14, 354, 122, 10);
+    ctx.roundRect(16, 14, 354, plateH, 10);
     ctx.fill();
     ctx.strokeStyle = fusionReady ? '#f97316' : resReady ? '#fde047' : '#d4a84f';
     ctx.lineWidth = fusionReady || resReady ? 2.5 : 2;
@@ -3092,33 +3238,35 @@ export class GameEngine {
       ctx.stroke();
     }
 
-    // Fusion Energy Gauge (0..100%)
-    const fPct = Math.max(0, Math.min(100, b.fusionEnergy ?? 0));
-    const fBarW = 216;
-    ctx.fillStyle = fusionReady ? '#fde047' : '#fdba74';
-    ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-    ctx.fillText(b.activeFusionDef ? '融合度' : '单人作战', 30, 118);
-    ctx.fillStyle = '#242236';
-    ctx.beginPath();
-    ctx.roundRect(82, 109, fBarW, 10, 5);
-    ctx.fill();
-    if (fPct > 0) {
-      const fg = ctx.createLinearGradient(82, 0, 82 + fBarW, 0);
-      fg.addColorStop(0, '#f97316');
-      fg.addColorStop(1, '#fde047');
-      ctx.fillStyle = fg;
-      if (fusionReady) {
-        ctx.shadowColor = '#facc15';
-        ctx.shadowBlur = 10;
-      }
+    // Fusion Energy Gauge (shown only when fighting with companions)
+    if (hasParty) {
+      const fPct = Math.max(0, Math.min(100, b.fusionEnergy ?? 0));
+      const fBarW = 216;
+      ctx.fillStyle = fusionReady ? '#fde047' : '#fdba74';
+      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+      ctx.fillText('融合度', 30, 118);
+      ctx.fillStyle = '#242236';
       ctx.beginPath();
-      ctx.roundRect(82, 109, Math.max(6, Math.round(fBarW * (fPct / 100))), 10, 5);
+      ctx.roundRect(82, 109, fBarW, 10, 5);
       ctx.fill();
-      ctx.shadowBlur = 0;
+      if (fPct > 0) {
+        const fg = ctx.createLinearGradient(82, 0, 82 + fBarW, 0);
+        fg.addColorStop(0, '#f97316');
+        fg.addColorStop(1, '#fde047');
+        ctx.fillStyle = fg;
+        if (fusionReady) {
+          ctx.shadowColor = '#facc15';
+          ctx.shadowBlur = 10;
+        }
+        ctx.beginPath();
+        ctx.roundRect(82, 109, Math.max(6, Math.round(fBarW * (fPct / 100))), 10, 5);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+      ctx.fillStyle = fusionReady ? '#fde047' : '#f8fafc';
+      ctx.font = 'bold 11px monospace';
+      ctx.fillText(fusionReady ? 'MAX!' : `${fPct}%`, 306, 118);
     }
-    ctx.fillStyle = fusionReady ? '#fde047' : '#f8fafc';
-    ctx.font = 'bold 11px monospace';
-    ctx.fillText(fusionReady ? 'MAX!' : `${fPct}%`, 306, 118);
     ctx.restore();
 
     // Bespoke 9-type Skill VFX animations

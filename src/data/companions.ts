@@ -335,6 +335,16 @@ export function getCompanionScaledStats(
   return { hp, atk, defStat, spd, crit };
 }
 
+export function getConfiguredPartyIds(player: PlayerState): string[] {
+  const validPreset = (player.partyCompanionIds ?? [])
+    .filter((id) => Boolean(getCompanionById(id)))
+    .slice(0, 2);
+  if (validPreset.length > 0) return validPreset;
+  return (player.unlockedCompanions ?? [])
+    .filter((id) => Boolean(getCompanionById(id)))
+    .slice(0, 2);
+}
+
 export function getPartyPassiveTotals(player: PlayerState): {
   hpPct: number;
   atkPct: number;
@@ -347,6 +357,11 @@ export function getPartyPassiveTotals(player: PlayerState): {
   let defPct = 0;
   let crit = 0;
   let mpRegen = 0;
+
+  // In solo mode (partyEnabled === false), squad passives stay inactive for balanced solo play
+  if (!player.partyEnabled) {
+    return { hpPct, atkPct, defPct, crit, mpRegen };
+  }
 
   for (const id of player.partyCompanionIds ?? []) {
     const comp = getCompanionById(id);

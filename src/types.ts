@@ -155,7 +155,8 @@ export type GameMode =
   | 'world_map'
   | 'pets_forge'
   | 'tower'
-  | 'party';
+  | 'party'
+  | 'battle_prep';
 
 export type CompanionAssetKind = 'hero' | 'npc';
 
@@ -430,6 +431,7 @@ export interface PlayerState {
   autoBattle: boolean;
   unlockedCompanions: string[];
   partyCompanionIds: string[];
+  partyEnabled: boolean;
 }
 
 export type TileType =

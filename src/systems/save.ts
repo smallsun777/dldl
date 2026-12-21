@@ -69,6 +69,7 @@ export function createInitialPlayer(
     autoBattle: false,
     unlockedCompanions: [],
     partyCompanionIds: [],
+    partyEnabled: false,
   };
 }
 
@@ -138,6 +139,7 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
           .filter((id) => Boolean(getCompanionById(id)))
           .slice(0, 2)
       : [],
+    partyEnabled: Boolean(parsed.partyEnabled),
   };
   syncUnlockedCompanions(merged);
   recalcStats(merged, false);

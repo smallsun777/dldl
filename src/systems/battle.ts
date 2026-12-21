@@ -1,7 +1,7 @@
 import {
   getCompanionById,
   getCompanionScaledStats,
-  getPartyPassiveTotals,
+  getConfiguredPartyIds,
   resolveActiveFusionSkill,
 } from '../data/companions';
 import { getMartialSoulById } from '../data/martialSouls';
@@ -137,12 +137,16 @@ export function createBattleState(
   level: number,
   years: number,
   towerFloor?: number,
-  player?: PlayerState
+  player?: PlayerState,
+  includeParty?: boolean
 ): BattleState {
   const beast = createBattleBeast(beastId, level, years);
   const companions: BattleCompanionInstance[] = [];
-  if (player && Array.isArray(player.partyCompanionIds)) {
-    for (const id of player.partyCompanionIds.slice(0, 2)) {
+  const useParty =
+    includeParty !== undefined ? includeParty : Boolean(player?.partyEnabled);
+  if (player && useParty) {
+    const partyIds = getConfiguredPartyIds(player);
+    for (const id of partyIds) {
       const def = getCompanionById(id);
       if (!def) continue;
       const st = getCompanionScaledStats(def, player);
@@ -219,6 +223,61 @@ export function canUseFusionSkill(battle: BattleState): boolean {
     battle.activeFusionDef !== null &&
     battle.companions.some((c) => c.hp > 0)
   );
+}
+
+/**
+ * Temporarily calls preset companions into the current battle (does not alter player.partyEnabled).
+ */
+export function summonPartyIntoBattle(
+  player: PlayerState,
+  battle: BattleState
+): boolean {
+  if (battle.companions.length > 0 || battle.outcome !== 'none') return false;
+  const partyIds = getConfiguredPartyIds(player);
+  if (partyIds.length === 0) return false;
+
+  for (const id of partyIds) {
+    const def = getCompanionById(id);
+    if (!def) continue;
+    const st = getCompanionScaledStats(def, player);
+    battle.companions.push({
+      def,
+      hp: st.hp,
+      maxHp: st.hp,
+      atk: st.atk,
+      defStat: st.defStat,
+      spd: st.spd,
+      crit: st.crit,
+      turnCount: 0,
+      lunge: 0,
+      flashTimer: 0,
+    });
+  }
+  if (battle.companions.length === 0) return false;
+
+  const fusion = resolveActiveFusionSkill(
+    player,
+    battle.companions.map((c) => c.def.id)
+  );
+  battle.fusionEnergy = 25;
+  battle.activeFusionDef = fusion?.def ?? null;
+  battle.activeFusionPartnerIds = fusion?.partnerIds ?? [];
+
+  spawnVfxParticles(battle, 'light', 64, 128);
+  battle.vfxAnims.push({
+    vfxType: 'light',
+    target: 'player',
+    color: '#fde047',
+    isBurst: false,
+    elapsed: 0,
+    duration: 0.65,
+  });
+  addFloating(battle, '伙伴入阵助战!', 48, 96, '#fde047');
+  pushLog(
+    battle,
+    `★ 临时召援！伙伴【${battle.companions.map((c) => c.def.name).join('、')}】闪身入阵助战（仅限本场战斗）！`
+  );
+  return true;
 }
 
 export function isEnemyTelegraphingHeavy(battle: BattleState): boolean {
@@ -1586,8 +1645,10 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
     battle.turn = 'over';
   } else {
     const bones = getEquippedBoneTotals(player);
-    const partyPassives = getPartyPassiveTotals(player);
-    const regen = bones.mpRegen + partyPassives.mpRegen;
+    const activePartyMpRegen = battle.companions
+      .filter((c) => c.hp > 0)
+      .reduce((sum, c) => sum + (c.def.passiveBonus.mpRegen ?? 0), 0);
+    const regen = bones.mpRegen + activePartyMpRegen;
     if (regen > 0) {
       player.mp = Math.min(player.maxMp, player.mp + regen);
     }
