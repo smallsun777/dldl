@@ -72,7 +72,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">3.5 · 动画写实篇</span>
+              <span class="brand-sub">4.0 · 亮环演出篇</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -161,7 +161,7 @@ export class UIManager {
 
     const muteBtn = this.root.querySelector('#btn-mute') as HTMLButtonElement;
     muteBtn.addEventListener('click', () => {
-      sfx.muted = !sfx.muted;
+      sfx.setMuted(!sfx.muted);
       muteBtn.textContent = sfx.muted ? '🔇' : '🔊';
     });
 
@@ -185,6 +185,7 @@ export class UIManager {
         const imported = importSaveCode(input);
         if (imported) {
           this.engine.player = imported;
+          this.engine.snapVisualPosition();
           saveGame(imported);
           this.engine.mode = 'explore';
           this.engine.showBanner('存档导入成功！');
@@ -481,8 +482,8 @@ export class UIManager {
 
       this.overlayEl.innerHTML = `
         <div class="modal-card title-card wide-title">
-          <div class="title-emblem">✦ 斗罗魂师录 · 动画写实篇 ✦</div>
-          <p class="title-desc">斗罗动画风全身立绘 · 20 种武魂深度联动 · 7 张大世界 · 20 层试炼塔</p>
+          <div class="title-emblem">✦ 斗罗魂师录 · 亮环演出篇 ✦</div>
+          <p class="title-desc">亮环喊招演出 · 9系大招特效 · 斗罗动画立绘 · 丝滑大世界 · 国风配乐</p>
           <div class="avatar-grid">${avatarCards}</div>
           <div class="field-row">
             <label for="hero-name">魂师名号：</label>

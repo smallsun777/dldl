@@ -79,6 +79,10 @@ export function getAvatarPortraitUrl(avatarId: AvatarId | string): string {
   return `./assets/donghua/portraits/avatar_${avatarId}.png`;
 }
 
+export function getAvatarPortraitImage(avatarId: AvatarId | string): HTMLImageElement | null {
+  return getReadyImage(getAvatarPortraitUrl(avatarId));
+}
+
 export function getNpcPortraitUrl(spriteId?: string): string | null {
   if (!spriteId) return null;
   if (CORE_NPC_IDS.has(spriteId)) {

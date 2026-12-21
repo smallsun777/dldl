@@ -32,6 +32,39 @@ export interface BattleParticle {
   ttl: number;
 }
 
+export interface BattleVfxAnim {
+  vfxType: VfxType;
+  target: 'enemy' | 'player';
+  color: string;
+  isBurst: boolean;
+  elapsed: number;
+  duration: number;
+}
+
+export interface BattleCutIn {
+  label: string;
+  skillName: string;
+  accentColor: string;
+  ringIndex?: number;
+  isResonanceBurst: boolean;
+  elapsed: number;
+  duration: number;
+}
+
+const VFX_COLOR_MAP: Record<VfxType, string> = {
+  slash: '#f8fafc',
+  pierce: '#38bdf8',
+  fire: '#f97316',
+  poison: '#4ade80',
+  vine: '#38bdf8',
+  shield: '#facc15',
+  shadow: '#c084fc',
+  hammer: '#ef4444',
+  light: '#fde047',
+};
+
+const RING_CN_NAMES = ['', '第一魂技', '第二魂技', '第三魂技', '第四魂技', '第五魂技'];
+
 export interface BattleState {
   beast: BattleBeastInstance;
   roamingUid: string;
@@ -44,14 +77,18 @@ export interface BattleState {
   outcome: 'none' | 'win' | 'lose' | 'fled' | 'captured';
   logs: string[];
   activeRingFlash: RingColor | null;
+  activeRingIndex: number | null;
   activeRingTimer: number;
   playerFlashTimer: number;
   enemyFlashTimer: number;
   shakeTimer: number;
+  screenFlashTimer: number;
   playerLunge: number;
   enemyLunge: number;
   floatingTexts: FloatingText[];
   particles: BattleParticle[];
+  vfxAnims: BattleVfxAnim[];
+  cutIn: BattleCutIn | null;
 }
 
 export function createBattleBeast(
@@ -102,14 +139,18 @@ export function createBattleState(
     outcome: 'none',
     logs,
     activeRingFlash: null,
+    activeRingIndex: null,
     activeRingTimer: 0,
     playerFlashTimer: 0,
     enemyFlashTimer: 0,
     shakeTimer: 0,
+    screenFlashTimer: 0,
     playerLunge: 0,
     enemyLunge: 0,
     floatingTexts: [],
     particles: [],
+    vfxAnims: [],
+    cutIn: null,
   };
 }
 
@@ -312,7 +353,16 @@ export function performPlayerBasicAttack(
   battle.playerLunge = 18;
   battle.enemyFlashTimer = 0.25;
   battle.shakeTimer = 0.18;
+  if (isCrit) battle.screenFlashTimer = 0.12;
   spawnVfxParticles(battle, 'slash', 236, 108);
+  battle.vfxAnims.push({
+    vfxType: 'slash',
+    target: 'enemy',
+    color: isCrit ? '#fde047' : '#e0f2fe',
+    isBurst: false,
+    elapsed: 0,
+    duration: 0.42,
+  });
   addFloating(
     battle,
     `${isCrit ? '暴击!' : ''}-${dmg}`,
@@ -619,10 +669,12 @@ export function performPlayerSkill(
   player.mp -= actualCost;
   if (entry.ringColor) {
     battle.activeRingFlash = entry.ringColor;
-    battle.activeRingTimer = 0.9;
+    battle.activeRingIndex = entry.ringIndex ?? 1;
+    battle.activeRingTimer = 1.05;
   }
 
   if (entry.kind === 'possess') {
+    const soul = getMartialSoulById(player.martialSoulId);
     upsertStatus(battle.playerStatuses, {
       type: 'possess',
       turns: 4,
@@ -630,6 +682,22 @@ export function performPlayerSkill(
     });
     battle.soulResonance = Math.min(3, battle.soulResonance + 2);
     spawnVfxParticles(battle, 'light', 84, 118);
+    battle.vfxAnims.push({
+      vfxType: 'light',
+      target: 'player',
+      color: soul?.color ?? '#fde047',
+      isBurst: false,
+      elapsed: 0,
+      duration: 0.72,
+    });
+    battle.cutIn = {
+      label: '武魂真身 · 附体展开',
+      skillName: soul?.name ? `${soul.name} · 附体` : '武魂附体',
+      accentColor: soul?.color ?? '#fde047',
+      isResonanceBurst: false,
+      elapsed: 0,
+      duration: 0.85,
+    };
     addFloating(battle, '武魂附体! 共鸣+2', 52, 80, '#facc15');
     pushLog(
       battle,
@@ -648,11 +716,70 @@ export function performPlayerSkill(
       )
     : null;
   const isResonanceBurst = Boolean(isRing && battle.soulResonance >= 3);
+  const accentCol = entry.ringColor
+    ? entry.ringColor === 'yellow'
+      ? '#facc15'
+      : entry.ringColor === 'purple'
+        ? '#c084fc'
+        : entry.ringColor === 'black'
+          ? '#cbd5e1'
+          : entry.ringColor === 'red'
+            ? '#ef4444'
+            : '#f8fafc'
+    : VFX_COLOR_MAP[skill.vfxType] ?? '#38bdf8';
+
   if (isResonanceBurst && evalRes) {
     battle.soulResonance = 0;
     battle.lastLinkageBanner = evalRes.resonanceTitle;
+    battle.screenFlashTimer = 0.22;
+    battle.cutIn = {
+      label: `★ 武魂真身联动 · ${RING_CN_NAMES[entry.ringIndex ?? 1] || '魂环技'}`,
+      skillName: evalRes.resonanceTitle,
+      accentColor: '#fde047',
+      ringIndex: entry.ringIndex,
+      isResonanceBurst: true,
+      elapsed: 0,
+      duration: 1.2,
+    };
+  } else if (isRing && evalRes) {
+    battle.cutIn = {
+      label: `${RING_CN_NAMES[entry.ringIndex ?? 1] || '魂环技'} · ${evalRes.badgeLabel}`,
+      skillName: skill.name,
+      accentColor: accentCol,
+      ringIndex: entry.ringIndex,
+      isResonanceBurst: false,
+      elapsed: 0,
+      duration: 0.95,
+    };
   } else if (entry.kind === 'innate') {
     battle.soulResonance = Math.min(3, battle.soulResonance + 1);
+    battle.cutIn = {
+      label: '本命武魂技',
+      skillName: skill.name,
+      accentColor: VFX_COLOR_MAP[skill.vfxType] ?? '#38bdf8',
+      isResonanceBurst: false,
+      elapsed: 0,
+      duration: 0.8,
+    };
+  }
+
+  battle.vfxAnims.push({
+    vfxType: skill.vfxType,
+    target: skill.target === 'self' ? 'player' : 'enemy',
+    color: VFX_COLOR_MAP[skill.vfxType] ?? accentCol,
+    isBurst: isResonanceBurst,
+    elapsed: 0,
+    duration: isResonanceBurst ? 0.88 : 0.65,
+  });
+  if (isResonanceBurst) {
+    battle.vfxAnims.push({
+      vfxType: 'light',
+      target: skill.target === 'self' ? 'player' : 'enemy',
+      color: '#fde047',
+      isBurst: true,
+      elapsed: 0,
+      duration: 0.85,
+    });
   }
 
   if (skill.target === 'self') {
@@ -943,6 +1070,14 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
   battle.playerFlashTimer = 0.25;
   battle.shakeTimer = 0.2;
   spawnVfxParticles(battle, useHeavy ? 'fire' : 'slash', 84, 118);
+  battle.vfxAnims.push({
+    vfxType: useHeavy ? 'fire' : 'slash',
+    target: 'player',
+    color: useHeavy ? '#ef4444' : '#fca5a5',
+    isBurst: useHeavy,
+    elapsed: 0,
+    duration: useHeavy ? 0.65 : 0.38,
+  });
   addFloating(
     battle,
     remainingDmg === 0 ? '护盾抵挡!' : `${guard ? '格挡!' : isCrit ? '痛击!' : ''}-${remainingDmg}`,

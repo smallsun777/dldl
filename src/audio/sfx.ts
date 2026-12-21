@@ -1,5 +1,22 @@
+type BgmMode = 'none' | 'explore' | 'battle';
+
+// Classical Chinese pentatonic scale (D major/yu pentatonic: D E F# A B)
+const EXPLORE_MELODY = [
+  293.66, 329.63, 369.99, 440.0, 493.88, 440.0, 369.99, 329.63,
+  293.66, 0, 440.0, 369.99, 329.63, 293.66, 0, 329.63,
+  369.99, 440.0, 587.33, 493.88, 440.0, 369.99, 440.0, 0,
+];
+
+const BATTLE_MELODY = [
+  293.66, 293.66, 369.99, 440.0, 493.88, 440.0, 369.99, 329.63,
+  293.66, 440.0, 587.33, 493.88, 440.0, 369.99, 440.0, 587.33,
+];
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private bgmMode: BgmMode = 'none';
+  private bgmTimer: number | null = null;
+  private bgmStep = 0;
   public muted = false;
 
   private ensureContext(): AudioContext | null {
@@ -41,12 +58,72 @@ class SoundEngine {
     osc.stop(start + duration);
   }
 
+  public setMuted(mute: boolean): void {
+    this.muted = mute;
+    if (mute) {
+      this.stopBgmTimer();
+    } else if (this.bgmMode !== 'none') {
+      this.startBgmTimer();
+    }
+  }
+
+  public setBgmMode(mode: BgmMode): void {
+    if (this.bgmMode === mode) return;
+    this.bgmMode = mode;
+    this.bgmStep = 0;
+    this.stopBgmTimer();
+    if (!this.muted && mode !== 'none') {
+      this.startBgmTimer();
+    }
+  }
+
+  private stopBgmTimer(): void {
+    if (this.bgmTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+  }
+
+  private startBgmTimer(): void {
+    if (typeof window === 'undefined' || this.bgmTimer !== null || this.muted) return;
+    const interval = this.bgmMode === 'battle' ? 240 : 520;
+    this.bgmTimer = window.setInterval(() => {
+      if (this.muted || this.bgmMode === 'none') {
+        this.stopBgmTimer();
+        return;
+      }
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (!this.ctx || this.ctx.state !== 'running') return;
+
+      if (this.bgmMode === 'explore') {
+        const freq = EXPLORE_MELODY[this.bgmStep % EXPLORE_MELODY.length];
+        if (freq > 0) {
+          // Soft guzheng pluck + subtle flute sustain every 4 beats
+          this.beep(freq, 0.42, 'triangle', 0.024, 0);
+          if (this.bgmStep % 4 === 0) {
+            this.beep(freq * 0.5, 0.9, 'sine', 0.016, 0);
+          }
+        }
+      } else if (this.bgmMode === 'battle') {
+        const freq = BATTLE_MELODY[this.bgmStep % BATTLE_MELODY.length];
+        if (freq > 0) {
+          this.beep(freq, 0.16, 'triangle', 0.026, 0);
+        }
+        // Subtle rhythmic war-drum bass pulse
+        if (this.bgmStep % 2 === 0) {
+          this.beep(this.bgmStep % 4 === 0 ? 92 : 110, 0.12, 'sine', 0.032, 0);
+        }
+      }
+      this.bgmStep += 1;
+    }, interval);
+  }
+
   playUiClick(): void {
     this.beep(580, 0.05, 'triangle', 0.06);
   }
 
   playStep(): void {
-    this.beep(150, 0.03, 'triangle', 0.03);
+    this.beep(150, 0.03, 'triangle', 0.028);
   }
 
   playEncounter(): void {
@@ -61,9 +138,18 @@ class SoundEngine {
   }
 
   playSkill(): void {
-    this.beep(440, 0.07, 'square', 0.07, 0);
-    this.beep(660, 0.09, 'square', 0.07, 0.06);
-    this.beep(880, 0.14, 'triangle', 0.08, 0.13);
+    this.beep(440, 0.07, 'triangle', 0.08, 0);
+    this.beep(659.25, 0.09, 'triangle', 0.08, 0.05);
+    this.beep(880, 0.18, 'sine', 0.09, 0.11);
+  }
+
+  playResonanceBurst(): void {
+    // Deep bass boom + radiant pentatonic chord arpeggio
+    this.beep(110, 0.36, 'sawtooth', 0.09, 0);
+    const notes = [293.66, 369.99, 440, 587.33, 739.99, 880];
+    notes.forEach((n, idx) => {
+      this.beep(n, 0.24, 'triangle', 0.08, idx * 0.045);
+    });
   }
 
   playHeal(): void {

@@ -13,11 +13,16 @@ import { ARENA_TIERS, getSoulBeastById } from '../data/soulBeasts';
 import { getTowerFloor } from '../data/tower';
 import {
   BattleBgKey,
+  getAvatarPortraitImage,
   getBattleBgImage,
   getBeastSpriteImage,
   getHeroSpriteImage,
   getNpcSpriteImage,
 } from '../graphics/assets';
+import {
+  renderBattleCutIn,
+  renderBattleVfxAnim,
+} from '../graphics/vfx';
 import {
   drawMartialSoulManifest,
   drawPetCompanion,
@@ -125,6 +130,8 @@ export class GameEngine {
   private animTime = 0;
   private stepFrame = 0;
   private moveCooldown = 0;
+  private visualX = 0;
+  private visualY = 0;
   private heldKeys = new Set<string>();
   private dpadDir: Direction | null = null;
   private autoPath: GridPoint[] = [];
@@ -135,7 +142,13 @@ export class GameEngine {
     this.onUiUpdate = onUiUpdate;
     const saved = loadGame();
     this.player = saved ?? createInitialPlayer('林渊');
+    this.snapVisualPosition();
     this.initAllBeasts();
+  }
+
+  public snapVisualPosition(): void {
+    this.visualX = this.player.tileX;
+    this.visualY = this.player.tileY;
   }
 
   private initAllBeasts(): void {
@@ -153,6 +166,7 @@ export class GameEngine {
     sfx.playUiClick();
     clearSave();
     this.player = createInitialPlayer(name, avatarId);
+    this.snapVisualPosition();
     this.initAllBeasts();
     this.autoPath = [];
     this.pendingArrivalInteract = null;
@@ -168,6 +182,7 @@ export class GameEngine {
     if (saved) {
       this.player = saved;
     }
+    this.snapVisualPosition();
     this.autoPath = [];
     this.pendingArrivalInteract = null;
     this.mode = 'explore';
@@ -458,6 +473,7 @@ export class GameEngine {
     this.player.mapId = mapId;
     this.player.tileX = pt.x;
     this.player.tileY = pt.y;
+    this.snapVisualPosition();
     this.unlockMap(mapId);
     this.clearMovement();
     this.mode = 'explore';
@@ -553,14 +569,14 @@ export class GameEngine {
       0,
       Math.min(
         mapPxW - VIEWPORT_W,
-        Math.floor(this.player.tileX * TILE_SIZE + TILE_SIZE / 2 - VIEWPORT_W / 2)
+        Math.floor(this.visualX * TILE_SIZE + TILE_SIZE / 2 - VIEWPORT_W / 2)
       )
     );
     const camY = Math.max(
       0,
       Math.min(
         mapPxH - VIEWPORT_H,
-        Math.floor(this.player.tileY * TILE_SIZE + TILE_SIZE / 2 - VIEWPORT_H / 2)
+        Math.floor(this.visualY * TILE_SIZE + TILE_SIZE / 2 - VIEWPORT_H / 2)
       )
     );
     return { camX, camY };
@@ -624,6 +640,14 @@ export class GameEngine {
       this.bannerTimer = Math.max(0, this.bannerTimer - dt);
     }
 
+    sfx.setBgmMode(
+      this.mode === 'battle'
+        ? 'battle'
+        : this.mode === 'title'
+          ? 'none'
+          : 'explore'
+    );
+
     if (this.mode === 'explore') {
       this.updateExplore(dt);
     } else if (this.mode === 'battle' && this.battle) {
@@ -636,7 +660,13 @@ export class GameEngine {
     if (!b) return;
     if (b.activeRingTimer > 0) {
       b.activeRingTimer = Math.max(0, b.activeRingTimer - dt);
-      if (b.activeRingTimer === 0) b.activeRingFlash = null;
+      if (b.activeRingTimer === 0) {
+        b.activeRingFlash = null;
+        b.activeRingIndex = null;
+      }
+    }
+    if (b.screenFlashTimer > 0) {
+      b.screenFlashTimer = Math.max(0, b.screenFlashTimer - dt);
     }
     if (b.playerFlashTimer > 0) b.playerFlashTimer = Math.max(0, b.playerFlashTimer - dt);
     if (b.enemyFlashTimer > 0) b.enemyFlashTimer = Math.max(0, b.enemyFlashTimer - dt);
@@ -656,6 +686,17 @@ export class GameEngine {
         ttl: p.ttl - dt,
       }))
       .filter((p) => p.ttl > 0);
+
+    b.vfxAnims = b.vfxAnims
+      .map((a) => ({ ...a, elapsed: a.elapsed + dt }))
+      .filter((a) => a.elapsed < a.duration);
+
+    if (b.cutIn) {
+      b.cutIn.elapsed += dt;
+      if (b.cutIn.elapsed >= b.cutIn.duration) {
+        b.cutIn = null;
+      }
+    }
   }
 
   private getInputDirection(): Direction | null {
@@ -668,6 +709,13 @@ export class GameEngine {
   }
 
   private updateExplore(dt: number): void {
+    // 60fps smooth continuous interpolation toward target tile
+    const lerp = 1 - Math.exp(-18 * dt);
+    this.visualX += (this.player.tileX - this.visualX) * lerp;
+    this.visualY += (this.player.tileY - this.visualY) * lerp;
+    if (Math.abs(this.player.tileX - this.visualX) < 0.01) this.visualX = this.player.tileX;
+    if (Math.abs(this.player.tileY - this.visualY) < 0.01) this.visualY = this.player.tileY;
+
     if (this.moveCooldown > 0) {
       this.moveCooldown = Math.max(0, this.moveCooldown - dt);
     }
@@ -812,6 +860,7 @@ export class GameEngine {
       this.player.mapId = portal.targetMap;
       this.player.tileX = portal.targetX;
       this.player.tileY = portal.targetY;
+      this.snapVisualPosition();
       this.unlockMap(portal.targetMap);
       this.autoPath = [];
       this.pendingArrivalInteract = null;
@@ -1496,7 +1545,9 @@ export class GameEngine {
       this.onUiUpdate();
       return;
     }
-    if (entry.kind === 'possess' || entry.skill.target === 'self') {
+    if (this.battle.cutIn?.isResonanceBurst) {
+      sfx.playResonanceBurst();
+    } else if (entry.kind === 'possess' || entry.skill.target === 'self') {
       sfx.playHeal();
     } else {
       sfx.playSkill();
@@ -1879,6 +1930,7 @@ export class GameEngine {
       this.player.tileX = 17;
       this.player.tileY = 14;
       this.player.facing = 'down';
+      this.snapVisualPosition();
       this.showBanner('不敌重伤，被好心魂师救回清风村并恢复了状态！');
     }
     saveGame(this.player);
@@ -1989,30 +2041,65 @@ export class GameEngine {
     ctx.save();
     const isTown = mapId === 'village' || mapId === 'notting_city' || mapId === 'soto_city';
     const isValley = mapId === 'ice_fire_valley';
-    const count = 18;
+    const isStarDou = mapId === 'star_dou_forest';
+
+    // Town sunbeams
+    if (isTown) {
+      const sunG = ctx.createLinearGradient(0, 0, 320, 360);
+      sunG.addColorStop(0, 'rgba(254, 243, 199, 0.13)');
+      sunG.addColorStop(1, 'rgba(254, 243, 199, 0)');
+      ctx.fillStyle = sunG;
+      ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
+    }
+
+    // Star Dou Forest spiritual rain + occasional cyan lightning glint
+    if (isStarDou) {
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.24)';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 28; i++) {
+        const rx = ((i * 53 + this.animTime * 110) % VIEWPORT_W + VIEWPORT_W) % VIEWPORT_W;
+        const ry = ((i * 41 + this.animTime * 340) % VIEWPORT_H + VIEWPORT_H) % VIEWPORT_H;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 8, ry + 22);
+        ctx.stroke();
+      }
+      const thunder = Math.sin(this.animTime * 0.9) > 0.992;
+      if (thunder) {
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.14)';
+        ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
+      }
+    }
+
+    const count = isValley ? 26 : 18;
     for (let i = 0; i < count; i++) {
-      const t = this.animTime * (isTown ? 0.55 : 0.4) + i * 3.17;
+      const t = this.animTime * (isTown ? 0.55 : 0.42) + i * 3.17;
       const x = ((i * 97 + Math.sin(t + i) * 38 + t * (isTown ? 24 : 12)) % VIEWPORT_W + VIEWPORT_W) % VIEWPORT_W;
       const y = ((i * 61 + t * (isTown ? 32 : 16) + Math.cos(t * 1.4) * 20) % VIEWPORT_H + VIEWPORT_H) % VIEWPORT_H;
 
       if (isTown) {
-        // Peach-blossom petals
+        ctx.save();
         ctx.translate(x, y);
         ctx.rotate(t * 1.5);
         ctx.fillStyle = i % 2 === 0 ? 'rgba(251, 207, 232, 0.78)' : 'rgba(244, 114, 182, 0.68)';
         ctx.beginPath();
         ctx.ellipse(0, 0, 4.5, 2.3, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.restore();
       } else if (isValley) {
-        const isIce = i % 2 === 0;
-        ctx.fillStyle = isIce ? 'rgba(125, 211, 252, 0.7)' : 'rgba(251, 146, 60, 0.7)';
+        // Split ice snow (left) & rising fiery embers (right)
+        const isIceSide = x < VIEWPORT_W * 0.5;
+        ctx.fillStyle = isIceSide ? 'rgba(186, 230, 253, 0.78)' : 'rgba(251, 146, 60, 0.8)';
+        const vy = isIceSide ? y : VIEWPORT_H - y;
         ctx.beginPath();
-        ctx.arc(x, y, 2.6 + Math.sin(t * 2) * 0.8, 0, Math.PI * 2);
+        ctx.arc(x, vy, 2.4 + Math.sin(t * 2) * 0.9, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        // Forest spirit motes
-        ctx.fillStyle = i % 3 === 0 ? 'rgba(253, 224, 71, 0.65)' : 'rgba(134, 239, 172, 0.65)';
+        ctx.fillStyle = isStarDou
+          ? 'rgba(103, 232, 249, 0.72)'
+          : i % 3 === 0
+            ? 'rgba(253, 224, 71, 0.65)'
+            : 'rgba(134, 239, 172, 0.65)';
         ctx.beginPath();
         ctx.arc(x, y, 2.3 + Math.sin(t * 2.5) * 0.8, 0, Math.PI * 2);
         ctx.fill();
@@ -2189,9 +2276,14 @@ export class GameEngine {
       );
     }
 
-    // Draw Player (Douluo donghua full-body image when available)
-    const px = Math.floor(this.player.tileX * TILE_SIZE - camX);
-    const py = Math.floor(this.player.tileY * TILE_SIZE - camY);
+    // Draw Player (60fps smoothly interpolated Douluo donghua full-body image)
+    const px = Math.floor(this.visualX * TILE_SIZE - camX);
+    const py = Math.floor(this.visualY * TILE_SIZE - camY);
+    const isMoving =
+      this.autoPath.length > 0 ||
+      Boolean(this.getInputDirection()) ||
+      Math.abs(this.player.tileX - this.visualX) > 0.04 ||
+      Math.abs(this.player.tileY - this.visualY) > 0.04;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
     ctx.beginPath();
     ctx.ellipse(px + TILE_SIZE / 2, py + TILE_SIZE - 3, 15, 5.5, 0, 0, Math.PI * 2);
@@ -2203,7 +2295,7 @@ export class GameEngine {
       const { dw, dh } = this.fitImageBox(heroImg, 54, 62);
       const drawX = px + TILE_SIZE / 2;
       const drawY = py + TILE_SIZE - dh - 2;
-      const walkBob = this.autoPath.length > 0 || this.getInputDirection() ? Math.sin(this.animTime * 14) * 2 : 0;
+      const walkBob = isMoving ? Math.sin(this.animTime * 16) * 2.2 : Math.sin(this.animTime * 2.5) * 0.8;
       ctx.save();
       ctx.translate(drawX, drawY + walkBob);
       if (this.player.facing === 'left') ctx.scale(-1, 1);
@@ -2451,19 +2543,31 @@ export class GameEngine {
       }
     }
 
-    // Player luminous Soul Rings
+    // Player luminous Soul Rings (+ ascending bright-ring light pillar when activated)
     this.player.rings.forEach((ring, idx) => {
-      const orbitY = 392 - idx * 22 + Math.sin(this.animTime * 4 + idx) * 4;
-      const isFlashing = b.activeRingFlash === ring.color && b.activeRingTimer > 0;
+      const isFlashing =
+        b.activeRingTimer > 0 &&
+        (b.activeRingIndex === ring.ringIndex || b.activeRingFlash === ring.color);
+      const lift = isFlashing ? Math.sin(Math.min(1, 1 - b.activeRingTimer / 1.05) * Math.PI) * 58 : 0;
+      const orbitY = 392 - idx * 22 - lift + Math.sin(this.animTime * 4 + idx) * 4;
       const hex = getRingHexColor(ring.color);
       ctx.save();
+      if (isFlashing && b.activeRingIndex === ring.ringIndex) {
+        const pillarG = ctx.createLinearGradient(playerX - 88, 0, playerX + 88, 0);
+        pillarG.addColorStop(0, 'rgba(255,255,255,0)');
+        pillarG.addColorStop(0.5, hex);
+        pillarG.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.globalAlpha = Math.min(0.45, b.activeRingTimer * 0.55);
+        ctx.fillStyle = pillarG;
+        ctx.fillRect(playerX - 88, 0, 176, playerGroundY + 12);
+      }
       ctx.strokeStyle = hex;
       ctx.shadowColor = hex;
-      ctx.shadowBlur = isFlashing ? 20 : 12;
-      ctx.lineWidth = isFlashing ? 6 : 3.5;
+      ctx.shadowBlur = isFlashing ? 26 : 12;
+      ctx.lineWidth = isFlashing ? 7 : 3.5;
       ctx.globalAlpha = isFlashing ? 1 : 0.9;
       ctx.beginPath();
-      ctx.ellipse(playerX, orbitY, isFlashing ? 96 : 78, isFlashing ? 22 : 16, 0, 0, Math.PI * 2);
+      ctx.ellipse(playerX, orbitY, isFlashing ? 106 : 78, isFlashing ? 26 : 16, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     });
@@ -2718,6 +2822,13 @@ export class GameEngine {
     }
     ctx.restore();
 
+    // Bespoke 9-type Skill VFX animations
+    const playerPos = { x: playerX, y: playerGroundY - 120 };
+    const enemyPos = { x: enemyX, y: enemyGroundY - 108 };
+    for (const anim of b.vfxAnims) {
+      renderBattleVfxAnim(ctx, anim, playerPos, enemyPos);
+    }
+
     // Floating Damage Numbers (scaled from battle.ts 320x240 coords)
     ctx.save();
     ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
@@ -2731,6 +2842,26 @@ export class GameEngine {
       ctx.fillText(ft.text, fx, fy);
     }
     ctx.restore();
+
+    // Douluo "亮环喊招" Diagonal Cut-In Banner (drawn above damage numbers so calligraphy stays crisp)
+    if (b.cutIn) {
+      renderBattleCutIn(
+        ctx,
+        b.cutIn,
+        getAvatarPortraitImage(this.player.avatarId),
+        soul?.color ?? '#fde047',
+        VIEWPORT_W,
+        VIEWPORT_H
+      );
+    }
+
+    // Brief golden/white screen flash on crit or Resonance Burst
+    if (b.screenFlashTimer > 0) {
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 250, 224, ${Math.min(0.45, b.screenFlashTimer * 2.1)})`;
+      ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
+      ctx.restore();
+    }
 
     ctx.restore();
   }
