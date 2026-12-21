@@ -4,10 +4,13 @@ import {
   getConfiguredPartyIds,
   resolveActiveFusionSkill,
 } from '../data/companions';
+import { getDomainById } from '../data/domains';
+import { getHiddenWeaponById } from '../data/hiddenWeapons';
 import { getMartialSoulById } from '../data/martialSouls';
 import { createOwnedPet, getPetDefForBeast } from '../data/pets';
 import { getSoulBeastById } from '../data/soulBeasts';
 import {
+  ActiveDomainState,
   BattleBeastInstance,
   BattleCompanionInstance,
   FusionSkillDef,
@@ -121,6 +124,9 @@ export interface BattleState {
   fusionEnergy: number;
   activeFusionDef: FusionSkillDef | null;
   activeFusionPartnerIds: string[];
+  activeDomain: ActiveDomainState | null;
+  domainUsed: boolean;
+  tournamentMatchId?: string;
 }
 
 export function createBattleBeast(
@@ -155,9 +161,28 @@ export function createBattleState(
   years: number,
   towerFloor?: number,
   player?: PlayerState,
-  includeParty?: boolean
+  includeParty?: boolean,
+  tournamentOpts?: {
+    matchId: string;
+    atkMult?: number;
+    defMult?: number;
+    hpMult?: number;
+    modifierLabel?: string;
+  }
 ): BattleState {
   const beast = createBattleBeast(beastId, level, years);
+  if (tournamentOpts) {
+    if (tournamentOpts.hpMult) {
+      beast.maxHp = Math.round(beast.maxHp * tournamentOpts.hpMult);
+      beast.hp = beast.maxHp;
+    }
+    if (tournamentOpts.atkMult) {
+      beast.atk = Math.round(beast.atk * tournamentOpts.atkMult);
+    }
+    if (tournamentOpts.defMult) {
+      beast.defStat = Math.round(beast.defStat * tournamentOpts.defMult);
+    }
+  }
   const companions: BattleCompanionInstance[] = [];
   const useParty =
     includeParty !== undefined ? includeParty : Boolean(player?.partyEnabled);
@@ -200,6 +225,9 @@ export function createBattleState(
       }！`
     );
   }
+  if (tournamentOpts?.modifierLabel) {
+    logs.push(`【精英赛场地词缀·${tournamentOpts.modifierLabel}】已生效！`);
+  }
   return {
     beast,
     roamingUid,
@@ -226,6 +254,9 @@ export function createBattleState(
     fusionEnergy: companions.length > 0 ? 20 : 0,
     activeFusionDef: fusion?.def ?? null,
     activeFusionPartnerIds: fusion?.partnerIds ?? [],
+    activeDomain: null,
+    domainUsed: false,
+    tournamentMatchId: tournamentOpts?.matchId,
   };
 }
 
@@ -479,12 +510,28 @@ function computeDamage(
 
 function getEffectivePlayerAtk(player: PlayerState, battle: BattleState): number {
   const possess = hasStatus(battle.playerStatuses, 'possess');
-  return possess ? Math.round(player.baseAtk * (1 + possess.value)) : player.baseAtk;
+  const domainPct = battle.activeDomain?.def.atkPct ?? 0;
+  return Math.round(player.baseAtk * (1 + (possess ? possess.value : 0) + domainPct));
 }
 
 function getEffectivePlayerDef(player: PlayerState, battle: BattleState): number {
   const possess = hasStatus(battle.playerStatuses, 'possess');
-  return possess ? Math.round(player.baseDef * (1 + possess.value)) : player.baseDef;
+  const domainPct = battle.activeDomain?.def.defPct ?? 0;
+  return Math.round(player.baseDef * (1 + (possess ? possess.value : 0) + domainPct));
+}
+
+function getEffectiveEnemyDef(battle: BattleState, extraArmorPen = 0): number {
+  const domainDebuff = battle.activeDomain?.def.enemyDefDebuff ?? 0;
+  const totalPen = Math.min(0.85, domainDebuff + extraArmorPen);
+  return Math.round(battle.beast.defStat * (1 - totalPen));
+}
+
+function getEffectivePlayerCrit(player: PlayerState, battle: BattleState, bonus = 0): number {
+  return player.critRate + (battle.activeDomain?.def.critBonus ?? 0) + bonus;
+}
+
+function getEffectiveLifesteal(player: PlayerState, battle: BattleState): number {
+  return getEquippedBoneTotals(player).lifesteal + (battle.activeDomain?.def.lifesteal ?? 0);
 }
 
 function pushLog(battle: BattleState, line: string): void {
@@ -504,9 +551,9 @@ export function performPlayerBasicAttack(
   const atk = getEffectivePlayerAtk(player, battle);
   const { dmg, isCrit } = computeDamage(
     atk,
-    battle.beast.defStat,
+    getEffectiveEnemyDef(battle),
     bones.damageMult,
-    player.critRate
+    getEffectivePlayerCrit(player, battle)
   );
 
   battle.beast.hp = Math.max(0, battle.beast.hp - dmg);
@@ -534,11 +581,12 @@ export function performPlayerBasicAttack(
     isCrit ? '#facc15' : '#ffffff'
   );
   let stealNote = '';
-  if (bones.lifesteal > 0) {
-    const heal = Math.max(2, Math.round(dmg * bones.lifesteal));
+  const totalLifesteal = getEffectiveLifesteal(player, battle);
+  if (totalLifesteal > 0) {
+    const heal = Math.max(2, Math.round(dmg * totalLifesteal));
     player.hp = Math.min(player.maxHp, player.hp + heal);
     addFloating(battle, `+${heal}`, 72, 92, '#4ade80');
-    stealNote = `，外附魂骨吸血 +${heal}`;
+    stealNote = `，吸血 +${heal}`;
   }
   pushLog(
     battle,
@@ -1023,7 +1071,7 @@ export function performPlayerSkill(
 
   const possessActive = Boolean(hasStatus(battle.playerStatuses, 'possess'));
   const armorPen = evalRes ? evalRes.armorPen : 0;
-  const effDef = Math.round(battle.beast.defStat * (1 - armorPen));
+  const effDef = getEffectiveEnemyDef(battle, armorPen);
   let furyBonus = 1.0;
   if (evalRes?.mechanic === 'tiger_fury') {
     const missingRatio = Math.max(0, 1 - player.hp / Math.max(1, player.maxHp));
@@ -1036,11 +1084,13 @@ export function performPlayerSkill(
   const resonanceMult = isResonanceBurst ? 1.35 * twinBurstMult : 1.0;
 
   for (let i = 0; i < hits; i++) {
-    const critChance =
-      player.critRate +
+    const critChance = getEffectivePlayerCrit(
+      player,
+      battle,
       (skill.vfxType === 'shadow' ? 0.1 : 0) +
-      (evalRes ? evalRes.bonusCrit : 0) +
-      (isResonanceBurst ? 0.15 : 0);
+        (evalRes ? evalRes.bonusCrit : 0) +
+        (isResonanceBurst ? 0.15 : 0)
+    );
     const { dmg, isCrit } = computeDamage(
       atk,
       effDef,
@@ -1066,8 +1116,9 @@ export function performPlayerSkill(
     104,
     anyCrit ? '#facc15' : '#fb7185'
   );
-  if (bones.lifesteal > 0) {
-    const heal = Math.max(2, Math.round(totalDmg * bones.lifesteal));
+  const totalLifesteal = getEffectiveLifesteal(player, battle);
+  if (totalLifesteal > 0) {
+    const heal = Math.max(2, Math.round(totalDmg * totalLifesteal));
     player.hp = Math.min(player.maxHp, player.hp + heal);
     addFloating(battle, `+${heal}`, 72, 92, '#4ade80');
   }
@@ -1167,6 +1218,180 @@ export function performPlayerItem(
     spawnVfxParticles(battle, 'pierce', 84, 118);
     addFloating(battle, `+${mpHeal} MP`, 66, 78, '#38bdf8');
     pushLog(battle, `服下【回魂丹】，恢复了 ${mpHeal} 点魂力！`);
+  }
+  return true;
+}
+
+export function performHiddenWeapon(
+  player: PlayerState,
+  battle: BattleState,
+  weaponId: string
+): boolean {
+  const def = getHiddenWeaponById(weaponId);
+  if (!def) return false;
+  const owned = player.hiddenWeapons[weaponId] ?? 0;
+  if (owned <= 0) {
+    pushLog(battle, `【${def.name}】已耗尽，请前往【唐门暗器】工坊锻造！`);
+    return false;
+  }
+
+  player.hiddenWeapons[weaponId] = owned - 1;
+  battle.soulResonance = Math.min(3, battle.soulResonance + 1);
+  addFusionEnergy(battle, 20);
+
+  const atk = getEffectivePlayerAtk(player, battle);
+  const effDef = getEffectiveEnemyDef(battle, def.armorPen);
+  const isExecute =
+    Boolean(def.executeBonus) && battle.beast.hp / Math.max(1, battle.beast.maxHp) <= 0.4;
+  const mult = def.powerMultiplier * (isExecute ? 1 + (def.executeBonus ?? 0) : 1);
+  const hits = def.hitCount ?? 1;
+  let totalDmg = 0;
+  let anyCrit = false;
+
+  for (let i = 0; i < hits; i++) {
+    const { dmg, isCrit } = computeDamage(
+      atk,
+      effDef,
+      mult,
+      getEffectivePlayerCrit(player, battle, def.bonusCrit ?? 0)
+    );
+    totalDmg += dmg;
+    if (isCrit) anyCrit = true;
+  }
+
+  battle.beast.hp = Math.max(0, battle.beast.hp - totalDmg);
+  battle.playerLunge = 20;
+  battle.enemyFlashTimer = 0.34;
+  battle.shakeTimer = def.rank === '绝世神兵' ? 0.38 : 0.24;
+  if (def.rank === '绝世神兵' || def.rank === '天器' || anyCrit) {
+    battle.screenFlashTimer = 0.2;
+  }
+  battle.cutIn = {
+    label: `唐门暗器 · ${def.rank}`,
+    skillName: def.name,
+    accentColor: def.accentColor,
+    isResonanceBurst: def.rank === '绝世神兵' || def.rank === '天器',
+    elapsed: 0,
+    duration: def.rank === '绝世神兵' ? 1.15 : 0.88,
+  };
+  battle.vfxAnims.push({
+    vfxType: def.vfxType,
+    target: 'enemy',
+    color: def.accentColor,
+    isBurst: def.rank === '绝世神兵' || def.rank === '天器',
+    elapsed: 0,
+    duration: 0.72,
+  });
+  spawnVfxParticles(battle, def.vfxType, 236, 108);
+  addFloating(
+    battle,
+    `${isExecute ? '斩杀!' : ''}${hits > 1 ? `${hits}连 ` : ''}${anyCrit ? '暴!' : ''}-${totalDmg}`,
+    200,
+    100,
+    def.accentColor
+  );
+
+  let extra = '';
+  if (battle.beast.hp > 0 && def.statusEffect && Math.random() < def.statusEffect.chance) {
+    upsertStatus(battle.beast.statuses, {
+      type: def.statusEffect.type,
+      turns: def.statusEffect.turns,
+      value: Math.max(6, Math.round(atk * def.statusEffect.valueMult)),
+    });
+    extra =
+      def.statusEffect.type === 'poison'
+        ? '，目标【剧毒侵体】'
+        : def.statusEffect.type === 'burn'
+          ? '，目标【烈焰灼烧】'
+          : '，目标【定身】';
+  }
+
+  pushLog(
+    battle,
+    `你甩出唐门暗器【${def.name}】（0 MP，破甲 ${Math.round(def.armorPen * 100)}%），造成 ${totalDmg} 伤害${isExecute ? '【残血斩杀！】' : ''}${extra}！`
+  );
+
+  if (battle.beast.hp <= 0) {
+    battle.outcome = 'win';
+    battle.turn = 'over';
+  } else {
+    performPetAssist(player, battle);
+  }
+  return true;
+}
+
+export function performDomainExpansion(
+  player: PlayerState,
+  battle: BattleState
+): boolean {
+  if (battle.domainUsed) {
+    pushLog(battle, '本场战斗已经展开过武魂领域！');
+    return false;
+  }
+  const def = getDomainById(player.equippedDomainId);
+  if (!def) {
+    pushLog(battle, '尚未装备武魂领域，请前往【角色 → 武魂领域】装备！');
+    return false;
+  }
+
+  battle.domainUsed = true;
+  battle.activeDomain = {
+    def,
+    turnsLeft: def.durationTurns,
+  };
+  battle.soulResonance = Math.min(3, battle.soulResonance + 2);
+  addFusionEnergy(battle, 22);
+  battle.screenFlashTimer = 0.28;
+  battle.shakeTimer = 0.3;
+
+  battle.cutIn = {
+    label: `★ 武魂领域展开 · ${def.durationTurns} 回合`,
+    skillName: def.name,
+    accentColor: def.accentColor,
+    isResonanceBurst: true,
+    elapsed: 0,
+    duration: 1.25,
+  };
+  battle.vfxAnims.push({
+    vfxType: 'light',
+    target: 'player',
+    color: def.accentColor,
+    isBurst: true,
+    elapsed: 0,
+    duration: 0.95,
+  });
+  spawnVfxParticles(battle, 'light', 156, 118);
+
+  const notes: string[] = [];
+  if (def.openingShieldPct) {
+    const sVal = Math.round(player.maxHp * def.openingShieldPct);
+    upsertStatus(battle.playerStatuses, { type: 'shield', turns: 3, value: sVal });
+    addFloating(battle, `域盾+${sVal}`, 54, 86, def.accentColor);
+    notes.push(`获得 ${sVal} 点领域护盾`);
+  }
+  if (def.openingShockMult) {
+    const { dmg } = computeDamage(
+      getEffectivePlayerAtk(player, battle),
+      getEffectiveEnemyDef(battle),
+      def.openingShockMult,
+      getEffectivePlayerCrit(player, battle, 0.1)
+    );
+    battle.beast.hp = Math.max(0, battle.beast.hp - dmg);
+    battle.enemyFlashTimer = 0.3;
+    addFloating(battle, `领域震波-${dmg}`, 200, 88, def.accentColor);
+    notes.push(`开场冲击造成 ${dmg} 伤害`);
+  }
+
+  pushLog(
+    battle,
+    `★展开【${def.name}】（${def.durationTurns} 回合）！${def.subtitle}${
+      notes.length > 0 ? `，${notes.join(' · ')}` : ''
+    }！`
+  );
+
+  if (battle.beast.hp <= 0) {
+    battle.outcome = 'win';
+    battle.turn = 'over';
   }
   return true;
 }
@@ -1524,6 +1749,38 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
   }
   battle.playerStatuses = battle.playerStatuses.filter((s) => s.turns > 0);
 
+  // Tick active domain DoT & regeneration & turn countdown
+  if (battle.activeDomain) {
+    const d = battle.activeDomain.def;
+    if (d.dotPct > 0 && battle.beast.hp > 0) {
+      const dotDmg = Math.max(
+        8,
+        Math.min(Math.round(getEffectivePlayerAtk(player, battle) * 1.15), Math.round(battle.beast.maxHp * d.dotPct))
+      );
+      battle.beast.hp = Math.max(0, battle.beast.hp - dotDmg);
+      addFloating(battle, `-${dotDmg} 域`, 220, 126, d.accentColor);
+      pushLog(battle, `【${d.name}】压制侵蚀，${battle.beast.def.name}受到 ${dotDmg} 点领域伤害！`);
+      if (battle.beast.hp <= 0) {
+        battle.outcome = 'win';
+        battle.turn = 'over';
+        return;
+      }
+    }
+    if (d.hpRegenPct > 0) {
+      const rHp = Math.max(5, Math.round(player.maxHp * d.hpRegenPct));
+      player.hp = Math.min(player.maxHp, player.hp + rHp);
+      addFloating(battle, `+${rHp}`, 48, 86, '#4ade80');
+    }
+    if (d.mpRegen > 0) {
+      player.mp = Math.min(player.maxMp, player.mp + d.mpRegen);
+    }
+    battle.activeDomain.turnsLeft -= 1;
+    if (battle.activeDomain.turnsLeft <= 0) {
+      pushLog(battle, `【${d.name}】的余韵渐渐消散。`);
+      battle.activeDomain = null;
+    }
+  }
+
   // Tick beast DoT (poison/burn)
   for (const s of battle.beast.statuses) {
     if (s.type === 'poison' || s.type === 'burn') {
@@ -1570,8 +1827,10 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
   const pDef = getEffectivePlayerDef(player, battle);
 
   const damagePlayer = (mult: number, noteTag?: string): number => {
+    const enemyAtkDebuff = battle.activeDomain?.def.enemyAtkDebuff ?? 0;
+    const effEnemyAtk = Math.round(battle.beast.atk * (1 - enemyAtkDebuff));
     const { dmg, isCrit } = computeDamage(
-      battle.beast.atk,
+      effEnemyAtk,
       pDef,
       mult,
       battle.beast.crit

@@ -36,11 +36,29 @@ const CORE_NPC_IDS = new Set<string>([
   'npc_lingfeng',
   'npc_zhao',
   'npc_bosaixi',
+  'npc_referee',
+  'npc_merchant',
+  'npc_flender',
 ]);
 
 const NPC_HERO_ALIAS: Record<string, AvatarId> = {
   npc_daimubai: 'flame_boy',
   npc_tangsan: 'swordsman',
+};
+
+const NPC_SPRITE_ALIAS: Record<string, string> = {
+  npc_shop: 'npc_merchant',
+  npc_apothecary: 'npc_merchant',
+  npc_forge: 'npc_merchant',
+  npc_traveler: 'npc_merchant',
+  npc_arena: 'npc_referee',
+  npc_arena_host: 'npc_referee',
+  npc_deacon: 'npc_referee',
+  npc_tower: 'npc_referee',
+  npc_huyanli: 'npc_zhao',
+  npc_huowu: 'npc_huliena',
+  npc_shuibinger: 'npc_bosaixi',
+  npc_fengxiaotian: 'npc_lingfeng',
 };
 
 const BEAST_IMAGE_MAP: Record<string, string> = {
@@ -87,12 +105,17 @@ export function getHeroSpriteUrl(avatarId: AvatarId | string): string {
   return `./assets/donghua/heroes/hero_${avatarId}.png`;
 }
 
+function resolveNpcSpriteId(spriteId: string): string {
+  return NPC_SPRITE_ALIAS[spriteId] ?? spriteId;
+}
+
 export function getNpcSpriteUrl(spriteId: string): string | null {
   if (NPC_HERO_ALIAS[spriteId]) {
     return getHeroSpriteUrl(NPC_HERO_ALIAS[spriteId]);
   }
-  if (!CORE_NPC_IDS.has(spriteId)) return null;
-  return `./assets/donghua/npcs/${spriteId}.png`;
+  const resolved = resolveNpcSpriteId(spriteId);
+  if (!CORE_NPC_IDS.has(resolved)) return null;
+  return `./assets/donghua/npcs/${resolved}.png`;
 }
 
 export function getAvatarPortraitUrl(avatarId: AvatarId | string): string {
@@ -108,8 +131,9 @@ export function getNpcPortraitUrl(spriteId?: string): string | null {
   if (NPC_HERO_ALIAS[spriteId]) {
     return getAvatarPortraitUrl(NPC_HERO_ALIAS[spriteId]);
   }
-  if (CORE_NPC_IDS.has(spriteId)) {
-    return `./assets/donghua/portraits/${spriteId}.png`;
+  const resolved = resolveNpcSpriteId(spriteId);
+  if (CORE_NPC_IDS.has(resolved)) {
+    return `./assets/donghua/portraits/${resolved}.png`;
   }
   return getNpcPortraitDataUrl(spriteId);
 }
@@ -118,8 +142,9 @@ export function getNpcPortraitImage(spriteId: string): HTMLImageElement | null {
   if (NPC_HERO_ALIAS[spriteId]) {
     return getAvatarPortraitImage(NPC_HERO_ALIAS[spriteId]);
   }
-  if (!CORE_NPC_IDS.has(spriteId)) return null;
-  return getReadyImage(`./assets/donghua/portraits/${spriteId}.png`);
+  const resolved = resolveNpcSpriteId(spriteId);
+  if (!CORE_NPC_IDS.has(resolved)) return null;
+  return getReadyImage(`./assets/donghua/portraits/${resolved}.png`);
 }
 
 export function getCompanionPortraitUrl(

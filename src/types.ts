@@ -449,6 +449,78 @@ export interface PlayerState {
   unlockedCompanions: string[];
   partyCompanionIds: string[];
   partyEnabled: boolean;
+  hiddenWeapons: Record<string, number>;
+  unlockedDomains: string[];
+  equippedDomainId: string | null;
+  tournamentWins: string[];
+}
+
+export interface HiddenWeaponDef {
+  id: string;
+  name: string;
+  rank: '玄器' | '地器' | '天器' | '绝世神兵';
+  coinCost: number;
+  materialItemId?: string;
+  materialCount?: number;
+  powerMultiplier: number;
+  hitCount?: number;
+  armorPen: number;
+  executeBonus?: number; // extra damage multiplier when enemy HP <= 40%
+  bonusCrit?: number;
+  vfxType: VfxType;
+  accentColor: string;
+  statusEffect?: {
+    type: 'poison' | 'burn' | 'bind';
+    turns: number;
+    chance: number;
+    valueMult: number;
+  };
+  description: string;
+}
+
+export interface DomainDef {
+  id: string;
+  name: string;
+  subtitle: string;
+  accentColor: string;
+  overlayColor: string;
+  durationTurns: number;
+  unlockDesc: string;
+  atkPct: number;
+  defPct: number;
+  critBonus: number;
+  lifesteal: number;
+  enemyDefDebuff: number;
+  enemyAtkDebuff: number;
+  dotPct: number; // % of enemy maxHp per turn (capped for balance)
+  hpRegenPct: number;
+  mpRegen: number;
+  openingShieldPct?: number;
+  openingShockMult?: number;
+  description: string;
+}
+
+export interface ActiveDomainState {
+  def: DomainDef;
+  turnsLeft: number;
+}
+
+export interface TournamentMatchDef {
+  id: string;
+  round: number;
+  roundName: string;
+  academyName: string;
+  opponentId: string;
+  recommendedLevel: number;
+  arenaModifierLabel: string;
+  arenaModifierDesc: string;
+  enemyAtkMult?: number;
+  enemyDefMult?: number;
+  enemyHpMult?: number;
+  firstClearCoins: number;
+  firstClearItems: Array<{ id: string; count: number }>;
+  firstClearHiddenWeapon?: { id: string; count: number };
+  requireMatchId?: string;
 }
 
 export type TileType =

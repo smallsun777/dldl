@@ -5,12 +5,14 @@ import {
   getConfiguredPartyIds,
   resolveActiveFusionSkill,
 } from '../data/companions';
+import { DOMAINS, getDomainById } from '../data/domains';
 import {
   GEAR_DEFS,
   getEnhanceRate,
   getGearEffectiveStats,
   getGearSlotLabel,
 } from '../data/equipment';
+import { HIDDEN_WEAPONS, getHiddenWeaponById } from '../data/hiddenWeapons';
 import { ITEMS, getItemById } from '../data/items';
 import { MAPS } from '../data/maps';
 import { getMartialSoulById } from '../data/martialSouls';
@@ -22,6 +24,7 @@ import {
   getSoulBoneSlotLabel,
   SOUL_BONES,
 } from '../data/soulBones';
+import { TOURNAMENT_MATCHES } from '../data/tournament';
 import { getTowerFloor } from '../data/tower';
 import { GameEngine, VIEWPORT_H, VIEWPORT_W } from '../engine/GameEngine';
 import {
@@ -70,8 +73,9 @@ export class UIManager {
   private battleSubmenu: 'root' | 'skills' | 'items' = 'root';
   private useHeartPillChecked = false;
   private selectedAvatar: AvatarId = 'swordsman';
-  private charTab: 'stats' | 'bones' = 'stats';
-  private petsForgeTab: 'pets' | 'forge' = 'pets';
+  private charTab: 'stats' | 'bones' | 'domains' = 'stats';
+  private petsForgeTab: 'pets' | 'forge' | 'weapons' = 'pets';
+  private arenaTab: 'ladder' | 'tournament' = 'ladder';
   private lastMode = '';
 
   constructor(root: HTMLElement, engine: GameEngine) {
@@ -87,7 +91,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">5.0 · 封号斗罗篇</span>
+              <span class="brand-sub">6.0 · 绘卷山河篇</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -533,7 +537,7 @@ export class UIManager {
 
       this.overlayEl.innerHTML = `
         <div class="modal-card title-card wide-title">
-          <div class="title-emblem">✦ 斗罗魂师录 · 封号斗罗篇 ✦</div>
+          <div class="title-emblem">✦ 斗罗魂师录 · 绘卷山河篇 ✦</div>
           <p class="title-desc">Lv.1~99 封号飞升 · 双生武魂独立配环 · 海神岛 · 武魂真身 · 写实绘卷</p>
           <div class="avatar-grid">${avatarCards}</div>
           <div class="field-row">
@@ -618,8 +622,9 @@ export class UIManager {
 
       const tabButtons = `
         <div class="tab-bar">
-          <button class="tab-btn ${this.charTab === 'stats' ? 'active' : ''}" data-ctab="stats">属性与自由加点</button>
-          <button class="tab-btn ${this.charTab === 'bones' ? 'active' : ''}" data-ctab="bones">魂骨槽位 (${p.ownedBones.length}/${SOUL_BONES.length})</button>
+          <button class="tab-btn ${this.charTab === 'stats' ? 'active' : ''}" data-ctab="stats">属性加点</button>
+          <button class="tab-btn ${this.charTab === 'bones' ? 'active' : ''}" data-ctab="bones">魂骨 (${p.ownedBones.length}/${SOUL_BONES.length})</button>
+          <button class="tab-btn ${this.charTab === 'domains' ? 'active' : ''}" data-ctab="domains">🌐 武魂领域 (${p.unlockedDomains.length}/${DOMAINS.length})</button>
         </div>
       `;
 
@@ -667,7 +672,7 @@ export class UIManager {
             ${bones.lifesteal > 0 ? `<div class="safe">魂骨被动：造成伤害 ${Math.round(bones.lifesteal * 100)}% 吸血</div>` : ''}
           </div>
         `;
-      } else {
+      } else if (this.charTab === 'bones') {
         const slots: SoulBoneSlot[] = ['torso', 'arm', 'leg', 'external'];
         const slotHtml = slots
           .map((slot) => {
@@ -702,6 +707,28 @@ export class UIManager {
         rightContent = `
           <div class="bone-slots-grid">${slotHtml}</div>
           <div class="owned-bones-list">${ownedHtml}</div>
+        `;
+      } else {
+        const eqDom = getDomainById(p.equippedDomainId);
+        const domainRows = DOMAINS.map((d) => {
+          const unlocked = p.unlockedDomains.includes(d.id);
+          const equipped = p.equippedDomainId === d.id;
+          return `
+            <div class="owned-bone-row ${equipped ? 'domain-eq-row' : ''}">
+              <div>
+                <strong style="color:${unlocked ? d.accentColor : '#94a3b8'}">${d.name} <small style="color:#cbd5e1;font-weight:400;">· ${d.subtitle}</small></strong>
+                <div class="bone-slot-desc">${unlocked ? d.description : d.unlockDesc}</div>
+              </div>
+              <button class="btn-equip-bone" data-equip-domain="${d.id}" ${!unlocked || equipped ? 'disabled' : ''}>${equipped ? '已装备' : unlocked ? '装备' : '未解锁'}</button>
+            </div>
+          `;
+        }).join('');
+        rightContent = `
+          <div class="alloc-header">
+            <span>当前装备：<strong style="color:${eqDom?.accentColor ?? '#94a3b8'}">${eqDom ? eqDom.name : '未装备'}</strong></span>
+            <span class="bone-slot-desc">战斗中展开一次 · 持续 4 回合</span>
+          </div>
+          <div class="owned-bones-list" style="max-height:228px;">${domainRows}</div>
         `;
       }
 
@@ -755,8 +782,13 @@ export class UIManager {
 
       this.overlayEl.querySelectorAll('[data-ctab]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.charTab = (btn as HTMLElement).dataset.ctab as 'stats' | 'bones';
+          this.charTab = (btn as HTMLElement).dataset.ctab as 'stats' | 'bones' | 'domains';
           this.renderOverlay();
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-equip-domain]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.equipDomain((btn as HTMLElement).dataset.equipDomain!);
         });
       });
       this.overlayEl.querySelectorAll('[data-set-avatar]').forEach((btn) => {
@@ -973,6 +1005,7 @@ export class UIManager {
         <div class="tab-bar">
           <button class="tab-btn ${this.petsForgeTab === 'pets' ? 'active' : ''}" data-pftab="pets">🐾 契约魂灵 (${p.pets.length})</button>
           <button class="tab-btn ${this.petsForgeTab === 'forge' ? 'active' : ''}" data-pftab="forge">⚒ 魂导器锻造 (${p.ownedGear.length})</button>
+          <button class="tab-btn ${this.petsForgeTab === 'weapons' ? 'active' : ''}" data-pftab="weapons">🎯 唐门暗器</button>
         </div>
       `;
 
@@ -1011,7 +1044,7 @@ export class UIManager {
           </div>
           <div class="bounty-list" style="max-height: 210px;">${petRows}</div>
         `;
-      } else {
+      } else if (this.petsForgeTab === 'forge') {
         const stones = p.items['enhance_stone'] ?? 0;
         const slots: GearSlot[] = ['weapon', 'armor', 'accessory'];
         const eqSummary = slots
@@ -1066,6 +1099,37 @@ export class UIManager {
             ${shopRows}
           </div>
         `;
+      } else {
+        const stones = p.items['enhance_stone'] ?? 0;
+        const hwRows = HIDDEN_WEAPONS.map((w) => {
+          const owned = p.hiddenWeapons[w.id] ?? 0;
+          const matText = w.materialCount ? ` + ${w.materialCount}强化石` : '';
+          const canCraft =
+            p.coins >= w.coinCost &&
+            (!w.materialItemId ||
+              !w.materialCount ||
+              (p.items[w.materialItemId] ?? 0) >= w.materialCount);
+          return `
+            <div class="bounty-row ${owned > 0 ? 'ready' : ''}">
+              <div class="bounty-main">
+                <div class="bounty-title">
+                  <span class="bounty-tag mile" style="color:${w.accentColor};border-color:${w.accentColor};">${w.rank}</span>
+                  <span style="color:${w.accentColor}">${w.name}</span>
+                  <span class="bounty-prog">持有 ×${owned}</span>
+                </div>
+                <div class="bounty-desc">${w.description}</div>
+              </div>
+              <button class="btn-buy" data-craft-hw="${w.id}" ${!canCraft ? 'disabled' : ''}>${w.coinCost}币${matText}</button>
+            </div>
+          `;
+        }).join('');
+        body = `
+          <div class="alloc-header">
+            <span>唐门机括暗器：战斗中 0 魂力瞬发破甲</span>
+            <span>强化石：<strong class="safe">${stones}</strong> · 魂币：<strong>${p.coins}</strong></span>
+          </div>
+          <div class="bounty-list" style="max-height: 214px;">${hwRows}</div>
+        `;
       }
 
       this.overlayEl.innerHTML = `
@@ -1084,9 +1148,12 @@ export class UIManager {
 
       this.overlayEl.querySelectorAll('[data-pftab]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.petsForgeTab = (btn as HTMLElement).dataset.pftab as 'pets' | 'forge';
+          this.petsForgeTab = (btn as HTMLElement).dataset.pftab as 'pets' | 'forge' | 'weapons';
           this.renderOverlay();
         });
+      });
+      this.overlayEl.querySelectorAll('[data-craft-hw]').forEach((btn) => {
+        btn.addEventListener('click', () => this.engine.craftHiddenWeaponAction((btn as HTMLElement).dataset.craftHw!));
       });
       this.overlayEl.querySelectorAll('[data-pet-use]').forEach((btn) => {
         btn.addEventListener('click', () => this.engine.setActivePet((btn as HTMLElement).dataset.petUse!));
@@ -1257,22 +1324,74 @@ export class UIManager {
         `;
       }).join('');
 
+      const arenaTabs = `
+        <div class="tab-bar">
+          <button class="tab-btn ${this.arenaTab === 'ladder' ? 'active' : ''}" data-atab="ladder">⚔ 七阶斗魂擂台 (${p.arenaWins.length}/${ARENA_TIERS.length})</button>
+          <button class="tab-btn ${this.arenaTab === 'tournament' ? 'active' : ''}" data-atab="tournament">🏆 全大陆精英赛 (${p.tournamentWins.length}/${TOURNAMENT_MATCHES.length})</button>
+        </div>
+      `;
+
+      const tourRows = TOURNAMENT_MATCHES.map((m) => {
+        const opp = getSoulBeastById(m.opponentId);
+        const cleared = p.tournamentWins.includes(m.id);
+        const unlocked =
+          !m.requireMatchId || p.tournamentWins.includes(m.requireMatchId);
+        const rewardParts = [`魂币+${m.firstClearCoins}`];
+        for (const it of m.firstClearItems) {
+          rewardParts.push(`${getItemById(it.id)?.name ?? it.id}×${it.count}`);
+        }
+        if (m.firstClearHiddenWeapon) {
+          rewardParts.push(
+            `${getHiddenWeaponById(m.firstClearHiddenWeapon.id)?.name ?? m.firstClearHiddenWeapon.id}×${m.firstClearHiddenWeapon.count}`
+          );
+        }
+        return `
+          <div class="bounty-row ${cleared ? 'ready' : ''}">
+            <div class="bounty-main">
+              <div class="bounty-title">
+                <span class="bounty-tag ${cleared ? 'mile' : 'rep'}">${m.academyName}</span>
+                ${m.roundName} · ${opp.name}（Lv.${opp.levelRange[0]}）
+              </div>
+              <div class="bounty-desc">词缀【${m.arenaModifierLabel}】：${m.arenaModifierDesc}（建议 Lv.${m.recommendedLevel}+）</div>
+              <div class="bounty-reward">首通奖励：${rewardParts.join(' · ')}${cleared ? '（已夺胜）' : ''}</div>
+            </div>
+            <div class="bounty-act">
+              <button class="btn-claim-bounty" data-tour-id="${m.id}" ${!unlocked ? 'disabled' : ''}>
+                ${!unlocked ? '未解锁' : cleared ? '再次挑战' : '🏆 出战'}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
       this.overlayEl.innerHTML = `
         <div class="modal-card quests-modal">
           <div class="shop-header">
-            <span>⚔ 斗罗斗魂擂台（七阶挑战）</span>
-            <span class="coins-pill">段位：${latestTier ? latestTier.tierName : '无段位'}</span>
+            <span>⚔ 斗罗斗魂擂台与全大陆精英赛</span>
+            <span class="coins-pill">段位：${latestTier ? latestTier.tierName : '无段位'} · 精英 ${p.tournamentWins.length}/5</span>
           </div>
-          <div class="bounty-list" style="max-height: 250px;">${rows}</div>
+          ${arenaTabs}
+          <div class="bounty-list" style="max-height: 235px;">${this.arenaTab === 'ladder' ? rows : tourRows}</div>
           <div class="modal-actions">
             <button id="btn-close-arena" class="btn-secondary">离开擂台 [Esc]</button>
           </div>
         </div>
       `;
 
+      this.overlayEl.querySelectorAll('[data-atab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.arenaTab = (btn as HTMLElement).dataset.atab as 'ladder' | 'tournament';
+          this.renderOverlay();
+        });
+      });
       this.overlayEl.querySelectorAll('[data-arena-tier]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.engine.startArenaChallenge((btn as HTMLElement).dataset.arenaTier!);
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-tour-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.startTournamentMatch((btn as HTMLElement).dataset.tourId!);
         });
       });
       this.overlayEl.querySelector('#btn-close-arena')?.addEventListener('click', () => {
@@ -1560,7 +1679,7 @@ export class UIManager {
             <button id="bat-skills" class="bat-btn ${resReady ? 'resonance-ready' : ''}" ${!isPlayerTurn ? 'disabled' : ''}>✨ 武魂技${resReady ? ' <small>★真身就绪</small>' : ''}</button>
             <button id="bat-guard" class="bat-btn ${telegraphing ? 'guard-pulse' : ''}" ${!isPlayerTurn ? 'disabled' : ''}>🛡 防御 <small>+22MP</small></button>
             <button id="bat-capture" class="bat-btn" ${!isPlayerTurn || !canCapture ? 'disabled' : ''}>🔮 收服魂灵</button>
-            <button id="bat-items" class="bat-btn" ${!isPlayerTurn ? 'disabled' : ''}>💊 丹药</button>
+            <button id="bat-items" class="bat-btn" ${!isPlayerTurn ? 'disabled' : ''}>💊 丹药/暗器</button>
             <button id="bat-flee" class="bat-btn" ${!isPlayerTurn ? 'disabled' : ''}>💨 撤退</button>
           </div>
         `;
@@ -1574,9 +1693,15 @@ export class UIManager {
         const twinSwitchBtn = p.secondarySoulId
           ? `<button id="bat-switch-soul" class="bat-switch-soul-btn" ${!isPlayerTurn ? 'disabled' : ''}>⇄ 切换武魂：${curSoulName} → ${othSoulName ?? ''}（不耗回合）</button>`
           : '';
+        const eqDom = getDomainById(p.equippedDomainId);
+        const domainBtn =
+          eqDom && !b.domainUsed
+            ? `<button id="bat-domain" class="bat-domain-btn" style="border-color:${eqDom.accentColor};color:${eqDom.accentColor};" ${!isPlayerTurn ? 'disabled' : ''}>🌐 展开【${eqDom.name}】（0MP · 4回合 · 限1次）</button>`
+            : '';
         rightPanelHtml = `
           <div class="battle-sub-list">
             ${twinSwitchBtn}
+            ${domainBtn}
             ${skills
               .map((entry, i) => {
                 const cost = entry.effectiveMpCost ?? entry.skill.mpCost;
@@ -1605,6 +1730,14 @@ export class UIManager {
       } else if (this.battleSubmenu === 'items') {
         const hpCount = this.engine.player.items['hp_potion'] ?? 0;
         const mpCount = this.engine.player.items['mp_potion'] ?? 0;
+        const hwBtns = HIDDEN_WEAPONS.filter(
+          (w) => (this.engine.player.hiddenWeapons[w.id] ?? 0) > 0
+        )
+          .map((w) => {
+            const cnt = this.engine.player.hiddenWeapons[w.id] ?? 0;
+            return `<button class="bat-item-btn bat-hw-btn" data-hw="${w.id}" style="border-color:${w.accentColor};color:${w.accentColor};" ${!isPlayerTurn ? 'disabled' : ''}>🎯 ${w.name}（0MP · 破甲${Math.round(w.armorPen * 100)}%） ×${cnt}</button>`;
+          })
+          .join('');
         rightPanelHtml = `
           <div class="battle-sub-list">
             <button class="bat-item-btn" data-item="hp_potion" ${!isPlayerTurn || hpCount <= 0 ? 'disabled' : ''}>
@@ -1613,6 +1746,7 @@ export class UIManager {
             <button class="bat-item-btn" data-item="mp_potion" ${!isPlayerTurn || mpCount <= 0 ? 'disabled' : ''}>
               回魂丹（+50%魂力） ×${mpCount}
             </button>
+            ${hwBtns}
             <button id="bat-back" class="bat-btn back">← 返回</button>
           </div>
         `;
@@ -1663,6 +1797,10 @@ export class UIManager {
       this.overlayEl.querySelector('#bat-switch-soul')?.addEventListener('click', () => {
         this.engine.switchActiveSoulSlot();
       });
+      this.overlayEl.querySelector('#bat-domain')?.addEventListener('click', () => {
+        this.battleSubmenu = 'root';
+        this.engine.battleActionDomain();
+      });
       this.overlayEl.querySelector('#bat-back')?.addEventListener('click', () => {
         this.battleSubmenu = 'root';
         this.renderOverlay();
@@ -1677,11 +1815,18 @@ export class UIManager {
           }
         });
       });
-      this.overlayEl.querySelectorAll('.bat-item-btn').forEach((btn) => {
+      this.overlayEl.querySelectorAll('.bat-item-btn[data-item]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const id = (btn as HTMLElement).dataset.item as 'hp_potion' | 'mp_potion';
           this.battleSubmenu = 'root';
           this.engine.battleActionItem(id);
+        });
+      });
+      this.overlayEl.querySelectorAll('.bat-hw-btn[data-hw]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = (btn as HTMLElement).dataset.hw!;
+          this.battleSubmenu = 'root';
+          this.engine.battleActionHiddenWeapon(id);
         });
       });
     }

@@ -1,4 +1,5 @@
 import { getCompanionById, syncUnlockedCompanions } from '../data/companions';
+import { getDomainById, syncUnlockedDomains } from '../data/domains';
 import { AvatarId, MainQuestStepId, PlayerState } from '../types';
 import { expForLevel, recalcStats } from './progression';
 import { createInitialStory } from './quest';
@@ -74,6 +75,10 @@ export function createInitialPlayer(
     unlockedCompanions: [],
     partyCompanionIds: [],
     partyEnabled: false,
+    hiddenWeapons: { hw_sleeve_arrow: 2 },
+    unlockedDomains: [],
+    equippedDomainId: null,
+    tournamentWins: [],
   };
 }
 
@@ -148,8 +153,22 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
           .slice(0, 2)
       : [],
     partyEnabled: Boolean(parsed.partyEnabled),
+    hiddenWeapons: parsed.hiddenWeapons
+      ? { ...parsed.hiddenWeapons }
+      : { hw_sleeve_arrow: 2 },
+    unlockedDomains: Array.isArray(parsed.unlockedDomains)
+      ? parsed.unlockedDomains.filter((id) => Boolean(getDomainById(id)))
+      : [],
+    equippedDomainId:
+      parsed.equippedDomainId && getDomainById(parsed.equippedDomainId)
+        ? parsed.equippedDomainId
+        : null,
+    tournamentWins: Array.isArray(parsed.tournamentWins)
+      ? [...parsed.tournamentWins]
+      : [],
   };
   syncUnlockedCompanions(merged);
+  syncUnlockedDomains(merged);
   recalcStats(merged, false);
   return merged;
 }

@@ -1966,6 +1966,32 @@ kbd {
   color: #fef08a;
 }
 
+.bat-domain-btn {
+  width: 100%;
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.92));
+  border: 1.5px solid #fde047;
+  color: #fde047;
+  border-radius: 5px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bat-domain-btn:hover:not(:disabled) {
+  filter: brightness(1.18);
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.35);
+}
+
+.bat-hw-btn {
+  background: rgba(15, 23, 42, 0.85);
+}
+
+.domain-eq-row {
+  border-color: var(--gold) !important;
+  background: rgba(250, 204, 21, 0.08) !important;
+}
+
 @media (max-width: 920px) {
   .game-layout {
     grid-template-columns: 1fr;

@@ -4,17 +4,23 @@ import {
   getConfiguredPartyIds,
   syncUnlockedCompanions,
 } from '../data/companions';
+import { getDomainById, syncUnlockedDomains } from '../data/domains';
 import {
   attemptEnhanceGear,
   createOwnedGear,
   getGearDefById,
 } from '../data/equipment';
+import {
+  craftHiddenWeapon,
+  getHiddenWeaponById,
+} from '../data/hiddenWeapons';
 import { getItemById } from '../data/items';
 import { isTileWalkable, MAPS } from '../data/maps';
 import { getMartialSoulById } from '../data/martialSouls';
 import { createOwnedPet, gainActivePetExp, rebirthOwnedPet } from '../data/pets';
 import { getCurrentQuest } from '../systems/quest';
 import { ARENA_TIERS, getSoulBeastById } from '../data/soulBeasts';
+import { getTournamentMatchById } from '../data/tournament';
 import { getTowerFloor } from '../data/tower';
 import {
   BattleBgKey,
@@ -37,7 +43,11 @@ import {
   getBattleOpponentSprite,
   getCharacterSprite,
 } from '../graphics/sprites';
-import { getTileCanvas } from '../graphics/tiles';
+import {
+  getMapBaseCanvas,
+  renderDynamicMapProps,
+  renderMapAtmosphereOverlay,
+} from '../graphics/mapRenderer';
 import {
   applyAwakeningToPlayer,
   AwakeningResult,
@@ -55,8 +65,10 @@ import {
   getPlayerBattleSkills,
   isEnemyTelegraphingHeavy,
   performCompanionTurn,
+  performDomainExpansion,
   performEnemyTurn,
   performFusionSkill,
+  performHiddenWeapon,
   performPlayerBasicAttack,
   performPlayerGuard,
   performPlayerItem,
@@ -129,6 +141,13 @@ export interface PendingBattlePrep {
   level: number;
   years: number;
   towerFloor?: number;
+  tournamentOpts?: {
+    matchId: string;
+    atkMult?: number;
+    defMult?: number;
+    hpMult?: number;
+    modifierLabel?: string;
+  };
   title: string;
   subtitle: string;
 }
@@ -223,6 +242,7 @@ export class GameEngine {
       this.player = saved;
     }
     const unlocked = syncUnlockedCompanions(this.player);
+    syncUnlockedDomains(this.player);
     recalcStats(this.player, false);
     this.pendingBattlePrep = null;
     this.snapVisualPosition();
@@ -404,7 +424,8 @@ export class GameEngine {
       prep.years,
       prep.towerFloor,
       this.player,
-      withSquad
+      withSquad,
+      prep.tournamentOpts
     );
     this.mode = 'battle';
     this.clearMovement();
@@ -482,11 +503,98 @@ export class GameEngine {
 
   private checkAndNotifyNewCompanions(): string {
     const newly = syncUnlockedCompanions(this.player);
+    const newlyDomains = syncUnlockedDomains(this.player);
+    const notes: string[] = [];
     if (newly.length > 0) {
       recalcStats(this.player, false);
-      return ` 🎉 新伙伴【${newly.join('、')}】加入小队！`;
+      notes.push(`🎉 新伙伴【${newly.join('、')}】加入小队！`);
     }
-    return '';
+    if (newlyDomains.length > 0) {
+      const names = newlyDomains
+        .map((id) => getDomainById(id)?.name ?? id)
+        .join('、');
+      notes.push(`🌐 解锁武魂领域【${names}】！`);
+    }
+    return notes.length > 0 ? ` ${notes.join(' ')}` : '';
+  }
+
+  public craftHiddenWeaponAction(weaponId: string): void {
+    const res = craftHiddenWeapon(this.player, weaponId);
+    if (!res.ok) {
+      sfx.playFail();
+      this.showBanner(res.message);
+      this.onUiUpdate();
+      return;
+    }
+    sfx.playRingAbsorb();
+    this.showBanner(res.message);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public equipDomain(domainId: string): void {
+    const def = getDomainById(domainId);
+    if (!def || !this.player.unlockedDomains.includes(domainId)) {
+      sfx.playFail();
+      this.showBanner('该武魂领域尚未解锁！');
+      return;
+    }
+    this.player.equippedDomainId = domainId;
+    sfx.playUiClick();
+    this.showBanner(`已装备武魂领域【${def.name}】！战斗中可在魂技菜单展开。`);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public startTournamentMatch(matchId: string): void {
+    const match = getTournamentMatchById(matchId);
+    if (!match) return;
+    if (match.requireMatchId && !this.player.tournamentWins.includes(match.requireMatchId)) {
+      sfx.playFail();
+      this.showBanner('请先赢下上一轮全大陆精英大赛对手！');
+      return;
+    }
+    const def = getSoulBeastById(match.opponentId);
+    const tourOpts = {
+      matchId: match.id,
+      atkMult: match.enemyAtkMult,
+      defMult: match.enemyDefMult,
+      hpMult: match.enemyHpMult,
+      modifierLabel: match.arenaModifierLabel,
+    };
+    if (this.shouldPromptPartyForBattle(def.id, true)) {
+      this.dialogue = null;
+      this.pendingBattlePrep = {
+        kind: 'duel',
+        roamingUid: `tour_${match.id}`,
+        beastId: def.id,
+        level: def.levelRange[0],
+        years: def.yearRange[0],
+        tournamentOpts: tourOpts,
+        title: `🏆 ${match.roundName} · ${match.academyName}`,
+        subtitle: `${def.name}（Lv.${def.levelRange[0]}） · 词缀：${match.arenaModifierLabel}`,
+      };
+      this.mode = 'battle_prep';
+      this.clearMovement();
+      this.onUiUpdate();
+      return;
+    }
+    sfx.playEncounter();
+    this.dialogue = null;
+    this.battle = createBattleState(
+      `tour_${match.id}`,
+      def.id,
+      def.levelRange[0],
+      def.yearRange[0],
+      undefined,
+      this.player,
+      undefined,
+      tourOpts
+    );
+    this.mode = 'battle';
+    this.clearMovement();
+    this.onUiUpdate();
+    this.maybeTriggerAutoBattleTurn();
   }
 
   public openQuestBoard(): void {
@@ -1756,15 +1864,16 @@ export class GameEngine {
             : 1.0;
     const expGain = Math.round(baseGain * mult);
     const res = gainExp(this.player, expGain);
+    const unlockNote = this.checkAndNotifyNewCompanions();
     if (res.levelsGained > 0) {
       sfx.playLevelUp();
       this.showBanner(
         `冥想突破！升至 ${res.newLevel} 级（+3 自由属性点）${
           res.hitBottleneck ? '（已触及瓶颈，需猎取魂环！）' : ''
-        }`
+        }${unlockNote}`
       );
     } else {
-      this.showBanner(`打坐冥想：状态全满，魂力经验 +${expGain}`);
+      this.showBanner(`打坐冥想：状态全满，魂力经验 +${expGain}${unlockNote}`);
     }
     saveGame(this.player);
     this.onUiUpdate();
@@ -1798,11 +1907,12 @@ export class GameEngine {
       sfx.playHeal();
       this.player.items[itemId] -= 1;
       const res = gainExp(this.player, expAmt);
+      const unlockNote = this.checkAndNotifyNewCompanions();
       if (res.levelsGained > 0) sfx.playLevelUp();
       this.showBanner(
-        res.levelsGained > 0
+        (res.levelsGained > 0
           ? `服下${pillName}！魂力直达 ${res.newLevel} 级！`
-          : `服下${pillName}，获得 ${expAmt} 点魂力经验！`
+          : `服下${pillName}，获得 ${expAmt} 点魂力经验！`) + unlockNote
       );
     } else if (itemId === 'stat_reset_scroll') {
       this.player.items[itemId] -= 1;
@@ -1981,6 +2091,35 @@ export class GameEngine {
       return;
     }
     sfx.playHeal();
+    this.afterPlayerAction();
+  }
+
+  public battleActionHiddenWeapon(weaponId: string): void {
+    if (!this.battle || this.battle.turn !== 'player') return;
+    const ok = performHiddenWeapon(this.player, this.battle, weaponId);
+    if (!ok) {
+      sfx.playFail();
+      this.onUiUpdate();
+      return;
+    }
+    const def = getHiddenWeaponById(weaponId);
+    if (def?.rank === '绝世神兵' || def?.rank === '天器') {
+      sfx.playResonanceBurst();
+    } else {
+      sfx.playSkill();
+    }
+    this.afterPlayerAction();
+  }
+
+  public battleActionDomain(): void {
+    if (!this.battle || this.battle.turn !== 'player') return;
+    const ok = performDomainExpansion(this.player, this.battle);
+    if (!ok) {
+      sfx.playFail();
+      this.onUiUpdate();
+      return;
+    }
+    sfx.playResonanceBurst();
     this.afterPlayerAction();
   }
 
@@ -2326,8 +2465,34 @@ export class GameEngine {
         sfx.playRingAbsorb();
       }
 
+      let tourBonusText = '';
+      if (b.tournamentMatchId) {
+        const match = getTournamentMatchById(b.tournamentMatchId);
+        if (match && !this.player.tournamentWins.includes(match.id)) {
+          this.player.tournamentWins.push(match.id);
+          this.player.coins += match.firstClearCoins;
+          const parts: string[] = [`魂币+${match.firstClearCoins}`];
+          for (const it of match.firstClearItems) {
+            this.player.items[it.id] = (this.player.items[it.id] ?? 0) + it.count;
+            parts.push(`${getItemById(it.id)?.name ?? it.id}×${it.count}`);
+          }
+          if (match.firstClearHiddenWeapon) {
+            const hwId = match.firstClearHiddenWeapon.id;
+            const hwCnt = match.firstClearHiddenWeapon.count;
+            this.player.hiddenWeapons[hwId] =
+              (this.player.hiddenWeapons[hwId] ?? 0) + hwCnt;
+            parts.push(`${getHiddenWeaponById(hwId)?.name ?? hwId}×${hwCnt}`);
+          }
+          tourBonusText = `，🏆首通精英赛【${match.academyName}】(${parts.join('、')})`;
+          sfx.playLevelUp();
+        }
+      }
+
+      const lateCompNote = this.checkAndNotifyNewCompanions();
       this.mode = 'explore';
-      this.showBanner(`切磋获胜！经验 +${expGain}，魂币 +${coinGain}${arenaBonusText}${bountyAlert}${compNote}`);
+      this.showBanner(
+        `切磋获胜！经验 +${expGain}，魂币 +${coinGain}${arenaBonusText}${tourBonusText}${bountyAlert}${compNote}${lateCompNote}`
+      );
       saveGame(this.player);
       this.onUiUpdate();
       return;
@@ -2608,34 +2773,32 @@ export class GameEngine {
 
   private renderOverworld(ctx: CanvasRenderingContext2D): void {
     const map: GameMapDef = MAPS[this.player.mapId];
-    const frame = Math.floor(this.animTime * 2.4);
     const { camX, camY } = this.getCamera(map);
 
     ctx.fillStyle = '#0e141f';
     ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
 
-    const startCol = Math.max(0, Math.floor(camX / TILE_SIZE));
-    const endCol = Math.min(map.width - 1, Math.ceil((camX + VIEWPORT_W) / TILE_SIZE));
-    const startRow = Math.max(0, Math.floor(camY / TILE_SIZE));
-    const endRow = Math.min(map.height - 1, Math.ceil((camY + VIEWPORT_H) / TILE_SIZE));
+    // Exquisite cached painterly scroll map + live animated terrain props
+    const baseCanvas = getMapBaseCanvas(map);
+    const sx = Math.max(0, Math.floor(camX));
+    const sy = Math.max(0, Math.floor(camY));
+    const sw = Math.min(VIEWPORT_W, baseCanvas.width - sx);
+    const sh = Math.min(VIEWPORT_H, baseCanvas.height - sy);
+    ctx.drawImage(baseCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
 
-    for (let y = startRow; y <= endRow; y++) {
-      for (let x = startCol; x <= endCol; x++) {
-        let tile = map.tiles[y][x];
-        if (tile === 'chest_closed' || tile === 'herb_glow') {
-          const obj = map.interactables.find((o) => o.x === x && o.y === y);
-          if (obj && this.player.openedChests.includes(obj.id)) {
-            tile = tile === 'chest_closed' ? 'chest_open' : 'grass';
-          }
-        }
-        const tileCanvas = getTileCanvas(tile, frame);
-        ctx.drawImage(
-          tileCanvas,
-          Math.floor(x * TILE_SIZE - camX),
-          Math.floor(y * TILE_SIZE - camY)
-        );
-      }
-    }
+    ctx.save();
+    ctx.translate(-Math.floor(camX), -Math.floor(camY));
+    renderDynamicMapProps(
+      ctx,
+      map,
+      camX,
+      camY,
+      VIEWPORT_W,
+      VIEWPORT_H,
+      this.animTime,
+      new Set(this.player.openedChests)
+    );
+    ctx.restore();
 
     // Draw glowing auto-path breadcrumbs
     if (this.autoPath.length > 0) {
@@ -2859,8 +3022,9 @@ export class GameEngine {
       'rgba(243, 210, 122, 0.85)'
     );
 
-    // Ambient Xianxia petals / motes
+    // Ambient Xianxia petals / motes & gentle drifting cloud shadows + painterly vignette
     this.renderAmbientParticles(ctx, map.id);
+    renderMapAtmosphereOverlay(ctx, map.id, VIEWPORT_W, VIEWPORT_H, this.animTime);
 
     // Top-left Xianxia scroll zone banner
     ctx.save();
@@ -3011,6 +3175,36 @@ export class GameEngine {
       sky.addColorStop(1, '#1d3229');
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
+    }
+
+    // Active Martial Soul Domain atmospheric field wash & rotating arcane floor ring
+    if (b.activeDomain) {
+      const dom = b.activeDomain.def;
+      ctx.save();
+      ctx.fillStyle = dom.overlayColor;
+      ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
+      // Radial glowing floor rune under battlefield center
+      ctx.translate(VIEWPORT_W / 2, 418);
+      ctx.scale(1, 0.28);
+      ctx.rotate(this.animTime * 0.45);
+      ctx.strokeStyle = dom.accentColor;
+      ctx.globalAlpha = 0.52 + 0.16 * Math.sin(this.animTime * 3.2);
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 290, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 225, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI * 2 * i) / 8;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 140, Math.sin(a) * 140);
+        ctx.lineTo(Math.cos(a) * 285, Math.sin(a) * 285);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     const hasParty = b.companions.length > 0;
@@ -3469,6 +3663,29 @@ export class GameEngine {
       ctx.fillText(fusionReady ? 'MAX!' : `${fPct}%`, 306, 118);
     }
     ctx.restore();
+
+    // Sleek active Domain status badge (hidden during cut-in banners so UI stays clean)
+    if (b.activeDomain && !b.cutIn) {
+      const dom = b.activeDomain.def;
+      const by = hasParty ? 146 : 128;
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 16, 26, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(16, by, 268, 28, 7);
+      ctx.fill();
+      ctx.strokeStyle = dom.accentColor;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = dom.accentColor;
+      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        `🌐 ${dom.name} · 剩余 ${b.activeDomain.turnsLeft} 回合`,
+        28,
+        by + 14
+      );
+      ctx.restore();
+    }
 
     // Bespoke 9-type Skill VFX animations
     const playerPos = { x: playerX, y: playerGroundY - 115 };
