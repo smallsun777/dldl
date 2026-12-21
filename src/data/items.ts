@@ -23,6 +23,13 @@ export const ITEMS: ItemDef[] = [
     description: '在非瓶颈期服用，直接凝聚大量魂力经验（+95 经验）。',
   },
   {
+    id: 'god_exp_pill',
+    name: '神赐仙露丹',
+    price: 350,
+    category: 'field',
+    description: '服下立即获得 1800 点魂力经验，专供高阶魂王~封号斗罗修炼突破！',
+  },
+  {
     id: 'heart_pill',
     name: '护心丹',
     price: 60,

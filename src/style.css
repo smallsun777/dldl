@@ -126,7 +126,7 @@ body {
 
 .toast-banner {
   position: absolute;
-  top: 10px;
+  top: 50px;
   left: 50%;
   transform: translateX(-50%);
   background: rgba(15, 23, 42, 0.92);
@@ -141,6 +141,11 @@ body {
   text-overflow: ellipsis;
   pointer-events: none;
   z-index: 6;
+}
+
+.toast-banner.in-battle {
+  top: auto;
+  bottom: 162px;
 }
 
 .modal-overlay {
@@ -753,6 +758,8 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .btn-quest-open:hover {
@@ -1436,20 +1443,22 @@ kbd {
 
 .ring-pips-row {
   display: flex;
-  gap: 7px;
-  margin: 6px 0 4px;
+  gap: 4px;
+  margin: 5px 0 4px;
+  flex-wrap: nowrap;
 }
 
 .ring-pip {
-  width: 22px;
-  height: 22px;
+  width: 19px;
+  height: 19px;
   border-radius: 50%;
-  border: 2px solid #475569;
+  border: 1.5px solid #475569;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 700;
+  flex-shrink: 0;
 }
 
 .ring-pip.empty {
@@ -1876,6 +1885,85 @@ kbd {
   border: 1.5px solid #64748b;
   border-radius: 7px;
   padding: 6px 8px;
+}
+
+.muted-tiny {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.twin-switch-btn {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid #38bdf8;
+  color: #bae6fd;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.twin-switch-btn:hover {
+  border-color: var(--gold);
+  color: #fef08a;
+}
+
+.twin-char-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  color: #bae6fd;
+  margin-top: 4px;
+}
+
+.douluo-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--gold);
+}
+
+.douluo-title-row input {
+  width: 68px;
+  background: #1e293b;
+  border: 1px solid var(--gold-strong);
+  border-radius: 4px;
+  color: #fef08a;
+  padding: 2px 5px;
+  font-size: 11px;
+  text-align: center;
+}
+
+.absorb-slot-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: #bae6fd;
+}
+
+.bat-switch-soul-btn {
+  width: 100%;
+  background: linear-gradient(90deg, rgba(14, 116, 144, 0.6), rgba(88, 28, 135, 0.6));
+  border: 1px solid #38bdf8;
+  color: #e0f2fe;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bat-switch-soul-btn:hover:not(:disabled) {
+  border-color: #fde047;
+  color: #fef08a;
 }
 
 @media (max-width: 920px) {

@@ -6,6 +6,8 @@ export type Rarity = '普通' | '优秀' | '稀有' | '顶级' | '神话';
 
 export type RingColor = 'white' | 'yellow' | 'purple' | 'black' | 'red';
 
+export type RingIndex = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+
 export type MapId =
   | 'village'
   | 'forest_outer'
@@ -13,7 +15,8 @@ export type MapId =
   | 'notting_city'
   | 'soto_city'
   | 'star_dou_forest'
-  | 'ice_fire_valley';
+  | 'ice_fire_valley'
+  | 'sea_god_island';
 
 export type MainQuestStepId =
   | 'q1_awaken'
@@ -31,7 +34,10 @@ export type MainQuestStepId =
   | 'q13_ring4_black'
   | 'q14_golden_gen'
   | 'q15_ring5_king'
-  | 'q16_epilogue_king';
+  | 'q16_epilogue_king'
+  | 'q17_ring7_saint'
+  | 'q18_ring9_douluo'
+  | 'q19_title_douluo_legend';
 
 export interface StoryState {
   step: MainQuestStepId;
@@ -44,6 +50,8 @@ export interface StoryState {
   starDouBossDefeated: boolean;
   iceFireRefined: boolean;
   goldenGenDefeated: boolean;
+  bosaixiDefeated: boolean;
+  seaGodTwinGranted?: boolean;
 }
 
 export type Direction = 'down' | 'up' | 'left' | 'right';
@@ -336,7 +344,7 @@ export interface MartialSoulDef {
 export type LinkageTier = 'deep' | 'affinity' | 'fusion';
 
 export interface SoulRing {
-  ringIndex: 1 | 2 | 3 | 4 | 5;
+  ringIndex: RingIndex;
   beastId: string;
   beastName: string;
   years: number;
@@ -352,7 +360,13 @@ export interface SoulBeastDef {
   id: string;
   name: string;
   spriteId: string;
-  zone: 'forest_outer' | 'forest_deep' | 'academy' | 'star_dou_forest' | 'ice_fire_valley';
+  zone:
+    | 'forest_outer'
+    | 'forest_deep'
+    | 'academy'
+    | 'star_dou_forest'
+    | 'ice_fire_valley'
+    | 'sea_god_island';
   levelRange: [number, number];
   yearRange: [number, number];
   baseStats: {
@@ -400,6 +414,9 @@ export interface PlayerState {
   critRate: number;
   coins: number;
   rings: SoulRing[];
+  secondaryRings: SoulRing[];
+  activeSoulSlot: 1 | 2;
+  douluoTitle: string;
   items: Record<string, number>;
   mapId: MapId;
   tileX: number;
@@ -493,7 +510,9 @@ export interface NpcDef {
     | 'dugu_bo'
     | 'tower_keeper'
     | 'soto_arena'
-    | 'golden_gen';
+    | 'golden_gen'
+    | 'sea_god_priest'
+    | 'sea_god_guardian';
 }
 
 export interface InteractableDef {
@@ -557,7 +576,9 @@ export interface BattleBeastInstance {
 }
 
 export interface PendingRingDrop {
-  ringIndex: 1 | 2 | 3 | 4 | 5;
+  ringIndex: RingIndex;
+  targetSoulSlot: 1 | 2;
+  canToggleSlot?: boolean;
   beastId: string;
   beastName: string;
   years: number;

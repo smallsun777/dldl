@@ -490,6 +490,9 @@ function buildStarDouMap(): GameMapDef {
 
   // West Portal back to Soto City
   b.set(0, 16, 'portal').set(0, 17, 'portal');
+  // East-south Portal to Sea God Island (60~99 endgame)
+  b.roadH(26, 36, 47, 2);
+  b.set(47, 26, 'portal').set(47, 27, 'portal');
 
   return {
     id: 'star_dou_forest',
@@ -502,6 +505,8 @@ function buildStarDouMap(): GameMapDef {
     portals: [
       { x: 0, y: 16, targetMap: 'soto_city', targetX: 42, targetY: 15, label: '西返索托城' },
       { x: 0, y: 17, targetMap: 'soto_city', targetX: 42, targetY: 16, label: '西返索托城' },
+      { x: 47, y: 26, targetMap: 'sea_god_island', targetX: 2, targetY: 16, label: '渡海赴海神岛' },
+      { x: 47, y: 27, targetMap: 'sea_god_island', targetX: 2, targetY: 17, label: '渡海赴海神岛' },
     ],
     npcs: [],
     interactables: [
@@ -588,6 +593,81 @@ function buildIceFireValleyMap(): GameMapDef {
   };
 }
 
+function buildSeaGodIslandMap(): GameMapDef {
+  const b = new MapBuilder(44, 32, 'water');
+  // Outer sandy beach ring & central lush sanctuary island
+  b.rect(2, 4, 40, 24, 'sand');
+  b.rect(4, 6, 36, 20, 'grass').scatterFlowers(53);
+
+  // Main marble walkways & Sea God Sanctuary plaza
+  b.roadH(16, 0, 39, 2, 'stone');
+  b.roadV(21, 9, 25, 2, 'stone');
+  b.rect(14, 11, 16, 9, 'stone');
+
+  // North: Golden-roofed Sea God Temple (海神殿)
+  b.building(16, 4, 12, 6, 'roof_gold', 5, 'stone');
+  b.rect(20, 6, 4, 2, 'awakening_circle');
+
+  // East & North-East Deep-Sea Trial Zones
+  b.rect(30, 6, 9, 8, 'deep_grass');
+  b.rect(30, 19, 9, 7, 'deep_grass');
+  b.rect(6, 7, 7, 7, 'deep_grass');
+  b.rect(6, 19, 7, 7, 'deep_grass');
+
+  // Sanctuary meditation terrace & campfire
+  b.rect(15, 21, 4, 2, 'mat');
+  b.set(26, 21, 'campfire');
+
+  // Treasures & Sea God Immortal Herb
+  b.set(8, 23, 'chest_closed');
+  b.set(37, 23, 'chest_closed');
+  b.set(9, 8, 'herb_glow');
+  b.set(17, 13, 'monolith');
+
+  // West portal back to Star Dou Forest
+  b.set(0, 16, 'portal').set(0, 17, 'portal');
+
+  return {
+    id: 'sea_god_island',
+    name: '海神岛',
+    subtitle: '波塞西镇守的封号斗罗圣地（60~99级）',
+    recommendedLevel: '60~99 级',
+    width: 44,
+    height: 32,
+    tiles: b.build(),
+    portals: [
+      { x: 0, y: 16, targetMap: 'star_dou_forest', targetX: 46, targetY: 26, label: '西返星斗大森林' },
+      { x: 0, y: 17, targetMap: 'star_dou_forest', targetX: 46, targetY: 27, label: '西返星斗大森林' },
+    ],
+    npcs: [
+      { id: 'bosaixi', name: '波塞西（海神斗罗）', spriteId: 'npc_bosaixi', x: 22, y: 7, role: 'sea_god_priest' },
+      { id: 'haima', name: '海马斗罗（守护）', spriteId: 'npc_zhao', x: 18, y: 11, role: 'sea_god_guardian' },
+    ],
+    interactables: [
+      { id: 'seagod_mat', x: 16, y: 21, kind: 'meditate', label: '海神圣阶蒲团（2.5倍冥想）' },
+      { id: 'seagod_campfire', x: 26, y: 21, kind: 'campfire', label: '圣岛灵火' },
+      { id: 'seagod_chest_1', x: 8, y: 23, kind: 'chest', label: '海神赐福箱' },
+      { id: 'seagod_chest_2', x: 37, y: 23, kind: 'chest', label: '深海秘宝匣' },
+      { id: 'seagod_herb_1', x: 9, y: 8, kind: 'herb', label: '海神仙露草' },
+      {
+        id: 'seagod_monolith',
+        x: 17,
+        y: 13,
+        kind: 'monolith',
+        label: '封号斗罗传承碑',
+        text: '【海神铭文】晋升 70 级可向大供奉波塞西请赐第二武魂并解锁第七魂技·武魂真身；集齐 9 枚魂环可于【角色】面板铭刻专属封号！',
+      },
+    ],
+    beastSpawns: [
+      { x: 9, y: 11, beastPool: ['mohun_shayu'] },
+      { x: 9, y: 21, beastPool: ['haigui_wang', 'mohun_shayu'] },
+      { x: 34, y: 22, beastPool: ['mohun_shayu', 'haigui_wang'] },
+      { x: 34, y: 10, beastPool: ['tianqing_niumang'], fixedBoss: true },
+      { x: 37, y: 7, beastPool: ['shenhai_mojing'], fixedBoss: true },
+    ],
+  };
+}
+
 export const MAPS: Record<MapId, GameMapDef> = {
   village: buildVillageMap(),
   forest_outer: buildForestOuterMap(),
@@ -596,6 +676,7 @@ export const MAPS: Record<MapId, GameMapDef> = {
   soto_city: buildSotoCityMap(),
   star_dou_forest: buildStarDouMap(),
   ice_fire_valley: buildIceFireValleyMap(),
+  sea_god_island: buildSeaGodIslandMap(),
 };
 
 export function isTileWalkable(tile: TileType): boolean {

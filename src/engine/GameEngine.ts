@@ -41,6 +41,7 @@ import { getTileCanvas } from '../graphics/tiles';
 import {
   applyAwakeningToPlayer,
   AwakeningResult,
+  grantSecondMartialSoul,
   rollAwakening,
 } from '../systems/awakening';
 import {
@@ -71,7 +72,10 @@ import {
   equipGearItem,
   equipSoulBone,
   gainExp,
+  getActiveMartialSoulId,
+  getActiveRings,
   getNeededRingIndex,
+  getNeededSecondaryRingIndex,
   getRingColor,
   getRingHexColor,
   getTitleByLevel,
@@ -148,6 +152,7 @@ export class GameEngine {
     soto_city: [],
     star_dou_forest: [],
     ice_fire_valley: [],
+    sea_god_island: [],
   };
 
   private animTime = 0;
@@ -189,6 +194,7 @@ export class GameEngine {
     this.initRoamingBeasts('forest_deep');
     this.initRoamingBeasts('star_dou_forest');
     this.initRoamingBeasts('ice_fire_valley');
+    this.initRoamingBeasts('sea_god_island');
   }
 
   public hasSavedGame(): boolean {
@@ -545,6 +551,56 @@ export class GameEngine {
     this.onUiUpdate();
   }
 
+  public switchActiveSoulSlot(slot?: 1 | 2): void {
+    if (!this.player.secondarySoulId) return;
+    const nextSlot: 1 | 2 =
+      slot ?? (this.player.activeSoulSlot === 2 ? 1 : 2);
+    if (this.player.activeSoulSlot === nextSlot) return;
+    this.player.activeSoulSlot = nextSlot;
+    const activeSoul = getMartialSoulById(getActiveMartialSoulId(this.player));
+    sfx.playUiClick();
+    this.showBanner(
+      `已切换至${nextSlot === 2 ? '第二武魂' : '第一武魂'}【${activeSoul?.name ?? ''}】（共 ${getActiveRings(this.player).length} 枚独立魂环）！`
+    );
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public togglePendingDropSoulSlot(): void {
+    if (!this.pendingDrop || !this.player.secondarySoulId) return;
+    const nextSlot: 1 | 2 = this.pendingDrop.targetSoulSlot === 2 ? 1 : 2;
+    const ringIdx =
+      nextSlot === 2
+        ? getNeededSecondaryRingIndex(this.player)
+        : getNeededRingIndex(this.player);
+    if (!ringIdx) return;
+    const beast = getSoulBeastById(this.pendingDrop.beastId);
+    this.pendingDrop = buildPendingRingDrop(
+      this.player,
+      beast,
+      this.pendingDrop.years,
+      ringIdx,
+      nextSlot,
+      true
+    );
+    sfx.playUiClick();
+    this.onUiUpdate();
+  }
+
+  public setDouluoTitle(title: string): void {
+    const clean = title.trim().replace(/\s+/g, '').slice(0, 4);
+    this.player.douluoTitle = clean;
+    sfx.playRingAbsorb();
+    const display = getTitleByLevel(
+      this.player.level,
+      this.player.rings.length,
+      this.player.douluoTitle
+    );
+    this.showBanner(`👑 封号铭刻成功！大陆从此尊称你为【${display}】！`);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
   public allocateStat(stat: keyof AllocatedStats): void {
     if (allocateStatPoint(this.player, stat, 1)) {
       sfx.playUiClick();
@@ -648,6 +704,7 @@ export class GameEngine {
       soto_city: { x: 21, y: 15 },
       star_dou_forest: { x: 2, y: 16 },
       ice_fire_valley: { x: 33, y: 13 },
+      sea_god_island: { x: 2, y: 16 },
     };
     const pt = spawnCoords[mapId];
     this.player.mapId = mapId;
@@ -1215,6 +1272,16 @@ export class GameEngine {
             items: { heart_pill: 2, rebirth_pill: 2 },
             msg: '开启【生命之湖宝藏】：魂币 +320、护心丹 ×2、魂灵还童丹 ×2！',
           },
+          seagod_chest_1: {
+            coins: 650,
+            items: { heart_pill: 2, god_exp_pill: 1 },
+            msg: '开启【海神赐福箱】：魂币 +650、护心丹 ×2、神赐仙露丹 ×1！',
+          },
+          seagod_chest_2: {
+            coins: 880,
+            items: { enhance_stone: 3, god_exp_pill: 2 },
+            msg: '开启【深海秘宝匣】：魂币 +880、魂导强化石 ×3、神赐仙露丹 ×2！',
+          },
         };
         const reward = chestRewards[obj.id] ?? chestRewards.outer_chest_1;
         this.player.coins += reward.coins;
@@ -1245,6 +1312,12 @@ export class GameEngine {
           this.player.permBonusAtk += 6;
           recalcStats(this.player, false);
           this.showBanner('炼化仙品【奇茸通天菊】：永久提升 生命 +30、攻击 +6！');
+        } else if (obj.id === 'seagod_herb_1') {
+          this.player.permBonusHp += 90;
+          this.player.permBonusAtk += 18;
+          gainExp(this.player, 1200);
+          recalcStats(this.player, false);
+          this.showBanner('炼化海神仙品【海神仙露草】：永久生命 +90、攻击 +18、经验 +1200！');
         } else {
           this.player.permBonusHp += 45;
           this.player.permBonusAtk += 8;
@@ -1548,6 +1621,69 @@ export class GameEngine {
         () => this.startDuelBattle('duel_dugubo'),
         npc.spriteId
       );
+    } else if (npc.role === 'sea_god_priest') {
+      if (this.player.story.step === 'q16_epilogue_king') {
+        this.player.story.step =
+          this.player.rings.length >= 7 ? 'q18_ring9_douluo' : 'q17_ring7_saint';
+        this.player.items['god_exp_pill'] = (this.player.items['god_exp_pill'] ?? 0) + 1;
+        sfx.playRingAbsorb();
+        saveGame(this.player);
+        this.onUiUpdate();
+      }
+      if (this.player.level >= 70 && !this.player.secondarySoulId) {
+        this.openDialogue(
+          npc.name,
+          [
+            `年轻的强者【${this.player.name}】，你已跨入 70 级以上魂圣之境！`,
+            '海神之力感受到你的不屈意志，我可以为你开启一次【神赐第二武魂觉醒】，让你同时执掌双生武魂与两套独立魂环！',
+          ],
+          undefined,
+          '★ 领受神赐第二武魂',
+          () => {
+            const granted = grantSecondMartialSoul(this.player);
+            if (granted) {
+              sfx.playAwaken();
+              saveGame(this.player);
+              this.openDialogue(
+                npc.name,
+                [
+                  `神光降世！恭喜你觉醒第二武魂【${granted.name}】（${granted.soulType} · ${granted.rarity}）！`,
+                  '此后可在右侧栏、角色面板或战斗技能栏中随时无消耗切换【第一/第二武魂】，并分别为两套武魂吸收独立魂环！',
+                ],
+                () => this.showBanner(`★ 觉醒第二武魂【${granted.name}】！可独立吸收九枚魂环`),
+                undefined,
+                undefined,
+                npc.spriteId
+              );
+            }
+          },
+          npc.spriteId
+        );
+      } else {
+        this.openDialogue(
+          npc.name,
+          [
+            `欢迎踏上海神岛，${this.player.name}。这里是通往 99 级绝世斗罗的终极试炼之地！`,
+            '岛北深海盘踞着【天青牛蟒·领域化身】与十万年巅峰【深海魔鲸王】。若已准备妥当，也可直接挑战老身！',
+          ],
+          undefined,
+          '⚔ 接受波塞西九十九级试炼',
+          () => this.startDuelBattle('duel_bosaixi'),
+          npc.spriteId
+        );
+      }
+    } else if (npc.role === 'sea_god_guardian') {
+      this.openDialogue(
+        npc.name,
+        [
+          '海神岛灵气充沛，南面的【海神圣阶蒲团】拥有 2.5 倍冥想修炼加成！',
+          '集齐 9 枚魂环踏入封号斗罗后，别忘了在【角色】面板铭刻你的专属封号！',
+        ],
+        undefined,
+        undefined,
+        undefined,
+        npc.spriteId
+      );
     }
   }
 
@@ -1611,11 +1747,13 @@ export class GameEngine {
 
     const baseGain = 22 + this.player.level * 5;
     const mult =
-      this.player.mapId === 'soto_city'
-        ? 1.75
-        : this.player.mapId === 'notting_city'
-          ? 1.35
-          : 1.0;
+      this.player.mapId === 'sea_god_island'
+        ? 2.5
+        : this.player.mapId === 'soto_city'
+          ? 1.75
+          : this.player.mapId === 'notting_city'
+            ? 1.35
+            : 1.0;
     const expGain = Math.round(baseGain * mult);
     const res = gainExp(this.player, expGain);
     if (res.levelsGained > 0) {
@@ -1645,23 +1783,26 @@ export class GameEngine {
       const heal = Math.round(this.player.maxHp * 0.45);
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
       this.showBanner(`服下金疮药，生命恢复 +${heal}`);
-    } else if (itemId === 'exp_pill') {
+    } else if (itemId === 'exp_pill' || itemId === 'god_exp_pill') {
       if (!this.player.awakened) {
-        this.showBanner('请先觉醒武魂再服用聚灵草');
+        this.showBanner('请先觉醒武魂再服用经验丹药');
         return;
       }
       if (isAtBottleneck(this.player)) {
-        this.showBanner('当前处于魂环瓶颈，无法靠聚灵草直接升级');
+        this.showBanner('当前处于魂环瓶颈，无法靠丹药直接升级');
         return;
       }
+      const isGod = itemId === 'god_exp_pill';
+      const expAmt = isGod ? 1800 : 95;
+      const pillName = isGod ? '神赐仙露丹' : '聚灵草';
       sfx.playHeal();
       this.player.items[itemId] -= 1;
-      const res = gainExp(this.player, 95);
+      const res = gainExp(this.player, expAmt);
       if (res.levelsGained > 0) sfx.playLevelUp();
       this.showBanner(
         res.levelsGained > 0
-          ? `服下聚灵草！魂力直达 ${res.newLevel} 级！`
-          : '服下聚灵草，获得 95 点魂力经验！'
+          ? `服下${pillName}！魂力直达 ${res.newLevel} 级！`
+          : `服下${pillName}，获得 ${expAmt} 点魂力经验！`
       );
     } else if (itemId === 'stat_reset_scroll') {
       this.player.items[itemId] -= 1;
@@ -2153,6 +2294,23 @@ export class GameEngine {
           );
           return;
         }
+      } else if (oppId === 'duel_bosaixi') {
+        this.player.story.bosaixiDefeated = true;
+        this.player.items['god_exp_pill'] = (this.player.items['god_exp_pill'] ?? 0) + 2;
+        sfx.playLevelUp();
+        saveGame(this.player);
+        this.openDialogue(
+          '波塞西（海神斗罗）',
+          [
+            `震撼人心！你竟然正面战胜了海神岛大供奉！`,
+            '获赠【神赐仙露丹】×2！你的名字已足以刻入斗罗大陆史册，去创造属于你的绝世斗罗传奇吧！',
+          ],
+          () => this.showBanner(`🏆 登峰造极！战胜海神斗罗波塞西，获得神赐仙露丹 ×2！`),
+          undefined,
+          undefined,
+          'npc_bosaixi'
+        );
+        return;
       }
 
       const arenaTier = ARENA_TIERS.find((t) => t.opponentId === oppId);
@@ -2185,19 +2343,42 @@ export class GameEngine {
     const droppedBone = rollSoulBoneDrop(this.player, b.beast.def);
     const boneText = droppedBone ? ` 💎掉落魂骨【${droppedBone.name}】！` : '';
 
-    const neededRing = getNeededRingIndex(this.player);
-    if (neededRing !== null) {
+    const neededPrimary = getNeededRingIndex(this.player);
+    const neededSecondary = getNeededSecondaryRingIndex(this.player);
+    if (neededPrimary !== null) {
       this.pendingDrop = buildPendingRingDrop(
         this.player,
         b.beast.def,
         b.beast.years,
-        neededRing
+        neededPrimary,
+        1,
+        neededSecondary !== null
       );
       this.battle = null;
       this.mode = 'absorb';
       if (droppedBone) {
         this.showBanner(`💎 战利品掉落魂骨【${droppedBone.name}】！`);
       }
+      saveGame(this.player);
+      this.onUiUpdate();
+      return;
+    } else if (
+      neededSecondary !== null &&
+      (b.beast.years >= 1000 || b.beast.def.isBoss)
+    ) {
+      this.pendingDrop = buildPendingRingDrop(
+        this.player,
+        b.beast.def,
+        b.beast.years,
+        neededSecondary,
+        2,
+        false
+      );
+      this.battle = null;
+      this.mode = 'absorb';
+      this.showBanner(
+        `★ 第二武魂可吸收此枚 ${b.beast.years} 年魂环（${droppedBone ? `并获魂骨【${droppedBone.name}】` : '独立魂环位'}）！`
+      );
       saveGame(this.player);
       this.onUiUpdate();
       return;
@@ -2351,11 +2532,15 @@ export class GameEngine {
     const isTown = mapId === 'village' || mapId === 'notting_city' || mapId === 'soto_city';
     const isValley = mapId === 'ice_fire_valley';
     const isStarDou = mapId === 'star_dou_forest';
+    const isSeaGod = mapId === 'sea_god_island';
 
-    // Town sunbeams
-    if (isTown) {
-      const sunG = ctx.createLinearGradient(0, 0, 320, 360);
-      sunG.addColorStop(0, 'rgba(254, 243, 199, 0.13)');
+    // Town sunbeams / Sea God ocean radiance
+    if (isTown || isSeaGod) {
+      const sunG = ctx.createLinearGradient(0, 0, 360, 380);
+      sunG.addColorStop(
+        0,
+        isSeaGod ? 'rgba(125, 211, 252, 0.18)' : 'rgba(254, 243, 199, 0.13)'
+      );
       sunG.addColorStop(1, 'rgba(254, 243, 199, 0)');
       ctx.fillStyle = sunG;
       ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
@@ -2404,11 +2589,15 @@ export class GameEngine {
         ctx.arc(x, vy, 2.4 + Math.sin(t * 2) * 0.9, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        ctx.fillStyle = isStarDou
-          ? 'rgba(103, 232, 249, 0.72)'
-          : i % 3 === 0
-            ? 'rgba(253, 224, 71, 0.65)'
-            : 'rgba(134, 239, 172, 0.65)';
+        ctx.fillStyle = isSeaGod
+          ? i % 2 === 0
+            ? 'rgba(125, 211, 252, 0.78)'
+            : 'rgba(254, 240, 138, 0.72)'
+          : isStarDou
+            ? 'rgba(103, 232, 249, 0.72)'
+            : i % 3 === 0
+              ? 'rgba(253, 224, 71, 0.65)'
+              : 'rgba(134, 239, 172, 0.65)';
         ctx.beginPath();
         ctx.arc(x, y, 2.3 + Math.sin(t * 2.5) * 0.8, 0, Math.PI * 2);
         ctx.fill();
@@ -2659,7 +2848,7 @@ export class GameEngine {
     }
 
     const playerTitle = this.player.awakened
-      ? getTitleByLevel(this.player.level, this.player.rings.length)
+      ? getTitleByLevel(this.player.level, this.player.rings.length, this.player.douluoTitle)
       : '见习魂士';
     this.drawNameplatePill(
       ctx,
@@ -2749,6 +2938,7 @@ export class GameEngine {
     if (b.towerFloor) return 'bg_tower';
     if (b.beast.def.isHuman) return 'bg_arena';
     const zone = b.beast.def.zone;
+    if (zone === 'sea_god_island') return 'bg_seagod';
     if (zone === 'ice_fire_valley') return 'bg_icefire';
     if (zone === 'star_dou_forest') return 'bg_stardou';
     return 'bg_forest';
@@ -2835,7 +3025,7 @@ export class GameEngine {
 
     // Companion formation slots behind hero (drawn before hero so depth reads cleanly)
     const compSlots = [
-      { cx: 104, groundY: 384, maxW: 140, maxH: 164 },
+      { cx: 104, groundY: 408, maxW: 140, maxH: 164 },
       { cx: 184, groundY: 446, maxW: 144, maxH: 168 },
     ];
     b.companions.forEach((comp, idx) => {
@@ -2898,7 +3088,13 @@ export class GameEngine {
     ctx.ellipse(enemyX, enemyGroundY, 88, 20, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const soul = getMartialSoulById(this.player.martialSoulId);
+    const activeSoulId = getActiveMartialSoulId(this.player);
+    const dormantSoulId =
+      this.player.activeSoulSlot === 2
+        ? this.player.martialSoulId
+        : this.player.secondarySoulId;
+    const activeRings = getActiveRings(this.player);
+    const soul = getMartialSoulById(activeSoulId);
     const hasPossess = b.playerStatuses.some((s) => s.type === 'possess');
     const hasGuard = b.playerStatuses.some((s) => s.type === 'guard');
     if (hasPossess && soul) {
@@ -2927,36 +3123,37 @@ export class GameEngine {
       ctx.restore();
     }
 
-    if (this.player.awakened && this.player.martialSoulId) {
+    if (this.player.awakened && activeSoulId) {
       drawMartialSoulManifest(
         ctx,
-        this.player.martialSoulId,
+        activeSoulId,
         hasParty ? playerX - 36 : playerX - 96,
         hasParty ? 204 : 228,
         this.animTime,
         hasPossess,
         hasParty ? 1.85 : 2.3
       );
-      if (this.player.secondarySoulId) {
+      if (dormantSoulId) {
         drawMartialSoulManifest(
           ctx,
-          this.player.secondarySoulId,
+          dormantSoulId,
           hasParty ? playerX + 62 : playerX + 82,
           hasParty ? 198 : 220,
           this.animTime + 1.2,
           hasPossess,
-          hasParty ? 1.75 : 2.1
+          hasParty ? 1.5 : 1.75
         );
       }
     }
 
-    // Player luminous Soul Rings (+ ascending bright-ring light pillar when activated)
-    this.player.rings.forEach((ring, idx) => {
+    // Player luminous Soul Rings (adaptive spacing for 1~9 rings!)
+    const ringStep = activeRings.length > 5 ? 14 : 21;
+    activeRings.forEach((ring, idx) => {
       const isFlashing =
         b.activeRingTimer > 0 &&
         (b.activeRingIndex === ring.ringIndex || b.activeRingFlash === ring.color);
-      const lift = isFlashing ? Math.sin(Math.min(1, 1 - b.activeRingTimer / 1.05) * Math.PI) * 58 : 0;
-      const orbitY = 392 - idx * 22 - lift + Math.sin(this.animTime * 4 + idx) * 4;
+      const lift = isFlashing ? Math.sin(Math.min(1, 1 - b.activeRingTimer / 1.05) * Math.PI) * 52 : 0;
+      const orbitY = 398 - idx * ringStep - lift + Math.sin(this.animTime * 4 + idx) * 3.5;
       const hex = getRingHexColor(ring.color);
       ctx.save();
       if (isFlashing && b.activeRingIndex === ring.ringIndex) {
@@ -3161,7 +3358,11 @@ export class GameEngine {
     ctx.restore();
 
     // Top-left Player Classical Plate (+ Fusion Gauge only when fighting in a squad)
-    const title = getTitleByLevel(this.player.level, this.player.rings.length);
+    const title = getTitleByLevel(
+      this.player.level,
+      this.player.rings.length,
+      this.player.douluoTitle
+    );
     const pHpRatio = Math.max(0, this.player.hp / Math.max(1, this.player.maxHp));
     const pMpRatio = Math.max(0, this.player.mp / Math.max(1, this.player.maxMp));
     const resCount = b.soulResonance ?? 0;

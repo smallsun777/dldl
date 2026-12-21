@@ -20,6 +20,7 @@ export function createInitialStory(): StoryState {
     starDouBossDefeated: false,
     iceFireRefined: false,
     goldenGenDefeated: false,
+    bosaixiDefeated: false,
   };
 }
 
@@ -64,7 +65,13 @@ export function getQuestProgressSummary(player: PlayerState): string {
     case 'q15_ring5_king':
       return `魂力 Lv.${Math.min(50, player.level)}/50 · 第5环 ${Math.min(5, player.rings.length)}/5`;
     case 'q16_epilogue_king':
-      return `魂王传奇 · 试炼塔 ${player.towerFloor}/20层 · 战宠 ${player.pets.length}只`;
+      return `魂王征程 · 海神岛拜见波塞西`;
+    case 'q17_ring7_saint':
+      return `魂力 Lv.${Math.min(70, player.level)}/70 · 第7环 ${Math.min(7, player.rings.length)}/7`;
+    case 'q18_ring9_douluo':
+      return `魂力 Lv.${Math.min(90, player.level)}/90 · 第9环 ${Math.min(9, player.rings.length)}/9`;
+    case 'q19_title_douluo_legend':
+      return `封号斗罗 · 主魂${player.rings.length}/9环 · 副魂${player.secondaryRings?.length ?? 0}/9环`;
   }
 }
 
@@ -119,6 +126,18 @@ export function syncAutoQuestProgress(player: PlayerState): {
     message = '🎉 震撼大陆！你已集齐五枚魂环晋升【魂王】，开启自由传奇篇章！';
   }
 
+  if (player.story.step === 'q17_ring7_saint' && player.rings.length >= 7) {
+    player.story.step = 'q18_ring9_douluo';
+    advanced = true;
+    message = '★ 魂圣降临！已解锁第七魂技【武魂真身】！继续冲击 90 级九环封号斗罗！';
+  }
+
+  if (player.story.step === 'q18_ring9_douluo' && player.rings.length >= 9) {
+    player.story.step = 'q19_title_douluo_legend';
+    advanced = true;
+    message = '👑 举世震动！九环齐聚，你已登临【封号斗罗】之巅！快去【角色】面板铭刻专属封号！';
+  }
+
   return { advanced, message };
 }
 
@@ -147,6 +166,8 @@ export function getBountyProgress(
     rawCount = player.towerFloor;
   } else if (bounty.kind === 'pet_captures') {
     rawCount = player.pets.length;
+  } else if (bounty.kind === 'ring_count') {
+    rawCount = player.rings.length;
   }
   const completedOnce = !bounty.repeatable && prog.claimedCount > 0;
   const current = completedOnce
@@ -198,6 +219,12 @@ export function recordBattleVictoryForBounties(
       const p = player.bounties['bounty_star_dou_hunt'] ?? { count: 0, claimedCount: 0 };
       p.count += 1;
       player.bounties['bounty_star_dou_hunt'] = p;
+    }
+
+    if (beastDef.zone === 'sea_god_island') {
+      const p = player.bounties['bounty_seagod_hunt'] ?? { count: 0, claimedCount: 0 };
+      p.count += 1;
+      player.bounties['bounty_seagod_hunt'] = p;
     }
 
     if (years >= 100) {

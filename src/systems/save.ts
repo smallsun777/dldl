@@ -29,10 +29,14 @@ export function createInitialPlayer(
     critRate: 0.05,
     coins: 80,
     rings: [],
+    secondaryRings: [],
+    activeSoulSlot: 1,
+    douluoTitle: '',
     items: {
       hp_potion: 3,
       mp_potion: 2,
       exp_pill: 0,
+      god_exp_pill: 0,
       heart_pill: 0,
       soul_seal: 2,
       enhance_stone: 1,
@@ -86,6 +90,10 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
     ...base,
     ...parsed,
     secondarySoulId: parsed.secondarySoulId ?? null,
+    secondaryRings: Array.isArray(parsed.secondaryRings) ? parsed.secondaryRings : [],
+    activeSoulSlot:
+      parsed.activeSoulSlot === 2 && Boolean(parsed.secondarySoulId) ? 2 : 1,
+    douluoTitle: typeof parsed.douluoTitle === 'string' ? parsed.douluoTitle : '',
     items: {
       ...base.items,
       ...(parsed.items ?? {}),

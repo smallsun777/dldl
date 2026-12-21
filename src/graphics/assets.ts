@@ -6,7 +6,8 @@ export type BattleBgKey =
   | 'bg_arena'
   | 'bg_stardou'
   | 'bg_icefire'
-  | 'bg_tower';
+  | 'bg_tower'
+  | 'bg_seagod';
 
 const BG_KEYS: BattleBgKey[] = [
   'bg_forest',
@@ -14,6 +15,7 @@ const BG_KEYS: BattleBgKey[] = [
   'bg_stardou',
   'bg_icefire',
   'bg_tower',
+  'bg_seagod',
 ];
 
 const HERO_IDS: AvatarId[] = [
@@ -29,16 +31,31 @@ const CORE_NPC_IDS = new Set<string>([
   'npc_elder',
   'npc_dugubo',
   'npc_huliena',
+  'npc_xiao',
+  'npc_liulong',
+  'npc_lingfeng',
+  'npc_zhao',
+  'npc_bosaixi',
 ]);
+
+const NPC_HERO_ALIAS: Record<string, AvatarId> = {
+  npc_daimubai: 'flame_boy',
+  npc_tangsan: 'swordsman',
+};
 
 const BEAST_IMAGE_MAP: Record<string, string> = {
   beast_wolf: './assets/donghua/beasts/beast_wolf.png',
   beast_leopard: './assets/donghua/beasts/beast_wolf.png',
   beast_guzhu: './assets/donghua/beasts/beast_guzhu.png',
   beast_vine: './assets/donghua/beasts/beast_guzhu.png',
+  beast_turtle: './assets/donghua/beasts/beast_guzhu.png',
   beast_snake: './assets/donghua/beasts/beast_snake.png',
   beast_spider: './assets/donghua/beasts/beast_spider.png',
   beast_ghost_tiger: './assets/donghua/beasts/beast_ghost_tiger.png',
+  beast_lion: './assets/donghua/beasts/beast_lion.png',
+  beast_baboon: './assets/donghua/beasts/beast_titan.png',
+  beast_titan: './assets/donghua/beasts/beast_titan.png',
+  beast_whale: './assets/donghua/beasts/beast_whale.png',
 };
 
 const imageCache = new Map<string, HTMLImageElement>();
@@ -71,6 +88,9 @@ export function getHeroSpriteUrl(avatarId: AvatarId | string): string {
 }
 
 export function getNpcSpriteUrl(spriteId: string): string | null {
+  if (NPC_HERO_ALIAS[spriteId]) {
+    return getHeroSpriteUrl(NPC_HERO_ALIAS[spriteId]);
+  }
   if (!CORE_NPC_IDS.has(spriteId)) return null;
   return `./assets/donghua/npcs/${spriteId}.png`;
 }
@@ -85,6 +105,9 @@ export function getAvatarPortraitImage(avatarId: AvatarId | string): HTMLImageEl
 
 export function getNpcPortraitUrl(spriteId?: string): string | null {
   if (!spriteId) return null;
+  if (NPC_HERO_ALIAS[spriteId]) {
+    return getAvatarPortraitUrl(NPC_HERO_ALIAS[spriteId]);
+  }
   if (CORE_NPC_IDS.has(spriteId)) {
     return `./assets/donghua/portraits/${spriteId}.png`;
   }
@@ -92,6 +115,9 @@ export function getNpcPortraitUrl(spriteId?: string): string | null {
 }
 
 export function getNpcPortraitImage(spriteId: string): HTMLImageElement | null {
+  if (NPC_HERO_ALIAS[spriteId]) {
+    return getAvatarPortraitImage(NPC_HERO_ALIAS[spriteId]);
+  }
   if (!CORE_NPC_IDS.has(spriteId)) return null;
   return getReadyImage(`./assets/donghua/portraits/${spriteId}.png`);
 }

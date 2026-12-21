@@ -68,10 +68,36 @@ export function applyAwakeningToPlayer(
   player.exp = 0;
   player.expToNext = expForLevel(player.level);
   player.rings = [];
+  player.secondaryRings = [];
+  player.activeSoulSlot = 1;
   player.unspentStatPoints = Math.max(0, (result.innateLevel - 1) * 3);
   player.allocStats = { str: 0, vit: 0, agi: 0, spi: 0 };
   if (isReroll) {
     player.stats.rerollCount += 1;
   }
   recalcStats(player, true);
+}
+
+/**
+ * Grants a rare second Martial Soul (e.g. Sea God Island blessing at Lv.70+).
+ */
+export function grantSecondMartialSoul(
+  player: PlayerState,
+  rng: () => number = Math.random
+): MartialSoulDef | null {
+  if (player.secondarySoulId) return null;
+  const elitePool = MARTIAL_SOULS.filter(
+    (s) =>
+      s.id !== player.martialSoulId &&
+      (s.rarity === '顶级' || s.rarity === '神话' || s.rarity === '稀有')
+  );
+  const chosen =
+    elitePool[Math.floor(rng() * elitePool.length)] ??
+    MARTIAL_SOULS.find((s) => s.id !== player.martialSoulId);
+  if (!chosen) return null;
+  player.secondarySoulId = chosen.id;
+  player.secondaryRings = [];
+  player.story.seaGodTwinGranted = true;
+  recalcStats(player, true);
+  return chosen;
 }

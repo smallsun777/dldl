@@ -9,17 +9,49 @@ import {
   PendingRingDrop,
   PlayerState,
   RingColor,
+  RingIndex,
   SoulBeastDef,
   SoulBoneDef,
   SoulRing,
   SoulSkill,
 } from '../types';
 
-export function expForLevel(level: number): number {
-  return Math.floor(35 + level * 26 + level * level * 2.1);
+export function getActiveMartialSoulId(player: PlayerState): string | null {
+  if (player.activeSoulSlot === 2 && player.secondarySoulId) {
+    return player.secondarySoulId;
+  }
+  return player.martialSoulId;
 }
 
-export function getTitleByLevel(level: number, ringCount: number): string {
+export function getActiveRings(player: PlayerState): SoulRing[] {
+  if (player.activeSoulSlot === 2 && player.secondarySoulId) {
+    return player.secondaryRings ?? [];
+  }
+  return player.rings;
+}
+
+export function expForLevel(level: number): number {
+  if (level <= 50) {
+    return Math.floor(35 + level * 26 + level * level * 2.1);
+  }
+  return Math.floor(6585 + (level - 50) * 260);
+}
+
+export function getTitleByLevel(
+  level: number,
+  ringCount: number,
+  douluoTitle?: string
+): string {
+  if (level >= 91 && ringCount >= 9) {
+    const clean = (douluoTitle ?? '').trim().slice(0, 4);
+    if (clean) return `${clean}斗罗`;
+    if (level >= 99) return '绝世斗罗';
+    if (level >= 95) return '超级斗罗';
+    return '封号斗罗';
+  }
+  if (level >= 81 && ringCount >= 8) return '魂斗罗';
+  if (level >= 71 && ringCount >= 7) return '魂圣';
+  if (level >= 61 && ringCount >= 6) return '魂帝';
   if (level >= 51 && ringCount >= 5) return '魂王';
   if (level >= 41 && ringCount >= 4) return '魂宗';
   if (level >= 31 && ringCount >= 3) return '魂尊';
@@ -30,30 +62,40 @@ export function getTitleByLevel(level: number, ringCount: number): string {
 
 export function isAtBottleneck(player: PlayerState): boolean {
   if (!player.awakened) return false;
-  if (player.level >= 10 && player.rings.length === 0) return true;
-  if (player.level >= 20 && player.rings.length === 1) return true;
-  if (player.level >= 30 && player.rings.length === 2) return true;
-  if (player.level >= 40 && player.rings.length === 3) return true;
-  if (player.level >= 50 && player.rings.length === 4) return true;
-  return false;
+  return getNeededRingIndex(player) !== null;
 }
 
-export function getNeededRingIndex(player: PlayerState): 1 | 2 | 3 | 4 | 5 | null {
-  if (player.level >= 10 && player.rings.length === 0) return 1;
-  if (player.level >= 20 && player.rings.length === 1) return 2;
-  if (player.level >= 30 && player.rings.length === 2) return 3;
-  if (player.level >= 40 && player.rings.length === 3) return 4;
-  if (player.level >= 50 && player.rings.length === 4) return 5;
+export function getNeededRingIndex(player: PlayerState): RingIndex | null {
+  if (!player.awakened) return null;
+  for (let idx = 1; idx <= 9; idx++) {
+    if (player.level >= idx * 10 && player.rings.length === idx - 1) {
+      return idx as RingIndex;
+    }
+  }
   return null;
 }
 
-export function getRingLimit(ringIndex: 1 | 2 | 3 | 4 | 5): number {
-  const limits: Record<1 | 2 | 3 | 4 | 5, number> = {
+export function getNeededSecondaryRingIndex(player: PlayerState): RingIndex | null {
+  if (!player.awakened || !player.secondarySoulId) return null;
+  const secLen = (player.secondaryRings ?? []).length;
+  const maxUnlocked = Math.min(9, Math.floor(player.level / 10));
+  if (secLen < maxUnlocked) {
+    return (secLen + 1) as RingIndex;
+  }
+  return null;
+}
+
+export function getRingLimit(ringIndex: RingIndex): number {
+  const limits: Record<RingIndex, number> = {
     1: 423,
     2: 764,
     3: 1760,
     4: 5000,
     5: 12000,
+    6: 25000,
+    7: 50000,
+    8: 80000,
+    9: 100000,
   };
   return limits[ringIndex];
 }
@@ -166,16 +208,25 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
   }
 
   const lvSteps = Math.max(0, player.level - 1);
-  const ringYearBonus = player.rings.reduce(
-    (sum, r) => sum + Math.floor(Math.min(25000, r.years) / 140),
+  const secRings = player.secondaryRings ?? [];
+  const primaryYearBonus = player.rings.reduce(
+    (sum, r) => sum + Math.floor(Math.min(100000, r.years) / 140),
     0
   );
+  const secYearBonus = Math.round(
+    secRings.reduce(
+      (sum, r) => sum + Math.floor(Math.min(100000, r.years) / 140),
+      0
+    ) * 0.75
+  );
+  const ringYearBonus = primaryYearBonus + secYearBonus;
   const twinMult = player.secondarySoulId ? 1.1 : 1.0;
 
-  const rankBonusHp = player.rings.length * 32;
-  const rankBonusMp = player.rings.length * 16;
-  const rankBonusAtk = player.rings.length * 6;
-  const rankBonusDef = player.rings.length * 4;
+  const rankBonusHp = player.rings.length * 32 + secRings.length * 24;
+  const rankBonusMp = player.rings.length * 16 + secRings.length * 12;
+  const rankBonusAtk = player.rings.length * 6 + secRings.length * 5;
+  const rankBonusDef = player.rings.length * 4 + secRings.length * 3;
+  const rankBonusSpd = player.rings.length * 2 + Math.round(secRings.length * 1.5);
 
   player.maxHp = Math.round(
     ((soul.baseStats.hp + lvSteps * soul.growthPerLevel.hp) * twinMult +
@@ -216,14 +267,19 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
   );
   player.baseSpd = Math.round(
     (soul.baseStats.spd + lvSteps * soul.growthPerLevel.spd) * twinMult +
-      player.rings.length * 2 +
+      rankBonusSpd +
       bones.spd +
       gear.spd +
       allocSpd
   );
   player.critRate = Math.min(
     0.8,
-    soul.baseStats.crit + player.rings.length * 0.02 + bones.crit + allocCrit + party.crit
+    soul.baseStats.crit +
+      player.rings.length * 0.02 +
+      secRings.length * 0.01 +
+      bones.crit +
+      allocCrit +
+      party.crit
   );
   player.expToNext = expForLevel(player.level);
 
@@ -331,7 +387,7 @@ export function gainExp(player: PlayerState, amount: number): ExpGainResult {
       hitBottleneck = true;
       break;
     }
-    if (player.level >= 55) {
+    if (player.level >= 99) {
       player.exp = player.expToNext;
       break;
     }
@@ -360,10 +416,11 @@ export function gainExp(player: PlayerState, amount: number): ExpGainResult {
 
 export function calcAbsorptionRate(
   years: number,
-  ringIndex: 1 | 2 | 3 | 4 | 5,
-  useHeartPill: boolean
+  ringIndex: RingIndex,
+  useHeartPill: boolean,
+  safeLimitOverride?: number
 ): number {
-  const limit = getRingLimit(ringIndex);
+  const limit = safeLimitOverride ?? getRingLimit(ringIndex);
   if (years <= limit) return 1.0;
 
   const overshootRatio = (years - limit) / limit;
@@ -378,17 +435,33 @@ export function buildPendingRingDrop(
   player: PlayerState,
   beast: SoulBeastDef,
   years: number,
-  ringIndex: 1 | 2 | 3 | 4 | 5
+  ringIndex: RingIndex,
+  targetSoulSlot: 1 | 2 = 1,
+  canToggleSlot = false
 ): PendingRingDrop {
   const baseSkill = getSoulSkillById(beast.skillId);
+  const targetSoulId =
+    targetSoulSlot === 2 && player.secondarySoulId
+      ? player.secondarySoulId
+      : player.martialSoulId;
+  const virtualPlayer: PlayerState = {
+    ...player,
+    martialSoulId: targetSoulId,
+    secondarySoulId: null,
+  };
   const { skill: transformedSkill, evalResult } = transformSkillForPlayer(
-    player,
+    virtualPlayer,
     baseSkill,
     beast.id
   );
   const affinityMatched = evalResult.tier !== 'fusion';
-  const safeLimit = getRingLimit(ringIndex);
-  const yearScale = 1 + Math.min(0.7, Math.log10(Math.max(10, years)) * 0.14);
+  // Secondary martial soul inherits body capacity based on current player level!
+  const capacityIndex =
+    targetSoulSlot === 2
+      ? (Math.max(ringIndex, Math.min(9, Math.floor(player.level / 10))) as RingIndex)
+      : ringIndex;
+  const safeLimit = getRingLimit(capacityIndex);
+  const yearScale = 1 + Math.min(0.85, Math.log10(Math.max(10, years)) * 0.16);
 
   const scaledSkill: SoulSkill = {
     ...transformedSkill,
@@ -408,6 +481,8 @@ export function buildPendingRingDrop(
 
   return {
     ringIndex,
+    targetSoulSlot,
+    canToggleSlot,
     beastId: beast.id,
     beastName: beast.name,
     years,
@@ -441,7 +516,7 @@ export function attemptRingAbsorption(
     useHeartPill = false;
   }
 
-  const rate = calcAbsorptionRate(drop.years, drop.ringIndex, useHeartPill);
+  const rate = calcAbsorptionRate(drop.years, drop.ringIndex, useHeartPill, drop.safeLimit);
   const roll = rng();
 
   if (roll <= rate) {
@@ -457,20 +532,35 @@ export function attemptRingAbsorption(
       linkageName: drop.linkageName,
       linkageDesc: drop.linkageDesc,
     };
+
+    if (drop.targetSoulSlot === 2 && player.secondarySoulId) {
+      if (!Array.isArray(player.secondaryRings)) player.secondaryRings = [];
+      player.secondaryRings.push(newRing);
+      player.unspentStatPoints += 3;
+      recalcStats(player, true);
+      return {
+        success: true,
+        rate,
+        bonusLevel: false,
+        ring: newRing,
+        message: `第二武魂吸收成功！凝结第 ${drop.ringIndex} 枚独立魂环「${drop.skill.name}」（全属性提升，+3 自由属性点）！`,
+      };
+    }
+
     player.rings.push(newRing);
-    player.level += 1;
+    player.level = Math.min(99, player.level + 1);
     player.unspentStatPoints += 3;
     player.exp = 0;
 
     let bonusLevel = false;
-    if (drop.years >= drop.safeLimit * 0.85) {
-      player.level += 1;
+    if (drop.years >= drop.safeLimit * 0.85 && player.level < 99) {
+      player.level = Math.min(99, player.level + 1);
       player.unspentStatPoints += 3;
       bonusLevel = true;
     }
 
     recalcStats(player, true);
-    const title = getTitleByLevel(player.level, player.rings.length);
+    const title = getTitleByLevel(player.level, player.rings.length, player.douluoTitle);
 
     return {
       success: true,

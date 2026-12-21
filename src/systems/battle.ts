@@ -15,11 +15,17 @@ import {
   OwnedPet,
   PlayerState,
   RingColor,
+  RingIndex,
   SoulSkill,
   StatusEffect,
   VfxType,
 } from '../types';
-import { getEquippedBoneTotals, getRingColor } from './progression';
+import {
+  getActiveMartialSoulId,
+  getActiveRings,
+  getEquippedBoneTotals,
+  getRingColor,
+} from './progression';
 import { evaluateRingLinkage, LinkageEvaluation } from './soulLinkage';
 
 export interface FloatingText {
@@ -74,7 +80,18 @@ const VFX_COLOR_MAP: Record<VfxType, string> = {
   light: '#fde047',
 };
 
-const RING_CN_NAMES = ['', '第一魂技', '第二魂技', '第三魂技', '第四魂技', '第五魂技'];
+const RING_CN_NAMES = [
+  '',
+  '第一魂技',
+  '第二魂技',
+  '第三魂技',
+  '第四魂技',
+  '第五魂技',
+  '第六魂技',
+  '第七魂技',
+  '第八魂技',
+  '第九魂技',
+];
 
 export interface BattleState {
   beast: BattleBeastInstance;
@@ -286,7 +303,7 @@ export function isEnemyTelegraphingHeavy(battle: BattleState): boolean {
 
 export interface AvailableSkillEntry {
   kind: 'possess' | 'innate' | 'ring';
-  ringIndex?: 1 | 2 | 3 | 4 | 5;
+  ringIndex?: RingIndex;
   ringColor?: RingColor;
   beastId?: string;
   skill: SoulSkill;
@@ -302,30 +319,48 @@ export function getPlayerBattleSkills(
   player: PlayerState,
   battle?: BattleState | null
 ): AvailableSkillEntry[] {
-  const soul = getMartialSoulById(player.martialSoulId);
+  const activeSoulId = getActiveMartialSoulId(player);
+  const activeRings = getActiveRings(player);
+  const soul = getMartialSoulById(activeSoulId);
   const possessActive = Boolean(
     battle && hasStatus(battle.playerStatuses, 'possess')
   );
   const resonanceReady = Boolean(battle && battle.soulResonance >= 3);
+  const hasTrueBody = activeRings.length >= 7;
 
   const list: AvailableSkillEntry[] = [
     {
       kind: 'possess',
-      effectiveMpCost: 10,
-      skill: {
-        id: 'wuhun_possess',
-        name: '武魂附体',
-        mpCost: 10,
-        powerMultiplier: 0,
-        target: 'self',
-        effectType: 'shield',
-        effectChance: 1,
-        effectValue: 0.25,
-        effectTurns: 4,
-        preferredSoulTypes: [],
-        vfxType: 'light',
-        description: '催动武魂真身！4 回合攻防 +25%，魂环技耗蓝 -20%，武魂共鸣 +2。',
-      },
+      effectiveMpCost: hasTrueBody ? 18 : 10,
+      skill: hasTrueBody
+        ? {
+            id: 'wuhun_possess',
+            name: '第七魂技·武魂真身',
+            mpCost: 18,
+            powerMultiplier: 0,
+            target: 'self',
+            effectType: 'shield',
+            effectChance: 1,
+            effectValue: 0.4,
+            effectTurns: 4,
+            preferredSoulTypes: [],
+            vfxType: 'light',
+            description: '魂圣终极质变！展开武魂真身：4 回合攻防 +40%，魂环技耗蓝 -30%，武魂共鸣 +3（立刻满额！）。',
+          }
+        : {
+            id: 'wuhun_possess',
+            name: '武魂附体',
+            mpCost: 10,
+            powerMultiplier: 0,
+            target: 'self',
+            effectType: 'shield',
+            effectChance: 1,
+            effectValue: 0.25,
+            effectTurns: 4,
+            preferredSoulTypes: [],
+            vfxType: 'light',
+            description: '催动武魂附体！4 回合攻防 +25%，魂环技耗蓝 -20%，武魂共鸣 +2。',
+          },
     },
   ];
 
@@ -338,16 +373,17 @@ export function getPlayerBattleSkills(
     });
   }
 
-  for (const ring of player.rings) {
+  const mpDiscountMult = possessActive ? (hasTrueBody ? 0.7 : 0.8) : 1.0;
+  for (const ring of activeRings) {
     const evalRes = evaluateRingLinkage(
-      player.martialSoulId,
-      player.secondarySoulId,
+      activeSoulId,
+      player.activeSoulSlot === 2 ? player.martialSoulId : player.secondarySoulId,
       ring.skill,
       ring.beastId
     );
     const baseCost = ring.skill.mpCost;
     const effectiveMpCost = possessActive
-      ? Math.max(6, Math.round(baseCost * 0.8))
+      ? Math.max(6, Math.round(baseCost * mpDiscountMult))
       : baseCost;
     list.push({
       kind: 'ring',
@@ -443,12 +479,12 @@ function computeDamage(
 
 function getEffectivePlayerAtk(player: PlayerState, battle: BattleState): number {
   const possess = hasStatus(battle.playerStatuses, 'possess');
-  return possess ? Math.round(player.baseAtk * 1.25) : player.baseAtk;
+  return possess ? Math.round(player.baseAtk * (1 + possess.value)) : player.baseAtk;
 }
 
 function getEffectivePlayerDef(player: PlayerState, battle: BattleState): number {
   const possess = hasStatus(battle.playerStatuses, 'possess');
-  return possess ? Math.round(player.baseDef * 1.25) : player.baseDef;
+  return possess ? Math.round(player.baseDef * (1 + possess.value)) : player.baseDef;
 }
 
 function pushLog(battle: BattleState, line: string): void {
@@ -462,7 +498,7 @@ export function performPlayerBasicAttack(
   player: PlayerState,
   battle: BattleState
 ): void {
-  const soul = getMartialSoulById(player.martialSoulId);
+  const soul = getMartialSoulById(getActiveMartialSoulId(player));
   const atkName = soul?.basicAttackName ?? '普通攻击';
   const bones = getEquippedBoneTotals(player);
   const atk = getEffectivePlayerAtk(player, battle);
@@ -493,8 +529,8 @@ export function performPlayerBasicAttack(
   addFloating(
     battle,
     `${isCrit ? '暴击!' : ''}-${dmg}`,
-    228,
-    72,
+    220,
+    104,
     isCrit ? '#facc15' : '#ffffff'
   );
   let stealNote = '';
@@ -811,46 +847,67 @@ export function performPlayerSkill(
   }
 
   if (entry.kind === 'possess') {
-    const soul = getMartialSoulById(player.martialSoulId);
+    const activeSoulId = getActiveMartialSoulId(player);
+    const hasTrueBody = getActiveRings(player).length >= 7;
+    const soul = getMartialSoulById(activeSoulId);
+    const buffVal = hasTrueBody ? 0.4 : 0.25;
+    const resGain = hasTrueBody ? 3 : 2;
     upsertStatus(battle.playerStatuses, {
       type: 'possess',
       turns: 4,
-      value: 0.25,
+      value: buffVal,
     });
-    battle.soulResonance = Math.min(3, battle.soulResonance + 2);
+    battle.soulResonance = Math.min(3, battle.soulResonance + resGain);
     spawnVfxParticles(battle, 'light', 84, 118);
     battle.vfxAnims.push({
       vfxType: 'light',
       target: 'player',
       color: soul?.color ?? '#fde047',
-      isBurst: false,
+      isBurst: hasTrueBody,
       elapsed: 0,
-      duration: 0.72,
+      duration: hasTrueBody ? 0.92 : 0.72,
     });
+    if (hasTrueBody) {
+      battle.screenFlashTimer = 0.22;
+      battle.activeRingFlash = getActiveRings(player)[6]?.color ?? 'black';
+      battle.activeRingIndex = 7;
+      battle.activeRingTimer = 1.1;
+    }
     battle.cutIn = {
-      label: '武魂真身 · 附体展开',
-      skillName: soul?.name ? `${soul.name} · 附体` : '武魂附体',
-      accentColor: soul?.color ?? '#fde047',
-      isResonanceBurst: false,
+      label: hasTrueBody ? '★ 第七魂技 · 武魂真身降临' : '武魂附体展开',
+      skillName: hasTrueBody
+        ? `${soul?.name ?? ''}·真身`
+        : soul?.name
+          ? `${soul.name} · 附体`
+          : '武魂附体',
+      accentColor: hasTrueBody ? '#fde047' : soul?.color ?? '#fde047',
+      ringIndex: hasTrueBody ? 7 : undefined,
+      isResonanceBurst: hasTrueBody,
       elapsed: 0,
-      duration: 0.85,
+      duration: hasTrueBody ? 1.1 : 0.85,
     };
-    addFloating(battle, '武魂附体! 共鸣+2', 52, 80, '#facc15');
+    addFloating(
+      battle,
+      hasTrueBody ? '武魂真身! 攻防+40%' : '武魂附体! 共鸣+2',
+      52,
+      96,
+      '#facc15'
+    );
     pushLog(
       battle,
-      `【武魂附体】展开！4 回合攻防 +25%，魂环技耗蓝 -20%，武魂共鸣升至 ${battle.soulResonance}/3！`
+      hasTrueBody
+        ? `★【第七魂技·武魂真身】展开！4 回合攻防 +40%，魂环技耗蓝 -30%，武魂共鸣瞬间充盈至 3/3！`
+        : `【武魂附体】展开！4 回合攻防 +25%，魂环技耗蓝 -20%，武魂共鸣升至 ${battle.soulResonance}/3！`
     );
     return true;
   }
 
   const isRing = entry.kind === 'ring';
+  const activeSoulId = getActiveMartialSoulId(player);
+  const otherSoulId =
+    player.activeSoulSlot === 2 ? player.martialSoulId : player.secondarySoulId;
   const evalRes = isRing
-    ? evaluateRingLinkage(
-        player.martialSoulId,
-        player.secondarySoulId,
-        skill,
-        entry.beastId
-      )
+    ? evaluateRingLinkage(activeSoulId, otherSoulId, skill, entry.beastId)
     : null;
   const isResonanceBurst = Boolean(isRing && battle.soulResonance >= 3);
   const accentCol = entry.ringColor
@@ -1000,13 +1057,13 @@ export function performPlayerSkill(
   battle.shakeTimer = isResonanceBurst ? 0.35 : 0.25;
   spawnVfxParticles(battle, isResonanceBurst ? 'light' : skill.vfxType, 236, 108);
   if (isResonanceBurst && evalRes) {
-    addFloating(battle, `★真身联动·${evalRes.resonanceTitle}!`, 158, 52, '#fde047');
+    addFloating(battle, `★真身联动·${evalRes.resonanceTitle}!`, 176, 92, '#fde047');
   }
   addFloating(
     battle,
     `${hits > 1 ? `${hits}连击 ` : ''}${anyCrit ? '暴击!' : ''}-${totalDmg}`,
-    214,
-    72,
+    210,
+    104,
     anyCrit ? '#facc15' : '#fb7185'
   );
   if (bones.lifesteal > 0) {
@@ -1474,8 +1531,8 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
       addFloating(
         battle,
         `-${s.value} ${s.type === 'poison' ? '毒' : '灼'}`,
-        228,
-        88,
+        222,
+        114,
         s.type === 'poison' ? '#4ade80' : '#f97316'
       );
       pushLog(
@@ -1626,6 +1683,7 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
       duel_daimubai: '施展第三魂技【白虎金刚变】',
       duel_dugubo: '施展碧磷蛇皇技【碧磷迷阵】',
       duel_huliena: '施展黄金一代杀招【妖狐倾城斩】',
+      duel_bosaixi: '施展绝世海神技【无定风波·沧海怒涛】',
     };
     const moveName = battle.beast.def.isHuman
       ? useHeavy

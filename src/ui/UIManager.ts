@@ -41,6 +41,8 @@ import {
 } from '../systems/battle';
 import {
   calcAbsorptionRate,
+  getActiveMartialSoulId,
+  getActiveRings,
   getEquippedBoneTotals,
   getRingColorLabel,
   getRingHexColor,
@@ -85,7 +87,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">4.5 · 史莱克小队篇</span>
+              <span class="brand-sub">5.0 · 封号斗罗篇</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -257,6 +259,7 @@ export class UIManager {
     if (this.engine.bannerTimer > 0 && this.engine.bannerText) {
       this.bannerEl.textContent = this.engine.bannerText;
       this.bannerEl.classList.remove('hidden');
+      this.bannerEl.classList.toggle('in-battle', this.engine.mode === 'battle');
     } else {
       this.bannerEl.classList.add('hidden');
     }
@@ -274,10 +277,16 @@ export class UIManager {
 
   private renderHud(): void {
     const p = this.engine.player;
-    const soul = getMartialSoulById(p.martialSoulId);
-    const twinSoul = getMartialSoulById(p.secondarySoulId);
-    const linkProfile = getSoulLinkProfile(p.martialSoulId);
-    const title = p.awakened ? getTitleByLevel(p.level, p.rings.length) : '未觉醒';
+    const activeSoulId = getActiveMartialSoulId(p);
+    const activeRings = getActiveRings(p);
+    const soul = getMartialSoulById(activeSoulId);
+    const twinSoul = getMartialSoulById(
+      p.activeSoulSlot === 2 ? p.martialSoulId : p.secondarySoulId
+    );
+    const linkProfile = getSoulLinkProfile(activeSoulId);
+    const title = p.awakened
+      ? getTitleByLevel(p.level, p.rings.length, p.douluoTitle)
+      : '未觉醒';
     const bottleneck = isAtBottleneck(p);
     const hpPct = Math.round((p.hp / Math.max(1, p.maxHp)) * 100);
     const mpPct = Math.round((p.mp / Math.max(1, p.maxMp)) * 100);
@@ -285,11 +294,11 @@ export class UIManager {
       ? 100
       : Math.min(100, Math.round((p.exp / Math.max(1, p.expToNext)) * 100));
 
-    const ringOrbsHtml = [1, 2, 3, 4, 5]
+    const ringOrbsHtml = [1, 2, 3, 4, 5, 6, 7, 8, 9]
       .map((num) => {
-        const ring = p.rings[num - 1];
+        const ring = activeRings[num - 1];
         if (!ring) {
-          return `<div class="ring-pip empty" title="第${num}环（${num * 10}级突破，上限约${getRingLimit(num as 1 | 2 | 3 | 4 | 5)}年）">${num}</div>`;
+          return `<div class="ring-pip empty" title="第${num}环（${num * 10}级解锁，上限约${getRingLimit(num as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9)}年）">${num}</div>`;
         }
         const hex = getRingHexColor(ring.color);
         return `<div class="ring-pip filled" style="border-color:${hex}; box-shadow:0 0 6px ${hex}; color:${hex}" title="第${num}环·${ring.skill.name} (${ring.years}年)">${num}</div>`;
@@ -305,9 +314,9 @@ export class UIManager {
     const activeFusion = resolveActiveFusionSkill(p);
     const squadLine = p.partyEnabled
       ? `👥 小队同行：${deployedNames.join(' · ')}${activeFusion ? ` · ★${activeFusion.def.name}` : ''}`
-      : '🚶 单人独行（打Boss可临时召援 · 点此切小队）';
+      : '✦ 单人独行（打Boss可临时召援 · 点此切小队）';
 
-    const bagQuickIds = ['hp_potion', 'mp_potion', 'exp_pill', 'heart_pill', 'soul_seal', 'enhance_stone'];
+    const bagQuickIds = ['hp_potion', 'mp_potion', 'exp_pill', 'god_exp_pill', 'heart_pill', 'soul_seal'];
     const bagHtml = bagQuickIds
       .map((id) => {
         const item = getItemById(id);
@@ -316,7 +325,7 @@ export class UIManager {
         const canUseInExplore =
           this.engine.mode === 'explore' &&
           count > 0 &&
-          (item.id === 'hp_potion' || item.id === 'exp_pill');
+          (item.id === 'hp_potion' || item.id === 'exp_pill' || item.id === 'god_exp_pill');
         return `
           <div class="bag-row">
             <div><span class="bag-name">${item.name}</span><span class="bag-count">×${count}</span></div>
@@ -414,25 +423,32 @@ export class UIManager {
 
       <div class="hud-card">
         <div class="card-title-row">
-          <span class="card-title">武魂 · 1~5魂环</span>
-          ${twinSoul ? `<span class="twin-badge">★ 双生武魂</span>` : ''}
+          <span class="card-title">武魂 · 1~9魂环${p.secondarySoulId ? `（${p.activeSoulSlot === 2 ? '副' : '主'}）` : ''}</span>
+          ${
+            p.secondarySoulId
+              ? `<button id="btn-hud-switch-soul" class="twin-switch-btn" title="切换第一/第二武魂及独立魂环">⇄ 切${p.activeSoulSlot === 2 ? '主' : '副'}魂</button>`
+              : twinSoul
+                ? `<span class="twin-badge">★ 双生武魂</span>`
+                : ''
+          }
         </div>
         ${
           soul
             ? `
           <div class="soul-badge-row">
             <span class="soul-dot" style="background:${soul.color}"></span>
-            <strong>${soul.name}</strong>${twinSoul ? ` / <strong>${twinSoul.name}</strong>` : ''}
+            <strong>${soul.name}</strong>${twinSoul ? ` <span class="muted-tiny">/ ${twinSoul.name}</span>` : ''}
             <span class="tag">${soul.soulType}</span>
           </div>
           <div class="ring-pips-row">${ringOrbsHtml}</div>
           <div class="soul-meta">${
-            p.rings.length > 0
-              ? p.rings
+            activeRings.length > 0
+              ? activeRings
+                  .slice(-4)
                   .map((r) => {
-                    const ev = evaluateRingLinkage(p.martialSoulId, p.secondarySoulId, r.skill, r.beastId);
+                    const ev = evaluateRingLinkage(activeSoulId, null, r.skill, r.beastId);
                     const tag = ev.tier === 'deep' ? '★' : ev.tier === 'affinity' ? '✦' : '◆';
-                    return `${tag}${ev.transformedName}(${r.years}年)`;
+                    return `${tag}${ev.transformedName}`;
                   })
                   .join(' · ')
               : '尚未吸收魂环'
@@ -477,6 +493,9 @@ export class UIManager {
         this.engine.openCharacterPanel();
       }
     });
+    this.hudEl.querySelector('#btn-hud-switch-soul')?.addEventListener('click', () => {
+      this.engine.switchActiveSoulSlot();
+    });
     this.hudEl.querySelectorAll('.btn-use-item').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.engine.useFieldItem((btn as HTMLElement).dataset.item!);
@@ -514,8 +533,8 @@ export class UIManager {
 
       this.overlayEl.innerHTML = `
         <div class="modal-card title-card wide-title">
-          <div class="title-emblem">✦ 斗罗魂师录 · 史莱克小队篇 ✦</div>
-          <p class="title-desc">三人协同作战 · 6大武魂融合技 · 双头像喊招演出 · 斗罗动画立绘 · 国风配乐</p>
+          <div class="title-emblem">✦ 斗罗魂师录 · 封号斗罗篇 ✦</div>
+          <p class="title-desc">Lv.1~99 封号飞升 · 双生武魂独立配环 · 海神岛 · 武魂真身 · 写实绘卷</p>
           <div class="avatar-grid">${avatarCards}</div>
           <div class="field-row">
             <label for="hero-name">魂师名号：</label>
@@ -704,6 +723,23 @@ export class UIManager {
                 <canvas id="char-preview-canvas" width="136" height="136"></canvas>
               </div>
               <div class="char-soul-line">武魂：<strong>${soul ? soul.name : '未觉醒'}</strong>${twin ? ` / <strong>${twin.name}</strong>` : ''}</div>
+              ${
+                twin
+                  ? `<div class="twin-char-bar">
+                      <span>主魂 ${p.rings.length}/9环 · 副魂 ${p.secondaryRings?.length ?? 0}/9环</span>
+                      <button id="btn-char-switch-soul" class="twin-switch-btn">⇄ 切${p.activeSoulSlot === 2 ? '主' : '副'}魂</button>
+                    </div>`
+                  : ''
+              }
+              ${
+                p.rings.length >= 9
+                  ? `<div class="douluo-title-row">
+                      <input id="douluo-title-input" type="text" maxlength="4" placeholder="封号" value="${this.escapeHtml(p.douluoTitle)}" />
+                      <span>斗罗</span>
+                      <button id="btn-save-douluo-title" class="btn-mini-gold">铭刻</button>
+                    </div>`
+                  : ''
+              }
               <div class="avatar-switch-row">${avatarBtns}</div>
             </div>
             <div class="char-right">
@@ -743,6 +779,13 @@ export class UIManager {
       });
       this.overlayEl.querySelector('#btn-close-char')?.addEventListener('click', () => {
         this.engine.closeModalToExplore();
+      });
+      this.overlayEl.querySelector('#btn-char-switch-soul')?.addEventListener('click', () => {
+        this.engine.switchActiveSoulSlot();
+      });
+      this.overlayEl.querySelector('#btn-save-douluo-title')?.addEventListener('click', () => {
+        const inp = this.overlayEl.querySelector('#douluo-title-input') as HTMLInputElement | null;
+        if (inp) this.engine.setDouluoTitle(inp.value);
       });
       this.updatePreviews(0);
       return;
@@ -1077,6 +1120,7 @@ export class UIManager {
         'soto_city',
         'star_dou_forest',
         'ice_fire_valley',
+        'sea_god_island',
       ];
       const cards = mapOrder
         .map((id) => {
@@ -1216,7 +1260,7 @@ export class UIManager {
       this.overlayEl.innerHTML = `
         <div class="modal-card quests-modal">
           <div class="shop-header">
-            <span>⚔ 斗罗斗魂擂台（六阶挑战）</span>
+            <span>⚔ 斗罗斗魂擂台（七阶挑战）</span>
             <span class="coins-pill">段位：${latestTier ? latestTier.tierName : '无段位'}</span>
           </div>
           <div class="bounty-list" style="max-height: 250px;">${rows}</div>
@@ -1407,12 +1451,23 @@ export class UIManager {
       const heartCount = this.engine.player.items['heart_pill'] ?? 0;
       const isOverLimit = drop.years > drop.safeLimit;
       const ratePct = Math.round(
-        calcAbsorptionRate(drop.years, drop.ringIndex, this.useHeartPillChecked) * 100
+        calcAbsorptionRate(drop.years, drop.ringIndex, this.useHeartPillChecked, drop.safeLimit) * 100
       );
+      const targetSoulName = getMartialSoulById(
+        drop.targetSoulSlot === 2 ? this.engine.player.secondarySoulId : this.engine.player.martialSoulId
+      )?.name ?? '武魂';
 
       this.overlayEl.innerHTML = `
         <div class="modal-card absorb-card">
-          <div class="modal-eyebrow">魂环凝结 · 第 ${drop.ringIndex} 魂环抉择</div>
+          <div class="modal-eyebrow">魂环凝结 · ${drop.targetSoulSlot === 2 ? '第二武魂' : '第一武魂'}【${targetSoulName}】第 ${drop.ringIndex} 魂环</div>
+          ${
+            drop.canToggleSlot
+              ? `<div class="absorb-slot-bar">
+                  <span>双生武魂可选吸收位：</span>
+                  <button id="btn-toggle-absorb-slot" class="twin-switch-btn">⇄ 改由${drop.targetSoulSlot === 2 ? '第一武魂' : '第二武魂'}吸收</button>
+                </div>`
+              : ''
+          }
           <div class="absorb-ring-preview">
             <div class="ring-orb large" style="border-color:${hex}; box-shadow:0 0 18px ${hex}"></div>
             <div>
@@ -1464,6 +1519,9 @@ export class UIManager {
       this.overlayEl.querySelector('#btn-discard-ring')?.addEventListener('click', () => {
         this.engine.discardRingDrop();
       });
+      this.overlayEl.querySelector('#btn-toggle-absorb-slot')?.addEventListener('click', () => {
+        this.engine.togglePendingDropSoulSlot();
+      });
       return;
     }
 
@@ -1508,8 +1566,17 @@ export class UIManager {
         `;
       } else if (this.battleSubmenu === 'skills') {
         const skills = this.engine.getBattleSkills();
+        const p = this.engine.player;
+        const curSoulName = getMartialSoulById(getActiveMartialSoulId(p))?.name ?? '武魂';
+        const othSoulName = getMartialSoulById(
+          p.activeSoulSlot === 2 ? p.martialSoulId : p.secondarySoulId
+        )?.name;
+        const twinSwitchBtn = p.secondarySoulId
+          ? `<button id="bat-switch-soul" class="bat-switch-soul-btn" ${!isPlayerTurn ? 'disabled' : ''}>⇄ 切换武魂：${curSoulName} → ${othSoulName ?? ''}（不耗回合）</button>`
+          : '';
         rightPanelHtml = `
           <div class="battle-sub-list">
+            ${twinSwitchBtn}
             ${skills
               .map((entry, i) => {
                 const cost = entry.effectiveMpCost ?? entry.skill.mpCost;
@@ -1592,6 +1659,9 @@ export class UIManager {
       });
       this.overlayEl.querySelector('#bat-flee')?.addEventListener('click', () => {
         this.engine.battleActionFlee();
+      });
+      this.overlayEl.querySelector('#bat-switch-soul')?.addEventListener('click', () => {
+        this.engine.switchActiveSoulSlot();
       });
       this.overlayEl.querySelector('#bat-back')?.addEventListener('click', () => {
         this.battleSubmenu = 'root';

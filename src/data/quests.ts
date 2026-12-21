@@ -143,10 +143,35 @@ export const MAIN_QUESTS: Record<MainQuestStepId, MainQuestDef> = {
   },
   q16_epilogue_king: {
     id: 'q16_epilogue_king',
-    chapter: '终章·传说开启',
-    title: '魂王传说 · 纵横斗罗',
-    objective: '你已成为名震大陆的 50 级魂王！可继续冲刺 20 层斗罗试炼塔、收服全神兽魂灵、强化神匠魂导器！',
-    hint: '自由探索斗罗大陆七大区域',
+    chapter: '卷五·海神试炼',
+    title: '渡海踏上封号之路',
+    objective: '你已成为名震大陆的魂王！从星斗东南部或【舆图传送】赴【海神岛】拜见大供奉【波塞西】，开启封号斗罗征程！',
+    hint: '海神岛 · 海神殿（60~99级）',
+    targetMap: 'sea_god_island',
+    targetNpcId: 'bosaixi',
+  },
+  q17_ring7_saint: {
+    id: 'q17_ring7_saint',
+    chapter: '卷五·武魂真身',
+    title: '第七魂环·魂圣之境',
+    objective: '练至 70 级并在【海神岛】猎取万年魂环，突破第 7 环解锁质变神技【武魂真身】！',
+    hint: '海神岛（满 70 级可向波塞西请赐第二武魂）',
+    targetMap: 'sea_god_island',
+  },
+  q18_ring9_douluo: {
+    id: 'q18_ring9_douluo',
+    chapter: '卷五·九环封号',
+    title: '冲击封号斗罗',
+    objective: '练至 90 级击败【深海魔鲸王】吸收第 9 枚十万年红色魂环，登临大陆之巅！',
+    hint: '海神岛北端外海（十万年红环）',
+    targetMap: 'sea_god_island',
+  },
+  q19_title_douluo_legend: {
+    id: 'q19_title_douluo_legend',
+    chapter: '终章·封号传说',
+    title: '绝世斗罗 · 威震斗罗',
+    objective: '恭喜晋升九环封号斗罗！请在【角色】面板铭刻专属封号，挑战 95 级波塞西与双生武魂全九环吧！',
+    hint: '自由探索斗罗大陆八大区域',
   },
 };
 
@@ -167,7 +192,9 @@ export interface BountyQuestDef {
     | 'unique_species'
     | 'star_dou_kills'
     | 'tower_clears'
-    | 'pet_captures';
+    | 'pet_captures'
+    | 'sea_god_kills'
+    | 'ring_count';
 }
 
 export const BOUNTY_QUESTS: BountyQuestDef[] = [
@@ -258,5 +285,27 @@ export const BOUNTY_QUESTS: BountyQuestDef[] = [
     coinReward: 350,
     itemReward: { id: 'heart_pill', count: 2 },
     kind: 'unique_species',
+  },
+  {
+    id: 'bounty_seagod_hunt',
+    title: '海神岛外海猎魂',
+    description: '在【海神岛】击败 3 只高阶海洋魂兽，助你冲刺封号斗罗。',
+    targetCount: 3,
+    repeatable: true,
+    expReward: 3600,
+    coinReward: 1200,
+    itemReward: { id: 'god_exp_pill', count: 1 },
+    kind: 'sea_god_kills',
+  },
+  {
+    id: 'bounty_title_douluo',
+    title: '封号斗罗荣耀',
+    description: '第一武魂集齐 9 枚魂环，正式跻身大陆巅峰封号斗罗之列！',
+    targetCount: 9,
+    repeatable: false,
+    expReward: 5000,
+    coinReward: 3000,
+    itemReward: { id: 'god_exp_pill', count: 3 },
+    kind: 'ring_count',
   },
 ];

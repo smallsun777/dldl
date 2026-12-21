@@ -5,10 +5,21 @@ export interface VfxPoint {
   y: number;
 }
 
-const RING_CN_NUM = ['', '第一魂技', '第二魂技', '第三魂技', '第四魂技', '第五魂技'];
+const RING_CN_NUM = [
+  '',
+  '第一魂技',
+  '第二魂技',
+  '第三魂技',
+  '第四魂技',
+  '第五魂技',
+  '第六魂技',
+  '第七魂技',
+  '第八魂技',
+  '第九魂技',
+];
 
 export function getRingSkillPrefix(ringIndex?: number): string {
-  if (!ringIndex || ringIndex < 1 || ringIndex > 5) return '魂环技';
+  if (!ringIndex || ringIndex < 1 || ringIndex > 9) return '魂环技';
   return RING_CN_NUM[ringIndex];
 }
 
