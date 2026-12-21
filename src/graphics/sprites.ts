@@ -1,5 +1,6 @@
 import { AvatarId, Direction, SoulRing } from '../types';
 import { getRingHexColor } from '../systems/progression';
+import { getBeastSpriteImage, getHeroSpriteImage } from './assets';
 
 const spriteCache = new Map<string, HTMLCanvasElement>();
 const battleHumanCache = new Map<string, HTMLCanvasElement>();
@@ -23,9 +24,9 @@ export interface AvatarDef {
 export const AVATAR_LIST: AvatarDef[] = [
   {
     id: 'swordsman',
-    name: '玄衣剑客',
-    tag: '剑道青年',
-    description: '墨黑高束长发配玄青鎏金长袍，修长俊朗、剑意凌厉。',
+    name: '玄衣唐风',
+    tag: '蓝银剑影',
+    description: '玄青鎏金长战袍配墨发银冠，沉稳凌厉的斗罗动画青年魂师风范。',
     hairMain: '#131b2e',
     hairLight: '#475f8a',
     robeMain: '#234a9e',
@@ -36,37 +37,36 @@ export const AVATAR_LIST: AvatarDef[] = [
   },
   {
     id: 'flame_boy',
-    name: '赤炎武者',
-    tag: '炽烈战魂',
-    description: '赤金抹额束起黑发，身着暗红流云战袍，气势锋锐昂扬。',
-    hairMain: '#1a181c',
-    hairLight: '#524b54',
-    robeMain: '#b82925',
-    robeDark: '#4e1010',
+    name: '金发战尊',
+    tag: '邪眸霸气',
+    description: '金发白金皇室战袍配赤红披风，英挺威猛、霸气四溢。',
+    hairMain: '#d97706',
+    hairLight: '#fde047',
+    robeMain: '#e2e8f0',
+    robeDark: '#334155',
     accent: '#f6cb52',
-    capeColor: '#6d1616',
-    pantsColor: '#221b1d',
-    hasHeadband: true,
+    capeColor: '#7f1d1d',
+    pantsColor: '#1e293b',
   },
   {
     id: 'jade_girl',
-    name: '青衫女侠',
-    tag: '飒爽侠女',
-    description: '墨发金钗配碧青修身长裙，身姿高挑、灵动洒脱。',
-    hairMain: '#2e1b13',
+    name: '柔骨灵姝',
+    tag: '粉裙长辫',
+    description: '超长蝎子辫配粉白渐层刺绣长裙与丝带短靴，灵秀动人。',
+    hairMain: '#3e2318',
     hairLight: '#6b4230',
-    robeMain: '#148278',
-    robeDark: '#093937',
+    robeMain: '#f472b6',
+    robeDark: '#9d174d',
     accent: '#f3d27a',
-    capeColor: '#0e524d',
-    pantsColor: '#0d3f3c',
+    capeColor: '#be185d',
+    pantsColor: '#831843',
     isFemale: true,
   },
   {
     id: 'silver_girl',
-    name: '银发灵女',
-    tag: '冷冽仙姿',
-    description: '银白长发如瀑配星紫玄礼袍，清冷孤傲、自带威仪。',
+    name: '星冠冷姝',
+    tag: '幽冥仙姿',
+    description: '银紫长发配玄紫鎏金修身礼服长袍，清贵孤傲、自带威仪。',
     hairMain: '#cbd5e1',
     hairLight: '#ffffff',
     robeMain: '#6330b8',
@@ -1636,22 +1636,30 @@ export function drawPetCompanion(
   scale = 1
 ): void {
   const bob = Math.sin(time * 4.2 + 1) * 3.5 * scale;
-  const sprite = getBeastSprite(spriteId);
-  const drawSize = 28 * scale;
+  const img = getBeastSpriteImage(spriteId);
+  const drawH = 30 * scale;
   ctx.save();
   ctx.fillStyle = color;
-  ctx.globalAlpha = 0.32;
+  ctx.globalAlpha = 0.34;
   ctx.beginPath();
-  ctx.ellipse(cx, cy + 12 * scale, 13 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy + 12 * scale, 14 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
-  ctx.drawImage(
-    sprite,
-    cx - drawSize / 2,
-    cy - drawSize * 0.58 + bob,
-    drawSize,
-    drawSize * (150 / 160)
-  );
+  if (img) {
+    const ratio = img.naturalWidth / Math.max(1, img.naturalHeight);
+    const drawW = drawH * ratio;
+    ctx.drawImage(img, cx - drawW / 2, cy - drawH * 0.65 + bob, drawW, drawH);
+  } else {
+    const sprite = getBeastSprite(spriteId);
+    const drawW = 28 * scale;
+    ctx.drawImage(
+      sprite,
+      cx - drawW / 2,
+      cy - drawW * 0.58 + bob,
+      drawW,
+      drawW * (150 / 160)
+    );
+  }
   ctx.restore();
 }
 
@@ -1671,7 +1679,7 @@ export function drawAvatarPreview(
   ctx.clearRect(0, 0, w, h);
 
   const pedG = ctx.createRadialGradient(w * 0.5, h * 0.88, 2, w * 0.5, h * 0.88, w * 0.38);
-  pedG.addColorStop(0, 'rgba(234, 179, 8, 0.32)');
+  pedG.addColorStop(0, 'rgba(234, 179, 8, 0.35)');
   pedG.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = pedG;
   ctx.beginPath();
@@ -1679,7 +1687,7 @@ export function drawAvatarPreview(
   ctx.fill();
 
   rings.forEach((ring, idx) => {
-    const ry = h * 0.7 - idx * (h * 0.09) + Math.sin(time * 4 + idx) * 2;
+    const ry = h * 0.72 - idx * (h * 0.085) + Math.sin(time * 4 + idx) * 2;
     const hex = getRingHexColor(ring.color);
     ctx.save();
     ctx.strokeStyle = hex;
@@ -1693,18 +1701,32 @@ export function drawAvatarPreview(
   });
 
   if (soulId) {
-    drawMartialSoulManifest(ctx, soulId, w * 0.24, h * 0.34, time, false, w / 96);
+    drawMartialSoulManifest(ctx, soulId, w * 0.22, h * 0.3, time, false, w / 96);
   }
 
-  const sprite = getBattleCharacterCanvas(avatarId);
-  const drawH = Math.round(h * 0.84);
-  const drawW = Math.round(drawH * (160 / 200));
   const bob = Math.sin(time * 2.5) * 1.5;
-  ctx.drawImage(
-    sprite,
-    Math.round((w - drawW) / 2),
-    Math.round(h * 0.91 - drawH + bob),
-    drawW,
-    drawH
-  );
+  const heroImg = getHeroSpriteImage(avatarId);
+  if (heroImg) {
+    const drawH = Math.round(h * 0.9);
+    const ratio = heroImg.naturalWidth / Math.max(1, heroImg.naturalHeight);
+    const drawW = Math.round(drawH * ratio);
+    ctx.drawImage(
+      heroImg,
+      Math.round((w - drawW) / 2),
+      Math.round(h * 0.94 - drawH + bob),
+      drawW,
+      drawH
+    );
+  } else {
+    const sprite = getBattleCharacterCanvas(avatarId);
+    const drawH = Math.round(h * 0.84);
+    const drawW = Math.round(drawH * (160 / 200));
+    ctx.drawImage(
+      sprite,
+      Math.round((w - drawW) / 2),
+      Math.round(h * 0.91 - drawH + bob),
+      drawW,
+      drawH
+    );
+  }
 }

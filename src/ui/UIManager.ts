@@ -72,7 +72,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">3.0 · 武魂联动篇</span>
+              <span class="brand-sub">3.5 · 动画写实篇</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -481,8 +481,8 @@ export class UIManager {
 
       this.overlayEl.innerHTML = `
         <div class="modal-card title-card wide-title">
-          <div class="title-emblem">✦ 斗罗魂师录 · 玄幻觉醒 ✦</div>
-          <p class="title-desc">20 种武魂觉醒 · 魂技深度联动 · 7 张玄幻大世界 · 魂灵战宠 · 20 层试炼塔</p>
+          <div class="title-emblem">✦ 斗罗魂师录 · 动画写实篇 ✦</div>
+          <p class="title-desc">斗罗动画风全身立绘 · 20 种武魂深度联动 · 7 张大世界 · 20 层试炼塔</p>
           <div class="avatar-grid">${avatarCards}</div>
           <div class="field-row">
             <label for="hero-name">魂师名号：</label>

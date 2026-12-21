@@ -14,6 +14,9 @@ import { getTowerFloor } from '../data/tower';
 import {
   BattleBgKey,
   getBattleBgImage,
+  getBeastSpriteImage,
+  getHeroSpriteImage,
+  getNpcSpriteImage,
 } from '../graphics/assets';
 import {
   drawMartialSoulManifest,
@@ -2064,24 +2067,38 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Draw NPCs (40x54 slender Donghua stance)
+    // Draw NPCs (Douluo donghua full-body image when available, fallback to slender canvas)
     for (const npc of map.npcs) {
       const sx = Math.floor(npc.x * TILE_SIZE - camX);
       const sy = Math.floor(npc.y * TILE_SIZE - camY);
 
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
       ctx.beginPath();
-      ctx.ellipse(sx + TILE_SIZE / 2, sy + TILE_SIZE - 3, 14, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx + TILE_SIZE / 2, sy + TILE_SIZE - 3, 15, 5.5, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      const sprite = getCharacterSprite(npc.spriteId, 'down', 0);
-      ctx.drawImage(sprite, sx, sy - 15, 40, 54);
+      const npcImg = getNpcSpriteImage(npc.spriteId);
+      let headTopY = sy - 15;
+      if (npcImg) {
+        const { dw, dh } = this.fitImageBox(npcImg, 54, 62);
+        ctx.drawImage(
+          npcImg,
+          Math.round(sx + (TILE_SIZE - dw) / 2),
+          Math.round(sy + TILE_SIZE - dh - 2),
+          dw,
+          dh
+        );
+        headTopY = Math.round(sy + TILE_SIZE - dh - 4);
+      } else {
+        const sprite = getCharacterSprite(npc.spriteId, 'down', 0);
+        ctx.drawImage(sprite, sx, sy - 15, 40, 54);
+      }
 
       const isTarget = isNpcQuestTarget(this.player, npc.id);
       this.drawNameplatePill(
         ctx,
         sx + TILE_SIZE / 2,
-        sy - 17,
+        headTopY - 2,
         npc.name,
         isTarget ? '#fde047' : '#a7f3d0',
         isTarget ? 'rgba(250, 204, 21, 0.85)' : 'rgba(52, 211, 153, 0.45)'
@@ -2094,10 +2111,10 @@ export class GameEngine {
         ctx.strokeStyle = '#78350f';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(sx + TILE_SIZE / 2, sy - 54 + bob);
-        ctx.lineTo(sx + TILE_SIZE / 2 + 7, sy - 45 + bob);
-        ctx.lineTo(sx + TILE_SIZE / 2, sy - 38 + bob);
-        ctx.lineTo(sx + TILE_SIZE / 2 - 7, sy - 45 + bob);
+        ctx.moveTo(sx + TILE_SIZE / 2, headTopY - 38 + bob);
+        ctx.lineTo(sx + TILE_SIZE / 2 + 7, headTopY - 29 + bob);
+        ctx.lineTo(sx + TILE_SIZE / 2, headTopY - 22 + bob);
+        ctx.lineTo(sx + TILE_SIZE / 2 - 7, headTopY - 29 + bob);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
@@ -2105,7 +2122,7 @@ export class GameEngine {
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('!', sx + TILE_SIZE / 2, sy - 45 + bob);
+        ctx.fillText('!', sx + TILE_SIZE / 2, headTopY - 29 + bob);
         ctx.restore();
       }
     }
@@ -2126,43 +2143,82 @@ export class GameEngine {
       ctx.restore();
 
       const def = getSoulBeastById(rb.beastId);
-      const sprite = getBattleOpponentSprite(def.spriteId, def.isHuman);
       const bobY = Math.sin(this.animTime * 4 + rb.homeX) * 2.5;
-      const drawW = def.isHuman ? 40 : rb.isBoss ? 62 : 52;
-      const drawH = def.isHuman ? 54 : rb.isBoss ? 58 : 48;
-      ctx.drawImage(
-        sprite,
-        sx + (TILE_SIZE - drawW) / 2,
-        sy + TILE_SIZE - drawH - 2 + bobY,
-        drawW,
-        drawH
-      );
+      const beastImg = def.isHuman
+        ? getNpcSpriteImage(def.spriteId)
+        : getBeastSpriteImage(def.spriteId);
+      let beastTopY = sy - 10;
+      if (beastImg) {
+        const { dw, dh } = this.fitImageBox(
+          beastImg,
+          rb.isBoss ? 78 : 64,
+          rb.isBoss ? 68 : 56
+        );
+        ctx.save();
+        if (def.spriteId === 'beast_leopard') ctx.filter = 'hue-rotate(38deg) saturate(1.25)';
+        else if (def.spriteId === 'beast_vine') ctx.filter = 'hue-rotate(-32deg) brightness(0.95)';
+        ctx.drawImage(
+          beastImg,
+          Math.round(sx + (TILE_SIZE - dw) / 2),
+          Math.round(sy + TILE_SIZE - dh - 2 + bobY),
+          dw,
+          dh
+        );
+        ctx.restore();
+        beastTopY = Math.round(sy + TILE_SIZE - dh - 6);
+      } else {
+        const sprite = getBattleOpponentSprite(def.spriteId, def.isHuman);
+        const drawW = def.isHuman ? 40 : rb.isBoss ? 62 : 52;
+        const drawH = def.isHuman ? 54 : rb.isBoss ? 58 : 48;
+        ctx.drawImage(
+          sprite,
+          sx + (TILE_SIZE - drawW) / 2,
+          sy + TILE_SIZE - drawH - 2 + bobY,
+          drawW,
+          drawH
+        );
+      }
 
       this.drawNameplatePill(
         ctx,
         sx + TILE_SIZE / 2,
-        sy - 10,
+        beastTopY,
         `${rb.isBoss ? '👑 ' : ''}${def.name}·${rb.years}年`,
         ringCol,
         ringCol
       );
     }
 
-    // Draw Player (40x54 slender Donghua stance)
+    // Draw Player (Douluo donghua full-body image when available)
     const px = Math.floor(this.player.tileX * TILE_SIZE - camX);
     const py = Math.floor(this.player.tileY * TILE_SIZE - camY);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
     ctx.beginPath();
-    ctx.ellipse(px + TILE_SIZE / 2, py + TILE_SIZE - 3, 14, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(px + TILE_SIZE / 2, py + TILE_SIZE - 3, 15, 5.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const playerSprite = getCharacterSprite(
-      'player',
-      this.player.facing,
-      this.stepFrame,
-      this.player.avatarId
-    );
-    ctx.drawImage(playerSprite, px, py - 15, 40, 54);
+    const heroImg = getHeroSpriteImage(this.player.avatarId);
+    let playerTopY = py - 15;
+    if (heroImg) {
+      const { dw, dh } = this.fitImageBox(heroImg, 54, 62);
+      const drawX = px + TILE_SIZE / 2;
+      const drawY = py + TILE_SIZE - dh - 2;
+      const walkBob = this.autoPath.length > 0 || this.getInputDirection() ? Math.sin(this.animTime * 14) * 2 : 0;
+      ctx.save();
+      ctx.translate(drawX, drawY + walkBob);
+      if (this.player.facing === 'left') ctx.scale(-1, 1);
+      ctx.drawImage(heroImg, -dw / 2, 0, dw, dh);
+      ctx.restore();
+      playerTopY = Math.round(drawY - 4);
+    } else {
+      const playerSprite = getCharacterSprite(
+        'player',
+        this.player.facing,
+        this.stepFrame,
+        this.player.avatarId
+      );
+      ctx.drawImage(playerSprite, px, py - 15, 40, 54);
+    }
 
     const playerTitle = this.player.awakened
       ? getTitleByLevel(this.player.level, this.player.rings.length)
@@ -2170,7 +2226,7 @@ export class GameEngine {
     this.drawNameplatePill(
       ctx,
       px + TILE_SIZE / 2,
-      py - 17,
+      playerTopY - 2,
       `[${playerTitle}] ${this.player.name}`,
       '#fef08a',
       'rgba(243, 210, 122, 0.85)'
@@ -2260,6 +2316,20 @@ export class GameEngine {
     return 'bg_forest';
   }
 
+  private fitImageBox(
+    img: HTMLImageElement,
+    maxW: number,
+    maxH: number
+  ): { dw: number; dh: number } {
+    const iw = Math.max(1, img.naturalWidth);
+    const ih = Math.max(1, img.naturalHeight);
+    const scale = Math.min(maxW / iw, maxH / ih);
+    return {
+      dw: Math.round(iw * scale),
+      dh: Math.round(ih * scale),
+    };
+  }
+
   private drawImageCover(
     ctx: CanvasRenderingContext2D,
     img: HTMLImageElement,
@@ -2316,17 +2386,17 @@ export class GameEngine {
     }
 
     const playerX = Math.round((84 + b.playerLunge) * S);
-    const playerGroundY = 408;
+    const playerGroundY = 434;
     const enemyX = Math.round((234 - b.enemyLunge) * S);
-    const enemyGroundY = b.beast.def.isHuman ? 404 : 386;
+    const enemyGroundY = b.beast.def.isHuman ? 430 : 416;
 
     // Ground shadows
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
     ctx.beginPath();
-    ctx.ellipse(playerX, playerGroundY, 72, 18, 0, 0, Math.PI * 2);
+    ctx.ellipse(playerX, playerGroundY, 76, 18, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.ellipse(enemyX, enemyGroundY, 84, 20, 0, 0, Math.PI * 2);
+    ctx.ellipse(enemyX, enemyGroundY, 88, 20, 0, 0, Math.PI * 2);
     ctx.fill();
 
     const soul = getMartialSoulById(this.player.martialSoulId);
@@ -2336,11 +2406,11 @@ export class GameEngine {
       ctx.save();
       ctx.strokeStyle = soul.color;
       ctx.shadowColor = soul.color;
-      ctx.shadowBlur = 16;
+      ctx.shadowBlur = 18;
       ctx.lineWidth = 3.5;
-      ctx.globalAlpha = 0.65 + Math.sin(this.animTime * 8) * 0.25;
+      ctx.globalAlpha = 0.72 + Math.sin(this.animTime * 8) * 0.22;
       ctx.beginPath();
-      ctx.ellipse(playerX, 315, 72, 98, 0, 0, Math.PI * 2);
+      ctx.ellipse(playerX, 318, 86, 118, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -2353,7 +2423,7 @@ export class GameEngine {
       ctx.lineWidth = 4;
       ctx.globalAlpha = 0.8;
       ctx.beginPath();
-      ctx.ellipse(playerX, 320, 62, 86, 0, 0, Math.PI * 2);
+      ctx.ellipse(playerX, 322, 74, 108, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -2362,7 +2432,7 @@ export class GameEngine {
       drawMartialSoulManifest(
         ctx,
         this.player.martialSoulId,
-        playerX - 78,
+        playerX - 96,
         228,
         this.animTime,
         hasPossess,
@@ -2372,8 +2442,8 @@ export class GameEngine {
         drawMartialSoulManifest(
           ctx,
           this.player.secondarySoulId,
-          playerX + 66,
-          218,
+          playerX + 82,
+          220,
           this.animTime + 1.2,
           hasPossess,
           2.1
@@ -2383,51 +2453,63 @@ export class GameEngine {
 
     // Player luminous Soul Rings
     this.player.rings.forEach((ring, idx) => {
-      const orbitY = 362 - idx * 20 + Math.sin(this.animTime * 4 + idx) * 4;
+      const orbitY = 392 - idx * 22 + Math.sin(this.animTime * 4 + idx) * 4;
       const isFlashing = b.activeRingFlash === ring.color && b.activeRingTimer > 0;
       const hex = getRingHexColor(ring.color);
       ctx.save();
       ctx.strokeStyle = hex;
       ctx.shadowColor = hex;
-      ctx.shadowBlur = isFlashing ? 18 : 10;
+      ctx.shadowBlur = isFlashing ? 20 : 12;
       ctx.lineWidth = isFlashing ? 6 : 3.5;
-      ctx.globalAlpha = isFlashing ? 1 : 0.88;
+      ctx.globalAlpha = isFlashing ? 1 : 0.9;
       ctx.beginPath();
-      ctx.ellipse(playerX, orbitY, isFlashing ? 82 : 66, isFlashing ? 20 : 15, 0, 0, Math.PI * 2);
+      ctx.ellipse(playerX, orbitY, isFlashing ? 96 : 78, isFlashing ? 22 : 16, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     });
 
     ctx.save();
     if (b.playerFlashTimer > 0 && Math.floor(b.playerFlashTimer * 25) % 2 === 1) {
-      ctx.globalAlpha = 0.45;
+      ctx.globalAlpha = 0.48;
     }
-    const pSprite = getBattleCharacterCanvas(this.player.avatarId);
-    const bob = Math.sin(this.animTime * 2.5) * 2.5;
-    ctx.drawImage(pSprite, playerX - 72, playerGroundY - 178 + bob, 144, 180);
+    const bob = Math.sin(this.animTime * 2.4) * 2.5;
+    const heroImg = getHeroSpriteImage(this.player.avatarId);
+    if (heroImg) {
+      const { dw, dh } = this.fitImageBox(heroImg, 210, 246);
+      ctx.drawImage(
+        heroImg,
+        Math.round(playerX - dw / 2),
+        Math.round(playerGroundY - dh + 4 + bob),
+        dw,
+        dh
+      );
+    } else {
+      const pSprite = getBattleCharacterCanvas(this.player.avatarId);
+      ctx.drawImage(pSprite, playerX - 72, playerGroundY - 178 + bob, 144, 180);
+    }
     ctx.restore();
 
     // Active Pet Companion beside player
     if (this.player.activePetUid) {
       const pet = this.player.pets.find((p) => p.uid === this.player.activePetUid);
       if (pet) {
-        drawPetCompanion(ctx, pet.spriteId, pet.color, playerX - 104, 354, this.animTime, 2.2);
+        drawPetCompanion(ctx, pet.spriteId, pet.color, playerX - 116, 376, this.animTime, 2.2);
       }
     }
 
     // Enemy Soul Rings
     if (b.beast.def.isHuman && b.beast.def.fixedRings) {
       b.beast.def.fixedRings.forEach((ringColor, idx) => {
-        const orbitY = 358 - idx * 20 + Math.sin(this.animTime * 4 + idx) * 4;
+        const orbitY = 388 - idx * 22 + Math.sin(this.animTime * 4 + idx) * 4;
         const hex = getRingHexColor(ringColor);
         ctx.save();
         ctx.strokeStyle = hex;
         ctx.shadowColor = hex;
-        ctx.shadowBlur = 10;
+        ctx.shadowBlur = 12;
         ctx.lineWidth = 3.5;
-        ctx.globalAlpha = 0.88;
+        ctx.globalAlpha = 0.9;
         ctx.beginPath();
-        ctx.ellipse(enemyX, orbitY, 66, 15, 0, 0, Math.PI * 2);
+        ctx.ellipse(enemyX, orbitY, 78, 16, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       });
@@ -2436,35 +2518,56 @@ export class GameEngine {
       ctx.save();
       ctx.strokeStyle = hex;
       ctx.shadowColor = hex;
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = 14;
       ctx.lineWidth = 3.5;
-      ctx.globalAlpha = 0.65;
+      ctx.globalAlpha = 0.72;
       ctx.beginPath();
-      ctx.ellipse(enemyX, 372, 82, 19, 0, 0, Math.PI * 2);
+      ctx.ellipse(enemyX, 404, 96, 20, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    const beastW = b.beast.def.isHuman ? 144 : b.beast.def.isBoss ? 176 : 156;
-    const beastH = b.beast.def.isHuman ? 180 : b.beast.def.isBoss ? 165 : 146;
     const beastBob = b.beast.def.isHuman
-      ? Math.sin(this.animTime * 2.5 + 1) * 2.5
-      : Math.sin(this.animTime * 3.5) * 4;
+      ? Math.sin(this.animTime * 2.4 + 1) * 2.5
+      : Math.sin(this.animTime * 3.2) * 3.5;
     ctx.save();
     if (b.enemyFlashTimer > 0 && Math.floor(b.enemyFlashTimer * 25) % 2 === 1) {
-      ctx.globalAlpha = 0.45;
+      ctx.globalAlpha = 0.48;
     }
-    const eSprite = getBattleOpponentSprite(
-      b.beast.def.spriteId,
-      b.beast.def.isHuman
-    );
-    ctx.drawImage(
-      eSprite,
-      Math.round(enemyX - beastW / 2),
-      Math.round(enemyGroundY - beastH + 6 + beastBob),
-      beastW,
-      beastH
-    );
+    const enemyImg = b.beast.def.isHuman
+      ? getNpcSpriteImage(b.beast.def.spriteId)
+      : getBeastSpriteImage(b.beast.def.spriteId);
+    if (enemyImg) {
+      const maxW = b.beast.def.isHuman ? 210 : b.beast.def.isBoss ? 290 : 255;
+      const maxH = b.beast.def.isHuman ? 246 : b.beast.def.isBoss ? 242 : 212;
+      const { dw, dh } = this.fitImageBox(enemyImg, maxW, maxH);
+      if (b.beast.def.spriteId === 'beast_leopard') {
+        ctx.filter = 'hue-rotate(38deg) saturate(1.25)';
+      } else if (b.beast.def.spriteId === 'beast_vine') {
+        ctx.filter = 'hue-rotate(-32deg) brightness(0.95)';
+      }
+      ctx.drawImage(
+        enemyImg,
+        Math.round(enemyX - dw / 2),
+        Math.round(enemyGroundY - dh + 6 + beastBob),
+        dw,
+        dh
+      );
+    } else {
+      const beastW = b.beast.def.isHuman ? 144 : b.beast.def.isBoss ? 176 : 156;
+      const beastH = b.beast.def.isHuman ? 180 : b.beast.def.isBoss ? 165 : 146;
+      const eSprite = getBattleOpponentSprite(
+        b.beast.def.spriteId,
+        b.beast.def.isHuman
+      );
+      ctx.drawImage(
+        eSprite,
+        Math.round(enemyX - beastW / 2),
+        Math.round(enemyGroundY - beastH + 6 + beastBob),
+        beastW,
+        beastH
+      );
+    }
     ctx.restore();
 
     if (isEnemyTelegraphingHeavy(b) && b.turn === 'player') {

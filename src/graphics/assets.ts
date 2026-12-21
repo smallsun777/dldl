@@ -1,5 +1,5 @@
 import { AvatarId } from '../types';
-import { getHeroPortraitDataUrl, getNpcPortraitDataUrl } from './portraits';
+import { getNpcPortraitDataUrl } from './portraits';
 
 export type BattleBgKey =
   | 'bg_forest'
@@ -16,6 +16,31 @@ const BG_KEYS: BattleBgKey[] = [
   'bg_tower',
 ];
 
+const HERO_IDS: AvatarId[] = [
+  'swordsman',
+  'flame_boy',
+  'jade_girl',
+  'silver_girl',
+];
+
+const CORE_NPC_IDS = new Set<string>([
+  'npc_suyuntao',
+  'npc_master_yu',
+  'npc_elder',
+  'npc_dugubo',
+  'npc_huliena',
+]);
+
+const BEAST_IMAGE_MAP: Record<string, string> = {
+  beast_wolf: './assets/donghua/beasts/beast_wolf.png',
+  beast_leopard: './assets/donghua/beasts/beast_wolf.png',
+  beast_guzhu: './assets/donghua/beasts/beast_guzhu.png',
+  beast_vine: './assets/donghua/beasts/beast_guzhu.png',
+  beast_snake: './assets/donghua/beasts/beast_snake.png',
+  beast_spider: './assets/donghua/beasts/beast_spider.png',
+  beast_ghost_tiger: './assets/donghua/beasts/beast_ghost_tiger.png',
+};
+
 const imageCache = new Map<string, HTMLImageElement>();
 let preloaded = false;
 
@@ -29,15 +54,36 @@ function loadAndCache(url: string): HTMLImageElement {
   return img;
 }
 
+function getReadyImage(url: string): HTMLImageElement | null {
+  const img = imageCache.get(url) ?? loadAndCache(url);
+  if (img.complete && img.naturalWidth > 0) {
+    return img;
+  }
+  return null;
+}
+
 export function getBattleBgUrl(key: BattleBgKey): string {
   return `./assets/bg/${key}.png`;
 }
 
+export function getHeroSpriteUrl(avatarId: AvatarId | string): string {
+  return `./assets/donghua/heroes/hero_${avatarId}.png`;
+}
+
+export function getNpcSpriteUrl(spriteId: string): string | null {
+  if (!CORE_NPC_IDS.has(spriteId)) return null;
+  return `./assets/donghua/npcs/${spriteId}.png`;
+}
+
 export function getAvatarPortraitUrl(avatarId: AvatarId | string): string {
-  return getHeroPortraitDataUrl(avatarId);
+  return `./assets/donghua/portraits/avatar_${avatarId}.png`;
 }
 
 export function getNpcPortraitUrl(spriteId?: string): string | null {
+  if (!spriteId) return null;
+  if (CORE_NPC_IDS.has(spriteId)) {
+    return `./assets/donghua/portraits/${spriteId}.png`;
+  }
   return getNpcPortraitDataUrl(spriteId);
 }
 
@@ -47,13 +93,35 @@ export function preloadGameAssets(): void {
   for (const key of BG_KEYS) {
     loadAndCache(getBattleBgUrl(key));
   }
+  for (const id of HERO_IDS) {
+    loadAndCache(getHeroSpriteUrl(id));
+    loadAndCache(getAvatarPortraitUrl(id));
+  }
+  for (const npcId of CORE_NPC_IDS) {
+    loadAndCache(`./assets/donghua/npcs/${npcId}.png`);
+    loadAndCache(`./assets/donghua/portraits/${npcId}.png`);
+  }
+  for (const url of new Set(Object.values(BEAST_IMAGE_MAP))) {
+    loadAndCache(url);
+  }
 }
 
 export function getBattleBgImage(key: BattleBgKey): HTMLImageElement | null {
-  const url = getBattleBgUrl(key);
-  const img = imageCache.get(url) ?? loadAndCache(url);
-  if (img.complete && img.naturalWidth > 0) {
-    return img;
-  }
-  return null;
+  return getReadyImage(getBattleBgUrl(key));
+}
+
+export function getHeroSpriteImage(avatarId: AvatarId | string): HTMLImageElement | null {
+  return getReadyImage(getHeroSpriteUrl(avatarId));
+}
+
+export function getNpcSpriteImage(spriteId: string): HTMLImageElement | null {
+  const url = getNpcSpriteUrl(spriteId);
+  if (!url) return null;
+  return getReadyImage(url);
+}
+
+export function getBeastSpriteImage(spriteId: string): HTMLImageElement | null {
+  const url = BEAST_IMAGE_MAP[spriteId];
+  if (!url) return null;
+  return getReadyImage(url);
 }
