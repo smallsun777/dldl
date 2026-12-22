@@ -1,5 +1,7 @@
 import { BattleCutIn, BattleVfxAnim } from '../systems/battle';
 import { RingColor } from '../types';
+import { getMartialSoulImage } from './assets';
+import { getGlowSprite } from './sprites';
 
 export interface VfxPoint {
   x: number;
@@ -72,21 +74,16 @@ function drawJaggedBolt(
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = color;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 16;
-  ctx.lineWidth = width * 2.1;
-  ctx.globalAlpha *= 0.55;
   ctx.beginPath();
   pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width * 2.5;
+  ctx.globalAlpha *= 0.42;
   ctx.stroke();
 
   ctx.strokeStyle = '#ffffff';
-  ctx.shadowBlur = 6;
   ctx.lineWidth = Math.max(1.2, width * 0.72);
   ctx.globalAlpha = 1;
-  ctx.beginPath();
-  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
   ctx.stroke();
   ctx.restore();
 }
@@ -104,25 +101,19 @@ function drawImpactStarburst(
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = alpha;
-  const g = ctx.createRadialGradient(x, y, 2, x, y, radius * 0.85);
-  g.addColorStop(0, '#fffbeb');
-  g.addColorStop(0.35, color);
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(x, y, radius * 0.85, 0, Math.PI * 2);
-  ctx.fill();
+  const gR = radius * 0.95;
+  ctx.drawImage(getGlowSprite(color), x - gR, y - gR, gR * 2, gR * 2);
 
   ctx.strokeStyle = '#fffbeb';
   ctx.lineWidth = 2.6;
+  ctx.beginPath();
   for (let i = 0; i < rays; i++) {
     const a = (Math.PI * 2 * i) / rays;
     const len = i % 2 === 0 ? radius : radius * 0.62;
-    ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-    ctx.stroke();
   }
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -141,13 +132,15 @@ function drawPerspectiveSeal(
   ctx.translate(cx, cy);
   ctx.scale(1, 0.34);
   ctx.rotate(rot);
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha = alpha * 0.35;
   ctx.strokeStyle = color;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 14;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 7;
   ctx.beginPath();
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = 2.6;
   ctx.stroke();
 
   ctx.strokeStyle = '#fffbeb';
@@ -194,12 +187,34 @@ function renderSoulSignatureVfx(
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
+  // Ethereal hand-painted Martial Soul projection soaring during skill climax (non-sword/hammer souls)
+  const isProjectileSoul = soulId === 'qishajian' || soulId === 'tiejian' || soulId === 'haotianchui';
+  const soulImg = !isProjectileSoul ? getMartialSoulImage(soulId) : null;
+  if (soulImg && t > 0.08 && t < 0.84) {
+    const pt = (t - 0.08) / 0.76;
+    const pAlpha = Math.sin(pt * Math.PI) * 0.72 * fade;
+    const pCenter = anim.target === 'enemy' ? (targetList[0] ?? origin) : origin;
+    const maxBox = (128 + easeOutCubic(Math.min(1, pt * 1.4)) * 78) * perScale;
+    const iw = Math.max(1, soulImg.naturalWidth);
+    const ih = Math.max(1, soulImg.naturalHeight);
+    const fit = Math.min(maxBox / iw, maxBox / ih);
+    const dw = iw * fit;
+    const dh = ih * fit;
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = pAlpha;
+    const driftY = anim.target === 'enemy' ? -36 - pt * 24 : -58 - pt * 28;
+    ctx.drawImage(soulImg, pCenter.x - dw / 2, pCenter.y + driftY - dh / 2, dw, dh);
+    ctx.restore();
+  }
+
   if (soulId === 'qishajian' || soulId === 'tiejian') {
     if (anim.target !== 'enemy') {
       ctx.restore();
       return;
     }
-    // 万剑归宗剑阵: spectral swords materialize in fan arc above caster, then streak into targets
+    // 万剑归宗剑阵: hand-painted flying swords materialize in fan arc above caster, then streak into targets
+    const swordImg = getMartialSoulImage(soulId);
     const swordCount = soulId === 'qishajian' ? (anim.isBurst ? 9 : 7) : 5;
     for (let i = 0; i < swordCount; i++) {
       const tgt = targetList[i % targetList.length];
@@ -210,62 +225,58 @@ function renderSoulSignatureVfx(
       const launchDelay = 0.14 + (i % 4) * 0.045;
       const flyT = (t - launchDelay) / 0.42;
 
+      const drawSwordBlade = (px: number, py: number, aim: number, scaleLen: number, alpha: number) => {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(aim + Math.PI * 0.5);
+        ctx.globalAlpha = alpha;
+        if (swordImg) {
+          ctx.globalCompositeOperation = 'source-over';
+          const dh = scaleLen;
+          const dw = dh * (swordImg.naturalWidth / Math.max(1, swordImg.naturalHeight));
+          ctx.drawImage(swordImg, -dw / 2, -dh / 2, dw, dh);
+        } else {
+          ctx.rotate(-Math.PI * 0.5);
+          ctx.fillStyle = '#e0f2fe';
+          ctx.strokeStyle = anim.isBurst ? '#fde047' : '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(scaleLen * 0.42, 0);
+          ctx.lineTo(-scaleLen * 0.18, -5);
+          ctx.lineTo(-scaleLen * 0.36, 0);
+          ctx.lineTo(-scaleLen * 0.18, 5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      };
+
       if (t < launchDelay) {
-        // Materializing radiant sword hilt in fan formation
         const appear = easeOutCubic(t / Math.max(0.05, launchDelay));
         const aim = Math.atan2(tgt.y - spawnY, tgt.x - spawnX);
-        ctx.save();
-        ctx.translate(spawnX, spawnY);
-        ctx.rotate(aim);
-        ctx.globalAlpha = appear * fade * 0.92;
-        ctx.fillStyle = '#e0f2fe';
-        ctx.strokeStyle = anim.isBurst ? '#fde047' : '#38bdf8';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(24 * appear, 0);
-        ctx.lineTo(-10 * appear, -5);
-        ctx.lineTo(-22 * appear, 0);
-        ctx.lineTo(-10 * appear, 5);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
+        drawSwordBlade(spawnX, spawnY, aim, 62 * appear * perScale, appear * fade * 0.92);
       } else if (flyT <= 1.18) {
         const p = easeOutCubic(Math.min(1, flyT));
         const curX = spawnX + (tgt.x - spawnX) * p;
         const curY = spawnY + (tgt.y - spawnY) * p;
         const aim = Math.atan2(tgt.y - spawnY, tgt.x - spawnX);
-        const tailLen = 96 * perScale;
+        const tailLen = 98 * perScale;
+        const bAlpha = (1 - Math.max(0, flyT - 0.72) / 0.46) * fade;
         ctx.save();
-        ctx.globalAlpha = (1 - Math.max(0, flyT - 0.72) / 0.46) * fade;
-        const tg = ctx.createLinearGradient(
-          curX - Math.cos(aim) * tailLen,
-          curY - Math.sin(aim) * tailLen,
-          curX,
-          curY
-        );
-        tg.addColorStop(0, 'rgba(56, 189, 248, 0)');
-        tg.addColorStop(0.6, anim.isBurst ? 'rgba(253, 224, 71, 0.85)' : 'rgba(56, 189, 248, 0.82)');
-        tg.addColorStop(1, '#ffffff');
-        ctx.strokeStyle = tg;
-        ctx.lineWidth = 5.5 * perScale;
+        ctx.globalAlpha = bAlpha;
+        ctx.strokeStyle = anim.isBurst ? '#fde047' : '#38bdf8';
+        ctx.lineWidth = 6 * perScale;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(curX - Math.cos(aim) * tailLen, curY - Math.sin(aim) * tailLen);
         ctx.lineTo(curX, curY);
         ctx.stroke();
-
-        ctx.translate(curX, curY);
-        ctx.rotate(aim);
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.moveTo(18 * perScale, 0);
-        ctx.lineTo(-6, -4.5);
-        ctx.lineTo(-14, 0);
-        ctx.lineTo(-6, 4.5);
-        ctx.closePath();
-        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.4 * perScale;
+        ctx.stroke();
         ctx.restore();
+        drawSwordBlade(curX, curY, aim, 72 * perScale, bAlpha);
       }
     }
     if (t > 0.32 && t < 0.82) {
@@ -851,8 +862,6 @@ export function renderBattleVfxAnim(
           ctx.globalAlpha = (1 - lt) * fade;
           ctx.globalCompositeOperation = 'lighter';
           ctx.fillStyle = anim.isBurst ? '#fde047' : anim.color;
-          ctx.shadowColor = anim.isBurst ? '#f59e0b' : anim.color;
-          ctx.shadowBlur = 18;
           ctx.beginPath();
           ctx.moveTo(-span * 0.5, 0);
           ctx.quadraticCurveTo(0, -thick - 18 * p, span * 0.5, 8 * p);
@@ -895,8 +904,6 @@ export function renderBattleVfxAnim(
           const headY = origin.y + uy * (dist * p + 26) + py * offset;
           const tailLen = (i === 2 ? 142 : 104) * perScale;
           ctx.strokeStyle = i === 2 ? '#ffffff' : anim.color;
-          ctx.shadowColor = anim.color;
-          ctx.shadowBlur = 16;
           ctx.lineWidth = (i === 2 ? 6.5 : 3.6) * perScale * (1 - lt * 0.42);
           ctx.lineCap = 'round';
           ctx.beginPath();
@@ -931,100 +938,104 @@ export function renderBattleVfxAnim(
         const hammerY = pos.y - 210 * (1 - easeInQuad(impactT)) - 12;
         const hw = 54 * perScale;
         const hh = 32 * perScale;
+        const hammerImg = getMartialSoulImage('haotianchui');
 
         ctx.save();
         ctx.translate(pos.x, hammerY);
         ctx.rotate(-0.46 + impactT * 0.58);
         ctx.globalAlpha = fade * 0.96;
-        ctx.shadowColor = anim.isBurst ? '#f59e0b' : '#ef4444';
-        ctx.shadowBlur = 24;
 
-        // Dragon-wrapped obsidian-gold shaft
-        const shaftG = ctx.createLinearGradient(-5.5, 0, 5.5, 0);
-        shaftG.addColorStop(0, '#1c1917');
-        shaftG.addColorStop(0.42, '#92400e');
-        shaftG.addColorStop(0.58, '#fde68a');
-        shaftG.addColorStop(1, '#1c1917');
-        ctx.fillStyle = shaftG;
-        ctx.fillRect(-5.5, -16, 11, 92);
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 1.6;
-        for (let ry = 4; ry <= 62; ry += 12) {
-          ctx.beginPath();
-          ctx.moveTo(-5.5, ry);
-          ctx.lineTo(5.5, ry + 5);
-          ctx.stroke();
-        }
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.arc(0, 79, 8, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Forged 3D beveled octagonal obsidian-steel warhammer head
-        const headG = ctx.createLinearGradient(-hw, -hh - 30, hw, hh - 30);
-        if (anim.isBurst) {
-          headG.addColorStop(0, '#475569');
-          headG.addColorStop(0.32, '#1e293b');
-          headG.addColorStop(0.68, '#78350f');
-          headG.addColorStop(1, '#f59e0b');
+        if (hammerImg) {
+          // Hand-painted Haotian Hammer fast path (1 GPU drawImage + crimson-gold glow sprite!)
+          const glowR = 88 * perScale;
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = fade * 0.45;
+          ctx.drawImage(getGlowSprite(anim.isBurst ? '#facc15' : '#ef4444'), -glowR, -glowR, glowR * 2, glowR * 2);
+          ctx.restore();
+          const dh = 186 * perScale;
+          const dw = dh * (hammerImg.naturalWidth / Math.max(1, hammerImg.naturalHeight));
+          ctx.drawImage(hammerImg, -dw * 0.5, -dh * 0.58, dw, dh);
+          drawJaggedBolt(ctx, -hw + 8, -hh - 16, hw - 8, hh - 38, 5, 7, t * 22, '#fde047', 2.4);
+          ctx.restore();
         } else {
+          // Vector fallback when image isn't ready
+          const shaftG = ctx.createLinearGradient(-5.5, 0, 5.5, 0);
+          shaftG.addColorStop(0, '#1c1917');
+          shaftG.addColorStop(0.42, '#92400e');
+          shaftG.addColorStop(0.58, '#fde68a');
+          shaftG.addColorStop(1, '#1c1917');
+          ctx.fillStyle = shaftG;
+          ctx.fillRect(-5.5, -16, 11, 92);
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 1.6;
+          for (let ry = 4; ry <= 62; ry += 12) {
+            ctx.beginPath();
+            ctx.moveTo(-5.5, ry);
+            ctx.lineTo(5.5, ry + 5);
+            ctx.stroke();
+          }
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(0, 79, 8, 0, Math.PI * 2);
+          ctx.stroke();
+
+          const headG = ctx.createLinearGradient(-hw, -hh - 30, hw, hh - 30);
           headG.addColorStop(0, '#475569');
           headG.addColorStop(0.35, '#1e293b');
           headG.addColorStop(0.7, '#0f172a');
-          headG.addColorStop(1, '#334155');
+          headG.addColorStop(1, anim.isBurst ? '#f59e0b' : '#334155');
+          ctx.fillStyle = headG;
+          ctx.strokeStyle = anim.isBurst ? '#fde047' : '#f87171';
+          ctx.lineWidth = 2.8;
+          ctx.beginPath();
+          ctx.moveTo(-hw * 0.82, -hh - 34);
+          ctx.lineTo(hw * 0.82, -hh - 34);
+          ctx.lineTo(hw, -hh * 0.45 - 34);
+          ctx.lineTo(hw, hh * 0.45 - 34);
+          ctx.lineTo(hw * 0.82, hh - 34);
+          ctx.lineTo(-hw * 0.82, hh - 34);
+          ctx.lineTo(-hw, hh * 0.45 - 34);
+          ctx.lineTo(-hw, -hh * 0.45 - 34);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.moveTo(-12, -hh - 34);
+          ctx.lineTo(0, -hh - 50);
+          ctx.lineTo(12, -hh - 34);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#b91c1c';
+          ctx.fillRect(-hw + 3, -hh * 0.65 - 34, 9, hh * 1.3);
+          ctx.fillRect(hw - 12, -hh * 0.65 - 34, 9, hh * 1.3);
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(-hw * 0.56, -hh - 33);
+          ctx.lineTo(-hw * 0.56, hh - 35);
+          ctx.moveTo(hw * 0.56, -hh - 33);
+          ctx.lineTo(hw * 0.56, hh - 35);
+          ctx.stroke();
+
+          ctx.fillStyle = '#ef4444';
+          ctx.beginPath();
+          ctx.arc(0, -34, 13 * perScale, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fffbeb';
+          ctx.beginPath();
+          ctx.moveTo(0, -47);
+          ctx.lineTo(11 * perScale, -34);
+          ctx.lineTo(0, -21);
+          ctx.lineTo(-11 * perScale, -34);
+          ctx.closePath();
+          ctx.fill();
+          drawJaggedBolt(ctx, -hw + 8, -hh - 22, hw - 8, hh - 46, 5, 7, t * 22, '#fde047', 2.2);
+          ctx.restore();
         }
-        ctx.fillStyle = headG;
-        ctx.strokeStyle = anim.isBurst ? '#fde047' : '#f87171';
-        ctx.lineWidth = 2.8;
-        ctx.beginPath();
-        ctx.moveTo(-hw * 0.82, -hh - 34);
-        ctx.lineTo(hw * 0.82, -hh - 34);
-        ctx.lineTo(hw, -hh * 0.45 - 34);
-        ctx.lineTo(hw, hh * 0.45 - 34);
-        ctx.lineTo(hw * 0.82, hh - 34);
-        ctx.lineTo(-hw * 0.82, hh - 34);
-        ctx.lineTo(-hw, hh * 0.45 - 34);
-        ctx.lineTo(-hw, -hh * 0.45 - 34);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        // Top crown ridge spike + endcap crimson flanges + gold bands
-        ctx.fillStyle = '#fde047';
-        ctx.beginPath();
-        ctx.moveTo(-12, -hh - 34);
-        ctx.lineTo(0, -hh - 50);
-        ctx.lineTo(12, -hh - 34);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#b91c1c';
-        ctx.fillRect(-hw + 3, -hh * 0.65 - 34, 9, hh * 1.3);
-        ctx.fillRect(hw - 12, -hh * 0.65 - 34, 9, hh * 1.3);
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(-hw * 0.56, -hh - 33);
-        ctx.lineTo(-hw * 0.56, hh - 35);
-        ctx.moveTo(hw * 0.56, -hh - 33);
-        ctx.lineTo(hw * 0.56, hh - 35);
-        ctx.stroke();
-
-        // Pulsing scarlet thunder-core diamond + lightning across hammerhead
-        ctx.fillStyle = '#ef4444';
-        ctx.beginPath();
-        ctx.arc(0, -34, 13 * perScale, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#fffbeb';
-        ctx.beginPath();
-        ctx.moveTo(0, -47);
-        ctx.lineTo(11 * perScale, -34);
-        ctx.lineTo(0, -21);
-        ctx.lineTo(-11 * perScale, -34);
-        ctx.closePath();
-        ctx.fill();
-        drawJaggedBolt(ctx, -hw + 8, -hh - 22, hw - 8, hh - 46, 5, 7, t * 22, '#fde047', 2.2);
-        ctx.restore();
 
         if (waveT > 0) {
           drawImpactStarburst(ctx, pos.x, pos.y + 42, 74 * perScale * (1 - waveT * 0.35), '#f97316', (1 - waveT) * fade, 10);
@@ -1055,8 +1066,6 @@ export function renderBattleVfxAnim(
         for (let i = 0; i < 6; i++) {
           const phase = (i * Math.PI * 2) / 6;
           ctx.strokeStyle = i % 2 === 0 ? '#e0f2fe' : anim.color;
-          ctx.shadowColor = anim.color;
-          ctx.shadowBlur = 14;
           ctx.lineWidth = (i % 2 === 0 ? 4.5 : 6.6) * perScale;
           ctx.lineCap = 'round';
           ctx.beginPath();
@@ -1083,8 +1092,6 @@ export function renderBattleVfxAnim(
           const mx = origin.x + (pos.x - origin.x) * mt;
           const my = origin.y + (pos.y - origin.y) * mt;
           ctx.strokeStyle = '#fde047';
-          ctx.shadowColor = '#f97316';
-          ctx.shadowBlur = 22;
           ctx.lineWidth = 12 * (1 - mt * 0.25);
           ctx.lineCap = 'round';
           ctx.beginPath();
@@ -1313,18 +1320,20 @@ export function renderBattleCutIn(
   }
   ctx.restore();
 
-  // Glowing top & bottom border accent lines
-  ctx.strokeStyle = accent;
-  ctx.shadowColor = isFusion ? '#f97316' : accent;
-  ctx.shadowBlur = isFusion || cutIn.isResonanceBurst ? 20 : 10;
-  ctx.lineWidth = isFusion || cutIn.isResonanceBurst ? 3.5 : 2.5;
+  // Glowing top & bottom border accent lines (2-pass unblurred glow!)
   ctx.beginPath();
   ctx.moveTo(0, bannerY);
   ctx.lineTo(viewportW * 0.92, bannerY);
   ctx.moveTo(0, bannerY + bannerH);
   ctx.lineTo(viewportW * 0.84, bannerY + bannerH);
+  ctx.strokeStyle = isFusion ? '#f97316' : accent;
+  ctx.globalAlpha = alpha * 0.35;
+  ctx.lineWidth = isFusion || cutIn.isResonanceBurst ? 8 : 6;
   ctx.stroke();
-  ctx.shadowBlur = 0;
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = isFusion || cutIn.isResonanceBurst ? 3.2 : 2.2;
+  ctx.stroke();
 
   // Portrait medallions clipped inside the banner left side
   let textX = 34;
@@ -1352,15 +1361,18 @@ export function renderBattleCutIn(
     ctx.restore();
 
     ctx.save();
-    ctx.strokeStyle = '#fef08a';
-    ctx.shadowColor = '#f97316';
-    ctx.shadowBlur = 14;
-    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(123, bannerY + 2);
     ctx.lineTo(112, bannerY + bannerH * 0.42);
     ctx.lineTo(119, bannerY + bannerH * 0.56);
     ctx.lineTo(107, bannerY + bannerH - 2);
+    ctx.strokeStyle = '#f97316';
+    ctx.globalAlpha = alpha * 0.45;
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 2.6;
     ctx.stroke();
     ctx.strokeStyle = accent;
     ctx.lineWidth = 2;
@@ -1398,11 +1410,13 @@ export function renderBattleCutIn(
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.strokeStyle = accent;
-    ctx.shadowColor = accent;
-    ctx.shadowBlur = 16;
-    ctx.lineWidth = 2.6;
+    ctx.globalAlpha = alpha * 0.35;
+    ctx.lineWidth = 7;
     ctx.beginPath();
     ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = 2.4;
     ctx.stroke();
     ctx.setLineDash([5, 4]);
     ctx.lineWidth = 1.4;

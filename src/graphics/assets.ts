@@ -36,6 +36,21 @@ const HERO_IDS: AvatarId[] = [
   'silver_girl',
 ];
 
+const MARTIAL_SOUL_PNG_SET = new Set<string>([
+  'haotianchui',
+  'qishajian',
+  'lanyincao',
+  'xiehuofenghuang',
+  'liuyizhitian',
+  'qibaoliulita',
+  'yaomeihu',
+  'bilinshehuang',
+  'youminglingmao',
+  'landianbawanglong',
+  'xiemoubaihu',
+  'tiejian',
+]);
+
 const CORE_NPC_IDS = new Set<string>([
   'npc_suyuntao',
   'npc_master_yu',
@@ -221,6 +236,18 @@ export function preloadGameAssets(): void {
   for (const url of new Set(Object.values(BEAST_IMAGE_MAP))) {
     loadAndCache(url);
   }
+  for (const soulId of MARTIAL_SOUL_PNG_SET) {
+    loadAndCache(getMartialSoulUrl(soulId));
+  }
+}
+
+export function getMartialSoulUrl(soulId: string): string {
+  return `./assets/donghua/souls/soul_${soulId}.png`;
+}
+
+export function getMartialSoulImage(soulId: string): HTMLImageElement | null {
+  if (!MARTIAL_SOUL_PNG_SET.has(soulId)) return null;
+  return getReadyImage(getMartialSoulUrl(soulId));
 }
 
 export function getBattleBgImage(key: BattleBgKey): HTMLImageElement | null {

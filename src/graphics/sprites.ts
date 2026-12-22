@@ -1,9 +1,31 @@
 import { AvatarId, Direction, SoulRing } from '../types';
 import { getRingHexColor } from '../systems/progression';
-import { getBeastSpriteImage, getHeroSpriteImage } from './assets';
+import { getBeastSpriteImage, getHeroSpriteImage, getMartialSoulImage } from './assets';
 
 const spriteCache = new Map<string, HTMLCanvasElement>();
 const battleHumanCache = new Map<string, HTMLCanvasElement>();
+const glowSpriteCache = new Map<string, HTMLCanvasElement>();
+
+/**
+ * Returns a cached 64x64 radial glow sprite for a given CSS color (zero shadowBlur cost!).
+ */
+export function getGlowSprite(color: string): HTMLCanvasElement {
+  const cached = glowSpriteCache.get(color);
+  if (cached) return cached;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const gctx = c.getContext('2d')!;
+  const grad = gctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, '#fffbeb');
+  grad.addColorStop(0.28, color);
+  grad.addColorStop(0.68, `${color}44`);
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  gctx.fillStyle = grad;
+  gctx.fillRect(0, 0, 64, 64);
+  glowSpriteCache.set(color, c);
+  return c;
+}
 
 export interface AvatarDef {
   id: AvatarId;
@@ -766,8 +788,7 @@ function drawFierceBeastEye(
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
-  ctx.shadowColor = glowColor;
-  ctx.shadowBlur = 10;
+  ctx.drawImage(getGlowSprite(glowColor), -11, -11, 22, 22);
   ctx.fillStyle = glowColor;
   ctx.beginPath();
   ctx.moveTo(-7, 0);
@@ -1454,22 +1475,23 @@ export function drawMartialSoulManifest(
     col: string,
     seed: number
   ) => {
-    ctx.save();
-    ctx.strokeStyle = col;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = 10;
-    ctx.lineWidth = 1.4;
+    const segs = 4;
     ctx.beginPath();
     ctx.moveTo(x1, y1);
-    const segs = 4;
     for (let i = 1; i < segs; i++) {
       const f = i / segs;
       const jitter = Math.sin(time * 28 + seed * 7.3 + i * 11.1) * 4.5;
       ctx.lineTo(x1 + (x2 - x1) * f + jitter, y1 + (y2 - y1) * f + Math.cos(time * 24 + i * 5) * 3);
     }
     ctx.lineTo(x2, y2);
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 3.2;
     ctx.stroke();
-    ctx.restore();
+    ctx.strokeStyle = '#fffbeb';
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
   };
 
   ctx.save();
@@ -1478,58 +1500,46 @@ export function drawMartialSoulManifest(
   ctx.globalAlpha = isPossessed || clampedSurge > 0.2 ? 0.98 : pulse;
 
   // Universal animated backdrop (kept within r<=28 so Character Modal preview never clips):
-  // 1) Subtle dark radial contrast backing so luminous souls pop over bright battle arenas
-  const backG = ctx.createRadialGradient(0, -2, 3, 0, -2, 26);
-  backG.addColorStop(0, 'rgba(8, 10, 22, 0.52)');
-  backG.addColorStop(0.62, 'rgba(8, 10, 22, 0.24)');
-  backG.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = backG;
+  // 1) Subtle dark contrast halo so luminous souls pop over bright arenas (cached sprite, zero shadowBlur!)
+  const glowImg = getGlowSprite(auraCol);
+  ctx.save();
+  ctx.fillStyle = 'rgba(8, 10, 22, 0.38)';
   ctx.beginPath();
-  ctx.arc(0, -2, 26, 0, Math.PI * 2);
+  ctx.arc(0, -2, 23, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 
-  // 2) Additive pulsing aura core + rotating Douluo octagonal rune seal
+  // 2) Single batched additive pass: cached radial aura + rune ring + wisps + orbital comets
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const glowR = Math.min(27.5, 22 + clampedSurge * 4.5 + Math.sin(time * 4) * 1.5);
-  const auraG = ctx.createRadialGradient(0, -2, 1.5, 0, -2, glowR);
-  auraG.addColorStop(0, '#fffbeb99');
-  auraG.addColorStop(0.32, `${auraCol}88`);
-  auraG.addColorStop(0.7, `${auraCol}2c`);
-  auraG.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = auraG;
-  ctx.beginPath();
-  ctx.arc(0, -2, glowR, 0, Math.PI * 2);
-  ctx.fill();
+  const glowR = Math.min(28, 22 + clampedSurge * 5 + Math.sin(time * 4) * 1.4);
+  ctx.globalAlpha = isPossessed ? 0.72 : 0.48;
+  ctx.drawImage(glowImg, -glowR, -2 - glowR, glowR * 2, glowR * 2);
 
-  // 6 rising additive spirit-flame wisps behind soul
-  for (let i = 0; i < 6; i++) {
-    const phase = (time * 0.9 + i * 0.166) % 1;
-    const baseX = (i - 2.5) * 6.5 + Math.sin(time * 3.1 + i * 1.4) * 2.5;
+  // 4 rising spirit-flame wisps behind soul
+  for (let i = 0; i < 4; i++) {
+    const phase = (time * 0.9 + i * 0.25) % 1;
+    const baseX = (i - 1.5) * 8 + Math.sin(time * 3.1 + i * 1.4) * 2.5;
     const wy0 = 15 - phase * 18;
     const wy1 = wy0 - 11 - phase * 6;
-    const wAlpha = Math.sin(phase * Math.PI) * (isPossessed ? 0.55 : 0.34);
-    ctx.save();
     ctx.strokeStyle = i % 2 === 0 ? auraCol : '#fef08a';
-    ctx.globalAlpha = wAlpha;
-    ctx.lineWidth = 2.1 * (1 - phase * 0.55);
+    ctx.globalAlpha = Math.sin(phase * Math.PI) * (isPossessed ? 0.55 : 0.32);
+    ctx.lineWidth = 2.0 * (1 - phase * 0.55);
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(baseX, wy0);
     ctx.quadraticCurveTo(baseX + Math.sin(time * 5 + i) * 4.5, (wy0 + wy1) * 0.5, baseX * 0.72, wy1);
     ctx.stroke();
-    ctx.restore();
   }
 
   // Surge burst rays & expanding shockwave halo
   if (clampedSurge > 0.15) {
-    ctx.save();
     ctx.strokeStyle = '#fef08a';
-    ctx.globalAlpha = clampedSurge * 0.82;
+    ctx.globalAlpha = clampedSurge * 0.78;
     ctx.lineWidth = 1.6;
     const beamR = Math.min(28, 19 + clampedSurge * 9);
-    for (let i = 0; i < 12; i++) {
-      const ba = time * 1.9 + (i * Math.PI) / 6;
+    for (let i = 0; i < 10; i++) {
+      const ba = time * 1.9 + (i * Math.PI) / 5;
       const innerR = i % 2 === 0 ? 11 : 14;
       ctx.beginPath();
       ctx.moveTo(Math.cos(ba) * innerR, -2 + Math.sin(ba) * innerR);
@@ -1537,11 +1547,10 @@ export function drawMartialSoulManifest(
       ctx.stroke();
     }
     ctx.strokeStyle = auraCol;
-    ctx.lineWidth = 2.2 * clampedSurge;
+    ctx.lineWidth = 2.1 * clampedSurge;
     ctx.beginPath();
     ctx.arc(0, -2, Math.min(27.5, 19 + clampedSurge * 8.5), 0, Math.PI * 2);
     ctx.stroke();
-    ctx.restore();
   }
 
   // Outer segmented arcane ring
@@ -1549,16 +1558,15 @@ export function drawMartialSoulManifest(
   ctx.translate(0, -2);
   ctx.rotate(time * 0.85);
   ctx.strokeStyle = auraCol;
-  ctx.globalAlpha = isPossessed ? 0.82 : 0.5;
+  ctx.globalAlpha = isPossessed ? 0.8 : 0.48;
   ctx.lineWidth = 1.25;
   ctx.setLineDash([6, 4]);
   ctx.beginPath();
   ctx.arc(0, 0, 21.5 + Math.sin(time * 3) * 1.0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
-  // 4 cardinal diamond rune glyphs
   ctx.fillStyle = '#fffbeb';
-  ctx.globalAlpha = isPossessed ? 0.85 : 0.55;
+  ctx.globalAlpha = isPossessed ? 0.82 : 0.52;
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2;
     const gx = Math.cos(a) * 21.5;
@@ -1573,12 +1581,12 @@ export function drawMartialSoulManifest(
   }
   ctx.restore();
 
-  // Inner counter-rotating Douluo octagonal rune seal (two overlapped squares)
+  // Inner counter-rotating Douluo octagonal rune seal
   ctx.save();
   ctx.translate(0, -2);
   ctx.rotate(-time * 1.25);
   ctx.strokeStyle = '#fef08a';
-  ctx.globalAlpha = isPossessed ? 0.58 : 0.3;
+  ctx.globalAlpha = isPossessed ? 0.55 : 0.28;
   ctx.lineWidth = 0.85;
   for (let sq = 0; sq < 2; sq++) {
     const rot = (sq * Math.PI) / 4;
@@ -1595,37 +1603,48 @@ export function drawMartialSoulManifest(
   }
   ctx.restore();
 
-  // 6 orbital comet motes with tapered arc tails
-  for (let i = 0; i < 6; i++) {
+  // 4 orbital comet motes with tapered arc tails
+  for (let i = 0; i < 4; i++) {
     const dir = i % 2 === 0 ? 1 : -1;
-    const a = time * dir * 2.5 + (i * Math.PI) / 3;
+    const a = time * dir * 2.5 + (i * Math.PI) / 2;
     const rx = i % 2 === 0 ? 20 : 15;
     const ry = i % 2 === 0 ? 12.5 : 10;
-    const tailLen = 0.42;
-    ctx.save();
     ctx.strokeStyle = i % 2 === 0 ? '#ffffff' : auraCol;
-    ctx.globalAlpha = isPossessed ? 0.8 : 0.52;
-    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = isPossessed ? 0.78 : 0.5;
+    ctx.lineWidth = 1.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    for (let s = 0; s <= 5; s++) {
-      const sa = a - dir * (tailLen * (1 - s / 5));
-      const sx = Math.cos(sa) * rx;
-      const sy = -2 + Math.sin(sa) * ry;
-      if (s === 0) ctx.moveTo(sx, sy);
-      else ctx.lineTo(sx, sy);
-    }
+    ctx.arc(0, -2, rx, a - dir * 0.36, a, dir < 0);
     ctx.stroke();
     ctx.fillStyle = '#fffbeb';
     ctx.beginPath();
-    ctx.arc(Math.cos(a) * rx, -2 + Math.sin(a) * ry, 1.55 + clampedSurge * 0.5, 0, Math.PI * 2);
+    ctx.arc(Math.cos(a) * rx, -2 + Math.sin(a) * ry, 1.5 + clampedSurge * 0.45, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
   ctx.restore();
 
-  ctx.shadowBlur = isPossessed || clampedSurge > 0.2 ? 20 : 12;
-  ctx.shadowColor = auraCol;
+  // Hand-painted Xuanhuan PNG fast path (1 GPU drawImage call instead of 80+ vector paths!)
+  const soulImg = getMartialSoulImage(soulId);
+  if (soulImg) {
+    const maxBox = 48;
+    const iw = Math.max(1, soulImg.naturalWidth);
+    const ih = Math.max(1, soulImg.naturalHeight);
+    const fit = Math.min(maxBox / iw, maxBox / ih);
+    const dw = iw * fit;
+    const dh = ih * fit;
+    ctx.save();
+    ctx.rotate(Math.sin(time * 2.1) * 0.045 - clampedSurge * 0.14);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(soulImg, -dw / 2, -2 - dh / 2, dw, dh);
+    if (clampedSurge > 0.25) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = clampedSurge * 0.34;
+      ctx.drawImage(glowImg, -22, -24, 44, 44);
+    }
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
 
   if (soulId === 'haotianchui') {
     // 昊天锤: dynamic forged 3D beveled obsidian-steel warhammer + crimson thunder core + crackling arcs
@@ -1716,8 +1735,6 @@ export function drawMartialSoulManifest(
 
     const corePulse = 1 + Math.sin(time * 8) * 0.18 + clampedSurge * 0.35;
     ctx.fillStyle = '#ef4444';
-    ctx.shadowColor = '#f97316';
-    ctx.shadowBlur = 14;
     ctx.beginPath();
     ctx.arc(0, -12.2, 4.4 * corePulse, 0, Math.PI * 2);
     ctx.fill();
@@ -2172,8 +2189,6 @@ export function drawMartialSoulManifest(
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = '#0ea5e9';
-    ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 12;
     for (const side of [-1, 1]) {
       ctx.beginPath();
       ctx.ellipse(side * 5.2, -1, 3.4, 1.8, side * -0.25, 0, Math.PI * 2);
@@ -2722,20 +2737,14 @@ export function drawMartialSoulTrueBodyPhantom(
   const clampedAlpha = Math.max(0, Math.min(0.95, alpha));
 
   ctx.save();
-  // Tall upward-billowing spirit-flame pillar behind phantom (soft so hero & blade stay crisp)
+  // Tall soft cached glow pillar + unblurred 3D perspective summoning ring (zero shadowBlur!)
+  const glowImg = getGlowSprite(auraCol);
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = clampedAlpha * 0.24;
-  const pW = 64 + scale * 12;
-  const pH = 186 + scale * 20;
-  const pillarG = ctx.createLinearGradient(cx, cy + 126, cx, cy - pH * 0.55);
-  pillarG.addColorStop(0, `${auraCol}88`);
-  pillarG.addColorStop(0.55, `${auraCol}28`);
-  pillarG.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = pillarG;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy + 28, pW * 0.5, pH * 0.58, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.globalAlpha = clampedAlpha * 0.36;
+  const pW = 140 + scale * 32;
+  const pH = 220 + scale * 30;
+  ctx.drawImage(glowImg, cx - pW / 2, cy - pH * 0.48, pW, pH);
 
   // Tilted 3D perspective summoning rune array at phantom base
   ctx.save();
@@ -2743,13 +2752,14 @@ export function drawMartialSoulTrueBodyPhantom(
   ctx.scale(1, 0.3);
   ctx.rotate(time * 0.85);
   ctx.strokeStyle = auraCol;
-  ctx.lineWidth = 3;
-  ctx.globalAlpha = clampedAlpha * 0.68;
+  ctx.lineWidth = 4.5;
+  ctx.globalAlpha = clampedAlpha * 0.4;
   ctx.beginPath();
   ctx.arc(0, 0, 74 + Math.sin(time * 4) * 5, 0, Math.PI * 2);
   ctx.stroke();
   ctx.strokeStyle = '#fef08a';
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 1.8;
+  ctx.globalAlpha = clampedAlpha * 0.72;
   ctx.setLineDash([12, 8]);
   ctx.beginPath();
   ctx.arc(0, 0, 58, 0, Math.PI * 2);
@@ -2758,9 +2768,22 @@ export function drawMartialSoulTrueBodyPhantom(
   ctx.restore();
   ctx.restore();
 
-  // Towering translucent martial soul silhouette (source-over keeps forged bevels crisp!)
-  ctx.globalAlpha = clampedAlpha * 0.62;
-  drawMartialSoulManifest(ctx, soulId, cx, cy, time * 1.15, true, scale, Math.min(0.65, clampedAlpha * 0.65));
+  // Towering hand-painted Martial Soul True-Body Phantom (1 fast GPU drawImage call!)
+  const soulImg = getMartialSoulImage(soulId);
+  if (soulImg) {
+    const maxBox = scale * 58;
+    const iw = Math.max(1, soulImg.naturalWidth);
+    const ih = Math.max(1, soulImg.naturalHeight);
+    const fit = Math.min(maxBox / iw, maxBox / ih);
+    const dw = iw * fit;
+    const dh = ih * fit;
+    const bob = Math.sin(time * 2.2) * 5;
+    ctx.globalAlpha = clampedAlpha * 0.56;
+    ctx.drawImage(soulImg, cx - dw / 2, cy - dh / 2 + bob, dw, dh);
+  } else {
+    ctx.globalAlpha = clampedAlpha * 0.58;
+    drawMartialSoulManifest(ctx, soulId, cx, cy, time * 1.15, true, scale, Math.min(0.6, clampedAlpha * 0.6));
+  }
   ctx.restore();
 }
 
@@ -2829,11 +2852,13 @@ export function drawAvatarPreview(
     const hex = getRingHexColor(ring.color);
     ctx.save();
     ctx.strokeStyle = hex;
-    ctx.shadowColor = hex;
-    ctx.shadowBlur = 8;
-    ctx.lineWidth = 2.2;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.ellipse(w * 0.5, ry, w * 0.36, h * 0.075, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = 2;
     ctx.stroke();
     ctx.restore();
   });

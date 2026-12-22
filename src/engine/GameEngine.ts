@@ -2974,8 +2974,6 @@ export class GameEngine {
   }
 
   public render(ctx: CanvasRenderingContext2D): void {
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
     if (this.mode === 'battle' && this.battle) {
       this.renderBattleScene(ctx, this.battle);
       return;
@@ -3787,16 +3785,20 @@ export class GameEngine {
       ctx.ellipse(ex, egy + (isDying ? (1 - fadeAlpha) * 26 : 0), Math.round(52 * slot.scale), Math.round(12 * slot.scale), 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Focused golden ground ring
+      // Focused golden ground ring (2-pass unblurred glow!)
       if (isFocused) {
         const fPulse = 1 + Math.sin(this.animTime * 6) * 0.08;
+        const frx = Math.round(56 * slot.scale * fPulse);
+        const fry = Math.round(13 * slot.scale * fPulse);
         ctx.save();
         ctx.strokeStyle = '#fde047';
-        ctx.shadowColor = '#facc15';
-        ctx.shadowBlur = 12;
-        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.ellipse(ex, egy, Math.round(56 * slot.scale * fPulse), Math.round(13 * slot.scale * fPulse), 0, 0, Math.PI * 2);
+        ctx.ellipse(ex, egy, frx, fry, 0, 0, Math.PI * 2);
+        ctx.globalAlpha = fadeAlpha * 0.35;
+        ctx.lineWidth = 6.5;
+        ctx.stroke();
+        ctx.globalAlpha = fadeAlpha * 0.95;
+        ctx.lineWidth = 2.2;
         ctx.stroke();
         ctx.restore();
       }
@@ -3805,17 +3807,19 @@ export class GameEngine {
       if (isVuln) {
         ctx.save();
         ctx.strokeStyle = '#e879f9';
-        ctx.shadowColor = '#f0abfc';
-        ctx.shadowBlur = 16;
-        ctx.lineWidth = 2.8;
-        ctx.globalAlpha = fadeAlpha * (0.72 + Math.sin(this.animTime * 9) * 0.25);
+        const va = fadeAlpha * (0.72 + Math.sin(this.animTime * 9) * 0.25);
         ctx.beginPath();
         ctx.ellipse(ex, egy, Math.round(62 * slot.scale), Math.round(16 * slot.scale), 0, 0, Math.PI * 2);
+        ctx.globalAlpha = va * 0.38;
+        ctx.lineWidth = 8;
+        ctx.stroke();
+        ctx.globalAlpha = va;
+        ctx.lineWidth = 2.6;
         ctx.stroke();
         ctx.restore();
       }
 
-      // Enemy Soul Rings
+      // Enemy Soul Rings (2-pass unblurred glow!)
       if (enemy.def.isHuman && enemy.def.fixedRings) {
         const rStep = enemy.def.fixedRings.length > 5 ? 10 : 14;
         enemy.def.fixedRings.forEach((ringColor, rIdx) => {
@@ -3823,24 +3827,26 @@ export class GameEngine {
           const hex = getRingHexColor(ringColor);
           ctx.save();
           ctx.strokeStyle = hex;
-          ctx.shadowColor = hex;
-          ctx.shadowBlur = 10;
-          ctx.lineWidth = 2.4;
-          ctx.globalAlpha = fadeAlpha * 0.85;
           ctx.beginPath();
           ctx.ellipse(ex, orbitY, Math.round(50 * slot.scale), Math.round(11 * slot.scale), 0, 0, Math.PI * 2);
+          ctx.globalAlpha = fadeAlpha * 0.3;
+          ctx.lineWidth = 6;
+          ctx.stroke();
+          ctx.globalAlpha = fadeAlpha * 0.88;
+          ctx.lineWidth = 2.2;
           ctx.stroke();
           ctx.restore();
         });
       } else {
         ctx.save();
         ctx.strokeStyle = eRingHex;
-        ctx.shadowColor = eRingHex;
-        ctx.shadowBlur = 12;
-        ctx.lineWidth = 2.6;
-        ctx.globalAlpha = fadeAlpha * 0.72;
         ctx.beginPath();
         ctx.ellipse(ex, egy - 10, Math.round(58 * slot.scale), Math.round(13 * slot.scale), 0, 0, Math.PI * 2);
+        ctx.globalAlpha = fadeAlpha * 0.28;
+        ctx.lineWidth = 7;
+        ctx.stroke();
+        ctx.globalAlpha = fadeAlpha * 0.78;
+        ctx.lineWidth = 2.4;
         ctx.stroke();
         ctx.restore();
       }
@@ -4039,24 +4045,27 @@ export class GameEngine {
         if (hasPossess && soul) {
           ctx.save();
           ctx.strokeStyle = soul.color;
-          ctx.shadowColor = soul.color;
-          ctx.shadowBlur = 18;
-          ctx.lineWidth = 3;
-          ctx.globalAlpha = 0.72 + Math.sin(this.animTime * 8) * 0.22;
+          const pa = 0.65 + Math.sin(this.animTime * 8) * 0.2;
           ctx.beginPath();
           ctx.ellipse(playerX, playerGroundY - 76, 58, 82, 0, 0, Math.PI * 2);
+          ctx.globalAlpha = pa * 0.35;
+          ctx.lineWidth = 8.5;
+          ctx.stroke();
+          ctx.globalAlpha = pa;
+          ctx.lineWidth = 2.8;
           ctx.stroke();
           ctx.restore();
         }
         if (hasGuard) {
           ctx.save();
           ctx.strokeStyle = '#38bdf8';
-          ctx.shadowColor = '#38bdf8';
-          ctx.shadowBlur = 14;
-          ctx.lineWidth = 3.2;
-          ctx.globalAlpha = 0.8;
           ctx.beginPath();
           ctx.ellipse(playerX, playerGroundY - 72, 52, 76, 0, 0, Math.PI * 2);
+          ctx.globalAlpha = 0.3;
+          ctx.lineWidth = 8;
+          ctx.stroke();
+          ctx.globalAlpha = 0.85;
+          ctx.lineWidth = 2.8;
           ctx.stroke();
           ctx.restore();
         }
@@ -4184,10 +4193,8 @@ export class GameEngine {
           ctx.stroke();
           ctx.restore();
 
-          // Crisp colored core ring
+          // Crisp colored core ring (zero shadowBlur!)
           ctx.strokeStyle = hex;
-          ctx.shadowColor = hex;
-          ctx.shadowBlur = isFlashing ? 22 : 10;
           ctx.lineWidth = isFlashing ? 4.8 : 2.6;
           ctx.globalAlpha = isFlashing ? 1 : 0.92;
           ctx.beginPath();
@@ -4195,7 +4202,6 @@ export class GameEngine {
           ctx.stroke();
 
           // Inner white specular highlight arc
-          ctx.shadowBlur = 0;
           ctx.strokeStyle = 'rgba(255, 251, 235, 0.78)';
           ctx.lineWidth = isFlashing ? 2 : 1.1;
           ctx.beginPath();
