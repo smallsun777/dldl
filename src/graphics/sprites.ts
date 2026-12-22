@@ -1413,214 +1413,889 @@ export function drawMartialSoulManifest(
   cy: number,
   time: number,
   isPossessed: boolean,
-  scale = 1
+  scale = 1,
+  surge = 0
 ): void {
   if (!soulId) return;
-  const bob = Math.sin(time * 3.0) * 3 * scale;
-  const pulse = 0.8 + Math.sin(time * 4.8) * 0.16;
+  const clampedSurge = Math.max(0, Math.min(1, surge));
+  const bob = Math.sin(time * 2.8) * 3.2 * scale;
+  const effScale = scale * (1 + clampedSurge * 0.34);
+  const pulse = 0.86 + Math.sin(time * 4.4) * 0.12;
+
+  const soulColorMap: Record<string, string> = {
+    haotianchui: '#ef4444',
+    lanyincao: '#38bdf8',
+    tiejian: '#cbd5e1',
+    qishajian: '#7dd3fc',
+    qibaoliulita: '#facc15',
+    xiehuofenghuang: '#f97316',
+    liuyizhitian: '#fde047',
+    xiemoubaihu: '#e2e8f0',
+    youminglingmao: '#a855f7',
+    yaomeihu: '#f43f5e',
+    rougutu: '#f472b6',
+    landianbawanglong: '#38bdf8',
+    bilinshehuang: '#22c55e',
+    haitang: '#f9a8d4',
+    panlonggun: '#eab308',
+    pojunqiang: '#38bdf8',
+    xiangchang: '#fb923c',
+    xingchenluopan: '#818cf8',
+    xuanshuangren: '#67e8f9',
+    xuanwugui: '#2dd4bf',
+  };
+  const auraCol = soulColorMap[soulId] ?? '#fde047';
+
+  const drawLightningArc = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    col: string,
+    seed: number
+  ) => {
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    const segs = 4;
+    for (let i = 1; i < segs; i++) {
+      const f = i / segs;
+      const jitter = Math.sin(time * 28 + seed * 7.3 + i * 11.1) * 4.5;
+      ctx.lineTo(x1 + (x2 - x1) * f + jitter, y1 + (y2 - y1) * f + Math.cos(time * 24 + i * 5) * 3);
+    }
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.restore();
+  };
 
   ctx.save();
   ctx.translate(cx, cy + bob);
-  ctx.scale(scale, scale);
-  ctx.globalAlpha = isPossessed ? 0.98 : pulse;
-  ctx.shadowBlur = isPossessed ? 20 : 12;
-  ctx.shadowColor = '#fde047';
+  ctx.scale(effScale, effScale);
+  ctx.globalAlpha = isPossessed || clampedSurge > 0.2 ? 0.98 : pulse;
 
-  const r = (dx: number, dy: number, w: number, h: number, col: string, rad = 1.5) => {
-    ctx.fillStyle = col;
+  // Universal animated backdrop: pulsing radial glow + rotating arcane halo + spiraling motes
+  const glowR = 26 + clampedSurge * 10 + Math.sin(time * 4) * 3;
+  const auraG = ctx.createRadialGradient(0, -2, 2, 0, -2, glowR);
+  auraG.addColorStop(0, `${auraCol}66`);
+  auraG.addColorStop(0.55, `${auraCol}22`);
+  auraG.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = auraG;
+  ctx.beginPath();
+  ctx.arc(0, -2, glowR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.rotate(time * 0.95);
+  ctx.strokeStyle = auraCol;
+  ctx.globalAlpha = isPossessed ? 0.72 : 0.42;
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.arc(0, -2, 21 + Math.sin(time * 3) * 1.5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  for (let i = 0; i < 4; i++) {
+    const a = time * 2.8 + (i * Math.PI) / 2;
+    const mx = Math.cos(a) * (17 + Math.sin(time * 2 + i) * 3);
+    const my = -2 + Math.sin(a) * 12;
+    ctx.fillStyle = i % 2 === 0 ? '#ffffff' : auraCol;
     ctx.beginPath();
-    ctx.roundRect(dx, dy, w, h, rad);
+    ctx.arc(mx, my, 1.35 + clampedSurge * 0.6, 0, Math.PI * 2);
     ctx.fill();
-  };
+  }
+
+  ctx.shadowBlur = isPossessed || clampedSurge > 0.2 ? 20 : 12;
+  ctx.shadowColor = auraCol;
 
   if (soulId === 'haotianchui') {
+    // 昊天锤: dynamic forged 3D beveled obsidian-steel warhammer + crimson thunder core + crackling arcs
+    ctx.save();
+    ctx.rotate(-0.22 + Math.sin(time * 2.5) * 0.08 - clampedSurge * 0.45);
     ctx.shadowColor = '#ef4444';
-    r(-2, -2, 4, 24, '#78350f', 1.5);
-    r(-12, -16, 24, 13, '#0f172a', 2);
-    r(-10, -14, 20, 9, '#334155', 1.5);
-    r(-10, -10, 20, 2.5, '#facc15', 1);
-  } else if (soulId === 'lanyincao') {
-    ctx.shadowColor = '#38bdf8';
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
-    for (const ox of [-6, 0, 6]) {
+
+    // Swaying crimson tassel from pommel
+    const sway = Math.sin(time * 5.2) * 5;
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 22);
+    ctx.quadraticCurveTo(sway * 0.5, 28, sway, 33);
+    ctx.stroke();
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(sway, 33, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dragon-wrapped obsidian-gold handle
+    const shaftG = ctx.createLinearGradient(-2.8, -6, 2.8, 22);
+    shaftG.addColorStop(0, '#451a03');
+    shaftG.addColorStop(0.5, '#92400e');
+    shaftG.addColorStop(1, '#1c1917');
+    ctx.fillStyle = shaftG;
+    ctx.beginPath();
+    ctx.roundRect(-2.6, -6, 5.2, 27, 1.5);
+    ctx.fill();
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1;
+    for (let ry = 1; ry <= 16; ry += 5) {
       ctx.beginPath();
-      ctx.moveTo(ox, 15);
-      ctx.bezierCurveTo(ox * 2.2, 2, -ox * 1.4, -8, ox * 1.5, -16 + Math.abs(ox));
+      ctx.moveTo(-2.6, ry);
+      ctx.lineTo(2.6, ry + 2.2);
       ctx.stroke();
     }
-    ctx.fillStyle = '#bae6fd';
+    // Pommel ring
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(0, -14, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (soulId === 'tiejian' || soulId === 'qishajian') {
-    ctx.shadowColor = '#7dd3fc';
-    ctx.fillStyle = soulId === 'qishajian' ? '#bae6fd' : '#e2e8f0';
+    ctx.arc(0, 21.5, 3, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Forged 3D beveled octagonal obsidian-steel hammerhead
+    const headG = ctx.createLinearGradient(-17, -21, 17, -3);
+    headG.addColorStop(0, '#475569');
+    headG.addColorStop(0.32, '#1e293b');
+    headG.addColorStop(0.68, '#0f172a');
+    headG.addColorStop(1, '#334155');
+    ctx.fillStyle = headG;
+    ctx.strokeStyle = '#f87171';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(0, -26);
-    ctx.lineTo(4, -18);
-    ctx.lineTo(3, 6);
-    ctx.lineTo(-3, 6);
-    ctx.lineTo(-4, -18);
+    ctx.moveTo(-13.5, -20.5);
+    ctx.lineTo(13.5, -20.5);
+    ctx.lineTo(17.5, -16);
+    ctx.lineTo(17.5, -8.5);
+    ctx.lineTo(13.5, -4);
+    ctx.lineTo(-13.5, -4);
+    ctx.lineTo(-17.5, -8.5);
+    ctx.lineTo(-17.5, -16);
     ctx.closePath();
     ctx.fill();
-    r(-1, -24, 2, 28, '#ffffff', 1);
-    r(-8, 5, 16, 3, '#facc15', 1);
-    r(-1.8, 8, 3.6, 8, '#475569', 1);
-  } else if (soulId === 'qibaoliulita') {
-    ctx.shadowColor = '#facc15';
-    r(-10, 8, 20, 5, '#f59e0b', 1.5);
-    r(-8, 3, 16, 5, '#38bdf8', 1.5);
-    r(-6.5, -2, 13, 5, '#facc15', 1.5);
-    r(-5, -7, 10, 5, '#7dd3fc', 1.5);
-    r(-3, -12, 6, 5, '#fef08a', 1.5);
-    r(-1, -18, 2, 6, '#ffffff', 1);
-  } else if (soulId === 'xiehuofenghuang') {
+    ctx.stroke();
+
+    // Top crown ridge spike + endcap flanges
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(-4, -20.5);
+    ctx.lineTo(0, -26);
+    ctx.lineTo(4, -20.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#b91c1c';
+    ctx.fillRect(-16.5, -16.5, 2.8, 8.5);
+    ctx.fillRect(13.7, -16.5, 2.8, 8.5);
+
+    // Engraved crimson-gold trim bands & pulsing scarlet thunder-core rune
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-9.5, -20);
+    ctx.lineTo(-9.5, -4.5);
+    ctx.moveTo(9.5, -20);
+    ctx.lineTo(9.5, -4.5);
+    ctx.stroke();
+
+    const corePulse = 1 + Math.sin(time * 8) * 0.18 + clampedSurge * 0.35;
+    ctx.fillStyle = '#ef4444';
     ctx.shadowColor = '#f97316';
-    ctx.fillStyle = '#f97316';
+    ctx.shadowBlur = 14;
     ctx.beginPath();
-    ctx.moveTo(0, -14);
-    ctx.lineTo(-18, -10);
-    ctx.lineTo(-8, 4);
-    ctx.lineTo(0, 12);
-    ctx.lineTo(8, 4);
-    ctx.lineTo(18, -10);
+    ctx.arc(0, -12.2, 4.4 * corePulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.moveTo(0, -15.5);
+    ctx.lineTo(3.2, -12.2);
+    ctx.lineTo(0, -8.9);
+    ctx.lineTo(-3.2, -12.2);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#fde047';
-    ctx.beginPath();
-    ctx.arc(0, -3, 5.5, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (soulId === 'liuyizhitian') {
-    ctx.shadowColor = '#fde047';
-    ctx.fillStyle = '#fde047';
-    for (const [dy, len] of [
-      [-10, 18],
-      [-3, 21],
-      [4, 15],
-    ]) {
+
+    // 2 live crackling red-gold lightning arcs across the hammerhead!
+    drawLightningArc(-16, -18, 16, -7, '#fde047', 1);
+    drawLightningArc(-15, -6, 15, -19, '#f87171', 2.7);
+    ctx.restore();
+  } else if (soulId === 'lanyincao') {
+    // 蓝银草: 5 swaying sinuous vines + golden veins + leaves + Emperor crown flower
+    ctx.shadowColor = '#38bdf8';
+    for (let i = -2; i <= 2; i++) {
+      const sway = Math.sin(time * 3.1 + i * 1.1) * 4.5;
+      const baseX = i * 4.2;
+      const tipX = baseX * 1.9 + sway;
+      const tipY = -20 + Math.abs(i) * 3.5;
+      ctx.strokeStyle = i === 0 ? '#7dd3fc' : '#0ea5e9';
+      ctx.lineWidth = i === 0 ? 2.6 : 1.9;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-3, dy);
-      ctx.lineTo(-len, dy - 6);
-      ctx.lineTo(-len + 5, dy + 3);
-      ctx.closePath();
-      ctx.moveTo(3, dy);
-      ctx.lineTo(len, dy - 6);
-      ctx.lineTo(len - 5, dy + 3);
-      ctx.closePath();
+      ctx.moveTo(baseX, 16);
+      ctx.bezierCurveTo(baseX - sway * 0.6, 5, tipX * 0.5, -8, tipX, tipY);
+      ctx.stroke();
+      // Golden inner vein highlight
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
+    // Unfurling azure leaves
+    ctx.fillStyle = '#38bdf8';
+    for (const [lx, ly, ang] of [
+      [-9, 2, -0.7],
+      [9, 1, 0.7],
+      [-6, -7, -0.5],
+      [7, -8, 0.5],
+    ]) {
+      ctx.save();
+      ctx.translate(lx + Math.sin(time * 3 + lx) * 1.5, ly);
+      ctx.rotate(ang + Math.sin(time * 2.6) * 0.14);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 5.2, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    // Glowing Blue Silver Emperor Crown blossom
+    const fx = Math.sin(time * 3.1) * 4.5;
+    for (let p = 0; p < 5; p++) {
+      const a = time * 1.2 + (p * Math.PI * 2) / 5;
+      ctx.fillStyle = '#bae6fd';
+      ctx.beginPath();
+      ctx.ellipse(fx + Math.cos(a) * 4.2, -19 + Math.sin(a) * 3.6, 3.4, 1.8, a, 0, Math.PI * 2);
       ctx.fill();
     }
-    r(-1.5, -20, 3, 28, '#ffffff', 1);
-    r(-7, 4, 14, 2.5, '#f59e0b', 1);
-  } else if (soulId === 'xiemoubaihu' || soulId === 'youminglingmao' || soulId === 'yaomeihu') {
-    const col =
-      soulId === 'xiemoubaihu' ? '#f8fafc' : soulId === 'youminglingmao' ? '#7e22ce' : '#f43f5e';
-    const eye =
-      soulId === 'xiemoubaihu' ? '#0ea5e9' : soulId === 'youminglingmao' ? '#e879f9' : '#fde047';
-    ctx.shadowColor = col;
-    ctx.fillStyle = col;
+    ctx.fillStyle = '#fef08a';
     ctx.beginPath();
-    ctx.moveTo(0, -12);
-    ctx.lineTo(10, -16);
-    ctx.lineTo(12, 0);
-    ctx.lineTo(0, 10);
-    ctx.lineTo(-12, 0);
-    ctx.lineTo(-10, -16);
+    ctx.arc(fx, -19, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (soulId === 'tiejian' || soulId === 'qishajian') {
+    // 七杀剑 / 铁剑: faceted crystal-steel blade + sweeping glint + winged crossguard + orbiting sword-qi
+    const isQisha = soulId === 'qishajian';
+    if (isQisha) {
+      for (let i = 0; i < 3; i++) {
+        const a = time * 2.6 + (i * Math.PI * 2) / 3;
+        const ox = Math.cos(a) * 16;
+        const oy = -4 + Math.sin(a) * 6;
+        ctx.save();
+        ctx.translate(ox, oy);
+        ctx.rotate(Math.cos(a) * 0.25);
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = '#7dd3fc';
+        ctx.beginPath();
+        ctx.moveTo(0, -11);
+        ctx.lineTo(1.8, -4);
+        ctx.lineTo(0, 7);
+        ctx.lineTo(-1.8, -4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.save();
+    ctx.rotate(Math.sin(time * 2.2) * 0.06 - clampedSurge * 0.35);
+    const blG = ctx.createLinearGradient(-4, -28, 4, 8);
+    blG.addColorStop(0, '#ffffff');
+    blG.addColorStop(0.45, isQisha ? '#7dd3fc' : '#cbd5e1');
+    blG.addColorStop(1, isQisha ? '#0369a1' : '#475569');
+    ctx.fillStyle = blG;
+    ctx.beginPath();
+    ctx.moveTo(0, -28);
+    ctx.lineTo(4.2, -18);
+    ctx.lineTo(3.2, 6);
+    ctx.lineTo(-3.2, 6);
+    ctx.lineTo(-4.2, -18);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = eye;
+    // Sweeping light glint along blade
+    const glintY = -26 + ((time * 36) % 34);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillRect(-2.4, glintY, 4.8, 2.4);
+    // Winged golden crossguard + pommel jewel
+    ctx.fillStyle = '#facc15';
     ctx.beginPath();
-    ctx.ellipse(-4, -2, 2.6, 1.4, 0.25, 0, Math.PI * 2);
-    ctx.ellipse(4, -2, 2.6, 1.4, -0.25, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (soulId === 'rougutu') {
-    ctx.shadowColor = '#f472b6';
-    ctx.fillStyle = '#fbcfe8';
-    ctx.beginPath();
-    ctx.ellipse(-4, -12, 2.5, 9, -0.2, 0, Math.PI * 2);
-    ctx.ellipse(4, -12, 2.5, 9, 0.2, 0, Math.PI * 2);
-    ctx.ellipse(0, 1, 7, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (soulId === 'landianbawanglong' || soulId === 'bilinshehuang') {
-    const col = soulId === 'landianbawanglong' ? '#38bdf8' : '#22c55e';
-    ctx.shadowColor = col;
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.moveTo(-12, -8);
-    ctx.lineTo(0, -16);
-    ctx.lineTo(12, -8);
+    ctx.moveTo(-11, 2);
+    ctx.lineTo(-4, 5);
+    ctx.lineTo(4, 5);
+    ctx.lineTo(11, 2);
     ctx.lineTo(8, 8);
-    ctx.lineTo(0, 12);
     ctx.lineTo(-8, 8);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#fde047';
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-1.8, 8, 3.6, 11);
+    ctx.fillStyle = isQisha ? '#38bdf8' : '#facc15';
     ctx.beginPath();
-    ctx.arc(-4, -3, 2, 0, Math.PI * 2);
-    ctx.arc(4, -3, 2, 0, Math.PI * 2);
+    ctx.arc(0, 20.5, 2.8, 0, Math.PI * 2);
     ctx.fill();
-  } else if (soulId === 'haitang') {
-    ctx.shadowColor = '#f472b6';
-    ctx.fillStyle = '#f9a8d4';
-    for (let a = 0; a < 5; a++) {
-      const ang = (Math.PI * 2 * a) / 5;
+    ctx.restore();
+  } else if (soulId === 'qibaoliulita') {
+    // 七宝琉璃塔: 7-tier upturned-eave crystalline pagoda with cascading rainbow shimmer
+    const colors = ['#f59e0b', '#38bdf8', '#facc15', '#34d399', '#c084fc', '#fb7185', '#fef08a'];
+    for (let tier = 0; tier < 7; tier++) {
+      const w = 22 - tier * 2.5;
+      const y = 14 - tier * 4.6;
+      const wave = 0.65 + 0.35 * Math.sin(time * 4.2 - tier * 0.85);
+      ctx.save();
+      ctx.globalAlpha = wave;
+      ctx.fillStyle = colors[tier];
       ctx.beginPath();
-      ctx.ellipse(Math.cos(ang) * 7, -2 + Math.sin(ang) * 6, 5, 3, ang, 0, Math.PI * 2);
+      ctx.moveTo(-w * 0.56, y);
+      ctx.lineTo(-w * 0.38, y - 3.6);
+      ctx.lineTo(w * 0.38, y - 3.6);
+      ctx.lineTo(w * 0.56, y);
+      ctx.lineTo(w * 0.42, y + 1.2);
+      ctx.lineTo(-w * 0.42, y + 1.2);
+      ctx.closePath();
       ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(-1.5, -18);
+    ctx.lineTo(0, -25);
+    ctx.lineTo(1.5, -18);
+    ctx.closePath();
+    ctx.fill();
+    for (let i = 0; i < 7; i++) {
+      const a = time * 2.2 + (i * Math.PI * 2) / 7;
+      ctx.fillStyle = colors[i];
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 15, -2 + Math.sin(a) * 6, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (soulId === 'xiehuofenghuang') {
+    // 邪火凤凰: flapping feathered crimson-gold wings + crest + flaming tail ribbons
+    const flap = Math.sin(time * 6.5) * 0.28;
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      ctx.rotate(-0.15 + flap);
+      const wg = ctx.createLinearGradient(0, 0, 22, -16);
+      wg.addColorStop(0, '#dc2626');
+      wg.addColorStop(0.6, '#f97316');
+      wg.addColorStop(1, '#fde047');
+      ctx.fillStyle = wg;
+      ctx.beginPath();
+      ctx.moveTo(2, 0);
+      ctx.quadraticCurveTo(14, -18, 24, -10);
+      ctx.lineTo(18, -3);
+      ctx.lineTo(22, 2);
+      ctx.lineTo(12, 6);
+      ctx.lineTo(4, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    // Sweeping tail ribbons
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 2.2;
+    for (let t = -1; t <= 1; t++) {
+      const ts = Math.sin(time * 5 + t) * 4;
+      ctx.beginPath();
+      ctx.moveTo(t * 2, 4);
+      ctx.quadraticCurveTo(t * 6 + ts, 14, t * 8 - ts * 0.6, 22);
+      ctx.stroke();
     }
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
-    ctx.arc(0, -2, 3.2, 0, Math.PI * 2);
+    ctx.arc(0, -3, 5.2, 0, Math.PI * 2);
     ctx.fill();
-  } else if (soulId === 'panlonggun' || soulId === 'pojunqiang') {
-    ctx.shadowColor = soulId === 'panlonggun' ? '#facc15' : '#38bdf8';
-    r(-2, -20, 4, 34, soulId === 'panlonggun' ? '#92400e' : '#38bdf8', 1.5);
-    r(-4, -14, 8, 4, '#facc15', 1.5);
-    r(-4, 6, 8, 3, '#facc15', 1);
-  } else if (soulId === 'xiangchang') {
-    ctx.shadowColor = '#fb923c';
-    ctx.fillStyle = '#ea580c';
+    ctx.fillStyle = '#dc2626';
     ctx.beginPath();
-    ctx.roundRect(-10, -5, 20, 9, 4.5);
-    ctx.fill();
-    ctx.fillStyle = '#fde047';
-    ctx.beginPath();
-    ctx.roundRect(-7, -3, 14, 3, 1.5);
-    ctx.fill();
-  } else if (soulId === 'xingchenluopan') {
-    ctx.shadowColor = '#818cf8';
-    ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(0, -2, 11, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = '#4f46e5';
-    ctx.beginPath();
-    ctx.arc(0, -2, 7.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#e0f2fe';
-    ctx.beginPath();
-    ctx.arc(0, -2, 2.8, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (soulId === 'xuanshuangren') {
-    ctx.shadowColor = '#67e8f9';
-    r(-8, -18, 3.5, 26, '#67e8f9', 1.5);
-    r(4.5, -18, 3.5, 26, '#a5f3fc', 1.5);
-  } else if (soulId === 'xuanwugui') {
-    ctx.shadowColor = '#2dd4bf';
-    ctx.fillStyle = '#0f766e';
-    ctx.beginPath();
-    ctx.moveTo(0, -12);
-    ctx.lineTo(12, -3);
-    ctx.lineTo(8, 10);
-    ctx.lineTo(-8, 10);
-    ctx.lineTo(-12, -3);
+    ctx.moveTo(-3, -7);
+    ctx.lineTo(0, -15);
+    ctx.lineTo(3, -7);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#2dd4bf';
-    ctx.lineWidth = 2;
+    // Rising embers
+    for (let i = 0; i < 4; i++) {
+      const ey = 12 - ((time * 26 + i * 9) % 34);
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(Math.sin(time * 4 + i * 2) * 11, ey, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (soulId === 'liuyizhitian') {
+    // 六翼天使: 3 pairs of breathing golden-white wings + halo + blazing greatsword
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, -15, 7.5 + Math.sin(time * 4) * 0.8, 0, Math.PI * 2);
     ctx.stroke();
+
+    const wingSpecs: Array<[number, number, number]> = [
+      [-10, 22, 0.22],
+      [-2, 25, 0.14],
+      [6, 18, 0.18],
+    ];
+    wingSpecs.forEach(([dy, len, amp], idx) => {
+      const beat = Math.sin(time * 4.2 + idx * 0.55) * amp;
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        ctx.translate(2, dy);
+        ctx.rotate(beat);
+        const wg = ctx.createLinearGradient(0, 0, len, -8);
+        wg.addColorStop(0, '#fef08a');
+        wg.addColorStop(0.65, '#ffffff');
+        wg.addColorStop(1, '#facc15');
+        ctx.fillStyle = wg;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(len * 0.65, -10, len, -6);
+        ctx.lineTo(len - 6, 4);
+        ctx.lineTo(len * 0.35, 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    });
+    // Blazing greatsword center
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, -24);
+    ctx.lineTo(2.8, -15);
+    ctx.lineTo(2.2, 8);
+    ctx.lineTo(-2.2, 8);
+    ctx.lineTo(-2.8, -15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(-8, 6, 16, 2.8);
+    ctx.fillRect(-1.5, 8.8, 3, 9);
+  } else if (soulId === 'xiemoubaihu') {
+    // 邪眸白虎: sculpted fierce white tiger crest + mane spikes + dual-pupil sky-blue eyes + 王 mark
+    const roarR = 14 + ((time * 18) % 16);
+    ctx.save();
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.globalAlpha = Math.max(0, 0.55 - (roarR - 14) / 30);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, -2, roarR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    const hg = ctx.createRadialGradient(0, -4, 3, 0, -2, 16);
+    hg.addColorStop(0, '#ffffff');
+    hg.addColorStop(0.75, '#e2e8f0');
+    hg.addColorStop(1, '#94a3b8');
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.moveTo(0, -14);
+    ctx.lineTo(8, -19);
+    ctx.lineTo(13, -8);
+    ctx.lineTo(16, -2);
+    ctx.lineTo(11, 8);
+    ctx.lineTo(0, 14);
+    ctx.lineTo(-11, 8);
+    ctx.lineTo(-16, -2);
+    ctx.lineTo(-13, -8);
+    ctx.lineTo(-8, -19);
+    ctx.closePath();
+    ctx.fill();
+    // Golden 王 mark
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-4, -10);
+    ctx.lineTo(4, -10);
+    ctx.moveTo(-3.5, -7);
+    ctx.lineTo(3.5, -7);
+    ctx.moveTo(0, -10);
+    ctx.lineTo(0, -4);
+    ctx.stroke();
+    // Glowing dual-pupil sky-blue eyes
+    ctx.fillStyle = '#0ea5e9';
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 10;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(side * 5.2, -1, 3.2, 1.7, side * -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(side * 4.4, -1.8, 1, 1.6);
+      ctx.fillRect(side * 6.0, -1.8, 1, 1.6);
+      ctx.fillStyle = '#0ea5e9';
+    }
+  } else if (soulId === 'youminglingmao') {
+    // 幽冥灵猫: sleek violet-obsidian feline crest + dual curling mist tails + claw flash
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 2.2;
+    for (const side of [-1, 1]) {
+      const s = Math.sin(time * 4.5 + side) * 4;
+      ctx.beginPath();
+      ctx.moveTo(side * 5, 8);
+      ctx.bezierCurveTo(side * 16, 6 + s, side * 19, -8, side * 12, -14 + s * 0.6);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#3b0764';
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -11);
+    ctx.lineTo(9, -18);
+    ctx.lineTo(11, 2);
+    ctx.lineTo(0, 12);
+    ctx.lineTo(-11, 2);
+    ctx.lineTo(-9, -18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f0abfc';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(side * 4.5, -1, 3, 1.5, side * -0.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Periodic violet claw glint
+    const slashPhase = (time * 1.4) % 1;
+    if (slashPhase < 0.25) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.globalAlpha = 1 - slashPhase * 4;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-12, -10);
+      ctx.lineTo(12, 10);
+      ctx.stroke();
+    }
+  } else if (soulId === 'yaomeihu') {
+    // 九尾妖狐: fanning 9 animated pink-crimson tails + foxfire orbs + fox crest
+    for (let i = -4; i <= 4; i++) {
+      const ang = i * 0.26 + Math.sin(time * 3.4 + i * 0.6) * 0.08;
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.strokeStyle = i % 2 === 0 ? '#f43f5e' : '#fda4af';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 4);
+      ctx.quadraticCurveTo(Math.sin(time * 4 + i) * 3, -10, 0, -21 + Math.abs(i) * 1.4);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#fff1f2';
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(8, -16);
+    ctx.lineTo(10, 1);
+    ctx.lineTo(0, 10);
+    ctx.lineTo(-10, 1);
+    ctx.lineTo(-8, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.ellipse(-3.8, -1, 2.5, 1.3, 0.3, 0, Math.PI * 2);
+    ctx.ellipse(3.8, -1, 2.5, 1.3, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 2; i++) {
+      const a = time * 3.6 + i * Math.PI;
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 14, -4 + Math.sin(a) * 8, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (soulId === 'landianbawanglong') {
+    // 蓝电霸王龙: fierce horned azure dragon head + live cyan lightning arcs
+    const dg = ctx.createLinearGradient(-14, -18, 14, 14);
+    dg.addColorStop(0, '#7dd3fc');
+    dg.addColorStop(0.55, '#1d4ed8');
+    dg.addColorStop(1, '#1e1b4b');
+    ctx.fillStyle = dg;
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-14, -10);
+    ctx.lineTo(-11, -22);
+    ctx.lineTo(-4, -14);
+    ctx.lineTo(0, -18);
+    ctx.lineTo(4, -14);
+    ctx.lineTo(11, -22);
+    ctx.lineTo(14, -10);
+    ctx.lineTo(10, 6);
+    ctx.lineTo(0, 14);
+    ctx.lineTo(-10, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.ellipse(-4.8, -3, 2.8, 1.6, 0.28, 0, Math.PI * 2);
+    ctx.ellipse(4.8, -3, 2.8, 1.6, -0.28, 0, Math.PI * 2);
+    ctx.fill();
+    drawLightningArc(-16, -15, 16, 4, '#38bdf8', 3.1);
+    drawLightningArc(-14, 8, 14, -16, '#fef08a', 5.2);
+  } else if (soulId === 'bilinshehuang') {
+    // 碧磷蛇皇: hooded emerald king-cobra + ruby crown + flickering tongue + venom bubbles
+    ctx.fillStyle = '#15803d';
+    ctx.strokeStyle = '#86efac';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(0, -18);
+    ctx.bezierCurveTo(15, -14, 17, 4, 5, 14);
+    ctx.lineTo(-5, 14);
+    ctx.bezierCurveTo(-17, 4, -15, -14, 0, -18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Ruby crown crest
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.moveTo(0, -21);
+    ctx.lineTo(3, -15);
+    ctx.lineTo(0, -11);
+    ctx.lineTo(-3, -15);
+    ctx.closePath();
+    ctx.fill();
+    // Amber eyes
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.ellipse(-4.5, -5, 2.6, 1.4, 0.35, 0, Math.PI * 2);
+    ctx.ellipse(4.5, -5, 2.6, 1.4, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    // Flickering forked tongue
+    if (Math.sin(time * 9) > 0.1) {
+      ctx.strokeStyle = '#f87171';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 6);
+      ctx.lineTo(0, 16);
+      ctx.lineTo(-2.5, 19);
+      ctx.moveTo(0, 16);
+      ctx.lineTo(2.5, 19);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 3; i++) {
+      const by = 10 - ((time * 18 + i * 11) % 28);
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.arc(-10 + i * 10, by, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (soulId === 'rougutu') {
+    // 柔骨兔: luminous pink-white rabbit + swaying ears + rosy petals
+    const eSway = Math.sin(time * 4.2) * 0.14;
+    ctx.fillStyle = '#fce7f3';
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(side * 4.5, -4);
+      ctx.rotate(side * 0.2 + eSway * side);
+      ctx.beginPath();
+      ctx.ellipse(0, -9, 3, 9.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f472b6';
+      ctx.beginPath();
+      ctx.ellipse(0, -9, 1.4, 6.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fce7f3';
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.ellipse(0, 3, 8.2, 7.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.arc(-3, 2, 1.4, 0, Math.PI * 2);
+    ctx.arc(3, 2, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (soulId === 'haitang') {
+    // 九心海棠: rotating 9-petal begonia blossom + glowing jade-gold core
+    ctx.save();
+    ctx.rotate(time * 0.7);
+    for (let a = 0; a < 9; a++) {
+      const ang = (Math.PI * 2 * a) / 9;
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.fillStyle = a % 2 === 0 ? '#f9a8d4' : '#fbcfe8';
+      ctx.beginPath();
+      ctx.ellipse(9, 0, 6.2, 3.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.4 + Math.sin(time * 5) * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#86efac';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (soulId === 'panlonggun') {
+    // 盘龙棍: obsidian-gold warstaff + spiraling golden dragon light-ribbon
+    ctx.save();
+    ctx.rotate(-0.18 + Math.sin(time * 2.4) * 0.06 - clampedSurge * 0.35);
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(-2.4, -22, 4.8, 42);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-4.2, -22, 8.4, 4);
+    ctx.fillRect(-4.2, 16, 8.4, 4);
+    // Animated coiling golden dragon ribbon
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let s = 0; s <= 18; s++) {
+      const u = s / 18;
+      const sx = Math.sin(u * Math.PI * 4 - time * 5.2) * 5.5;
+      const sy = -18 + u * 34;
+      if (s === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke();
+    ctx.restore();
+  } else if (soulId === 'pojunqiang') {
+    // 破魂枪: diamond-tipped spear + fluttering crimson tassel + wind rings
+    ctx.save();
+    ctx.rotate(-0.26 - clampedSurge * 0.38);
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(-1.8, -12, 3.6, 36);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.moveTo(0, -28);
+    ctx.lineTo(4.5, -11);
+    ctx.lineTo(0, -7);
+    ctx.lineTo(-4.5, -11);
+    ctx.closePath();
+    ctx.fill();
+    // Fluttering crimson tassel
+    const ts = Math.sin(time * 8) * 4;
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -9);
+    ctx.quadraticCurveTo(ts, -4, ts * 1.4, 2);
+    ctx.stroke();
+    // Spiraling wind ring
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(0, -14 + Math.sin(time * 6) * 4, 7.5, 2.2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (soulId === 'xuanshuangren') {
+    // 玄霜冰刃: counter-tilting crossed crystalline ice daggers + snowflake sparkles
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.rotate(side * (0.38 + Math.sin(time * 3.8) * 0.08 + clampedSurge * 0.25));
+      const ig = ctx.createLinearGradient(-3, -22, 3, 14);
+      ig.addColorStop(0, '#ffffff');
+      ig.addColorStop(0.5, '#67e8f9');
+      ig.addColorStop(1, '#0e7490');
+      ctx.fillStyle = ig;
+      ctx.beginPath();
+      ctx.moveTo(0, -22);
+      ctx.lineTo(3.4, -8);
+      ctx.lineTo(2.4, 10);
+      ctx.lineTo(-2.4, 10);
+      ctx.lineTo(-3.4, -8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(-5, 9, 10, 2.5);
+      ctx.restore();
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = time * 2.1 + (i * Math.PI) / 2;
+      ctx.fillStyle = '#ecfeff';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 14, -4 + Math.sin(a) * 10, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (soulId === 'xingchenluopan') {
+    // 星辰罗盘: counter-rotating dual golden astrolabe rings + cosmic core + spinning needle
+    ctx.save();
+    ctx.rotate(time * 1.1);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -2, 14, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 12, -2 + Math.sin(a) * 12);
+      ctx.lineTo(Math.cos(a) * 16, -2 + Math.sin(a) * 16);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.rotate(-time * 1.9);
+    ctx.strokeStyle = '#a5b4fc';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, -2, 9.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#312e81';
+    ctx.beginPath();
+    ctx.arc(0, -2, 8.2, 0, Math.PI * 2);
+    ctx.fill();
+    // Spinning star needle
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(2.4, -2);
+    ctx.lineTo(0, 6);
+    ctx.lineTo(-2.4, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  } else if (soulId === 'xuanwugui') {
+    // 玄武神龟: rune-engraved hexagonal emerald-gold tortoise shell + rotating shield glyphs
+    ctx.fillStyle = '#0f766e';
+    ctx.strokeStyle = '#5eead4';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 - Math.PI / 2;
+      const sx = Math.cos(a) * 14;
+      const sy = -1 + Math.sin(a) * 13;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(0, -1);
+    ctx.rotate(time * 0.9);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * 10, Math.sin(a) * 9);
+    }
+    ctx.stroke();
+    ctx.restore();
+  } else if (soulId === 'xiangchang') {
+    // 食神香肠: golden-glazed spirit sausage + rising steam curls + healing sparkles
+    const sg = ctx.createLinearGradient(-12, -8, 12, 8);
+    sg.addColorStop(0, '#f97316');
+    sg.addColorStop(0.5, '#ea580c');
+    sg.addColorStop(1, '#9a3412');
+    ctx.fillStyle = sg;
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(-12, -4, 24, 10, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 251, 235, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(-8, -2, 16, 2.8, 1.4);
+    ctx.fill();
+    // Rising aromatic steam curls
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.75)';
+    ctx.lineWidth = 1.3;
+    for (const sx of [-6, 0, 6]) {
+      const off = (time * 12 + sx) % 10;
+      ctx.beginPath();
+      ctx.moveTo(sx, -6 - off * 0.4);
+      ctx.quadraticCurveTo(sx + Math.sin(time * 5 + sx) * 3, -11 - off * 0.6, sx, -15 - off * 0.7);
+      ctx.stroke();
+    }
   }
 
   ctx.restore();

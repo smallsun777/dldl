@@ -468,6 +468,7 @@ export interface PlayerState {
   arenaWins: string[];
   permBonusHp: number;
   permBonusAtk: number;
+  permBonusMental?: number;
   unspentStatPoints: number;
   allocStats: AllocatedStats;
   pets: OwnedPet[];
@@ -695,6 +696,7 @@ export interface PendingRingDrop {
   skill: SoulSkill;
   affinityMatched: boolean;
   safeLimit: number;
+  baseSafeLimit?: number;
   linkageTier?: LinkageTier;
   linkageName?: string;
   linkageDesc?: string;

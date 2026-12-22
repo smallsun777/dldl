@@ -93,6 +93,8 @@ import {
   gainExp,
   getActiveMartialSoulId,
   getActiveRings,
+  getEffectiveRingLimit,
+  getMentalBonuses,
   getNeededRingIndex,
   getNeededSecondaryRingIndex,
   getRingColor,
@@ -798,12 +800,17 @@ export class GameEngine {
     this.onUiUpdate();
   }
 
-  public allocateStat(stat: keyof AllocatedStats): void {
-    if (allocateStatPoint(this.player, stat, 1)) {
+  public allocateStat(stat: keyof AllocatedStats, amount = 1): void {
+    if (allocateStatPoint(this.player, stat, amount)) {
       sfx.playUiClick();
       saveGame(this.player);
       this.onUiUpdate();
     }
+  }
+
+  public useMentalPillInAbsorb(): void {
+    if ((this.player.items['mental_pill'] ?? 0) <= 0) return;
+    this.useFieldItem('mental_pill');
   }
 
   public equipBone(boneId: string): void {
@@ -2069,7 +2076,11 @@ export class GameEngine {
 
     if (isAtBottleneck(this.player)) {
       const idx = getNeededRingIndex(this.player);
-      this.showBanner(`状态已满！当前 ${this.player.level} 级瓶颈，请猎杀魂兽吸收第 ${idx} 魂环`);
+      const medTip =
+        this.player.stats.meditateCount <= 20
+          ? `，精神力 +12（当前 ${getMentalBonuses(this.player).mentalPower}·${getMentalBonuses(this.player).realm.name}）`
+          : '';
+      this.showBanner(`状态已满${medTip}！当前 ${this.player.level} 级瓶颈，请猎杀魂兽吸收第 ${idx} 魂环`);
       saveGame(this.player);
       this.onUiUpdate();
       return;
@@ -2087,15 +2098,17 @@ export class GameEngine {
     const expGain = Math.round(baseGain * mult);
     const res = gainExp(this.player, expGain);
     const unlockNote = this.checkAndNotifyNewCompanions();
+    const mInfo = getMentalBonuses(this.player);
+    const mNote = this.player.stats.meditateCount <= 20 ? ` · 精神力+12(${mInfo.realm.name})` : '';
     if (res.levelsGained > 0) {
       sfx.playLevelUp();
       this.showBanner(
-        `冥想突破！升至 ${res.newLevel} 级（+3 自由属性点）${
+        `冥想突破！升至 ${res.newLevel} 级（+3 自由属性点）${mNote}${
           res.hitBottleneck ? '（已触及瓶颈，需猎取魂环！）' : ''
         }${unlockNote}`
       );
     } else {
-      this.showBanner(`打坐冥想：状态全满，魂力经验 +${expGain}${unlockNote}`);
+      this.showBanner(`打坐冥想：状态全满，魂力经验 +${expGain}${mNote}${unlockNote}`);
     }
     saveGame(this.player);
     this.onUiUpdate();
@@ -2135,6 +2148,24 @@ export class GameEngine {
         (res.levelsGained > 0
           ? `服下${pillName}！魂力直达 ${res.newLevel} 级！`
           : `服下${pillName}，获得 ${expAmt} 点魂力经验！`) + unlockNote
+      );
+    } else if (itemId === 'mental_pill') {
+      this.player.items[itemId] -= 1;
+      this.player.permBonusMental = (this.player.permBonusMental ?? 0) + 45;
+      const mInfo = getMentalBonuses(this.player);
+      if (this.pendingDrop) {
+        const capIdx =
+          this.pendingDrop.targetSoulSlot === 2
+            ? Math.max(this.pendingDrop.ringIndex, Math.min(9, Math.floor(this.player.level / 10)))
+            : this.pendingDrop.ringIndex;
+        this.pendingDrop.safeLimit = getEffectiveRingLimit(
+          this.player,
+          capIdx as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+        );
+      }
+      sfx.playRingAbsorb();
+      this.showBanner(
+        `服下【紫极凝神丹】！精神力永久 +45（当前 ${mInfo.mentalPower} · 【${mInfo.realm.name}】），魂环上限与魂技威力提升！`
       );
     } else if (itemId === 'stat_reset_scroll') {
       this.player.items[itemId] -= 1;
@@ -3948,9 +3979,31 @@ export class GameEngine {
         }
 
         if (this.player.awakened && activeSoulId) {
-          drawMartialSoulManifest(ctx, activeSoulId, playerX + 54, playerGroundY - 194, this.animTime, hasPossess, 1.72);
+          const surge = Math.min(
+            1,
+            Math.max(b.activeRingTimer / 1.05, b.playerLunge / 22)
+          );
+          drawMartialSoulManifest(
+            ctx,
+            activeSoulId,
+            playerX + 58,
+            playerGroundY - 196,
+            this.animTime,
+            hasPossess,
+            1.9,
+            surge
+          );
           if (dormantSoulId) {
-            drawMartialSoulManifest(ctx, dormantSoulId, playerX - 58, playerGroundY - 188, this.animTime + 1.2, hasPossess, 1.4);
+            drawMartialSoulManifest(
+              ctx,
+              dormantSoulId,
+              playerX - 60,
+              playerGroundY - 190,
+              this.animTime + 1.2,
+              hasPossess,
+              1.48,
+              surge * 0.45
+            );
           }
         }
 
@@ -4299,17 +4352,40 @@ export class GameEngine {
       renderBattleVfxAnim(ctx, anim, playerPos, enemyPos);
     }
 
-    // Floating Damage Numbers (remapped onto diagonal targets!)
+    // Floating Damage Numbers (companion-anchored + anti-overlap vertical staggering!)
     ctx.save();
-    ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
+    ctx.font = 'bold 22px "Microsoft YaHei", sans-serif';
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#140f1e';
+    const placedFloats: Array<{ x: number; y: number }> = [];
     for (const ft of b.floatingTexts) {
-      const mp = mapBattleCoord(ft.x, ft.y);
-      ctx.strokeText(ft.text, mp.x, mp.y);
+      let fx: number;
+      let fy: number;
+      const compIdx = b.companions.findIndex((c) => ft.text.startsWith(c.def.name));
+      if (compIdx >= 0 && ft.x < 145) {
+        const cSlot = compSlots[compIdx] ?? compSlots[0];
+        fx = cSlot.cx;
+        fy = cSlot.groundY - 128 - (1 - ft.ttl) * 20;
+      } else {
+        const mp = mapBattleCoord(ft.x, ft.y);
+        fx = mp.x;
+        fy = mp.y;
+      }
+      // Stagger vertically if overlapping an already-placed floating label in this frame
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const collide = placedFloats.some(
+          (pf) => Math.abs(fx - pf.x) < 76 && Math.abs(fy - pf.y) < 24
+        );
+        if (!collide) break;
+        fy = Math.max(106, fy - 24);
+      }
+      placedFloats.push({ x: fx, y: fy });
+      ctx.textAlign = 'center';
+      ctx.strokeText(ft.text, fx, fy);
       ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, mp.x, mp.y);
+      ctx.fillText(ft.text, fx, fy);
     }
+    ctx.textAlign = 'left';
     ctx.restore();
 
     // Douluo "亮环喊招" / Dual-Portrait Fusion Cut-In Banner (drawn above damage numbers)

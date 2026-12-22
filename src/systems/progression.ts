@@ -100,6 +100,60 @@ export function getRingLimit(ringIndex: RingIndex): number {
   return limits[ringIndex];
 }
 
+export interface MentalRealmInfo {
+  name: string;
+  color: string;
+  nextAt: number | null;
+}
+
+export interface MentalBonuses {
+  mentalPower: number;
+  realm: MentalRealmInfo;
+  ringLimitMult: number;
+  absorbBonus: number;
+  skillPowerMult: number;
+  statusChanceBonus: number;
+}
+
+export function getMentalPower(player: PlayerState): number {
+  const base = 20 + player.level * 5 + (player.innateLevel ?? 1) * 4;
+  const spiBonus = (player.allocStats?.spi ?? 0) * 18;
+  const medBonus = Math.min(240, (player.stats?.meditateCount ?? 0) * 12);
+  const ringBonus =
+    (player.rings?.length ?? 0) * 25 + (player.secondaryRings?.length ?? 0) * 18;
+  const boneBonus = (player.ownedBones?.length ?? 0) * 20;
+  const permBonus = player.permBonusMental ?? 0;
+  return Math.round(base + spiBonus + medBonus + ringBonus + boneBonus + permBonus);
+}
+
+export function getMentalRealm(mentalPower: number): MentalRealmInfo {
+  if (mentalPower < 120) return { name: '灵元境', color: '#94a3b8', nextAt: 120 };
+  if (mentalPower < 260) return { name: '灵通境', color: '#38bdf8', nextAt: 260 };
+  if (mentalPower < 480) return { name: '灵海境', color: '#818cf8', nextAt: 480 };
+  if (mentalPower < 780) return { name: '灵渊境', color: '#c084fc', nextAt: 780 };
+  if (mentalPower < 1150) return { name: '灵域境', color: '#facc15', nextAt: 1150 };
+  return { name: '神元境', color: '#fde047', nextAt: null };
+}
+
+export function getMentalBonuses(player: PlayerState): MentalBonuses {
+  const mentalPower = getMentalPower(player);
+  return {
+    mentalPower,
+    realm: getMentalRealm(mentalPower),
+    ringLimitMult: 1 + Math.min(2.2, mentalPower / 320),
+    absorbBonus: Math.min(0.22, mentalPower / 1800),
+    skillPowerMult: 1 + Math.min(0.55, mentalPower / 1500),
+    statusChanceBonus: Math.min(0.2, mentalPower / 4000),
+  };
+}
+
+export function getEffectiveRingLimit(
+  player: PlayerState,
+  ringIndex: RingIndex
+): number {
+  return Math.round(getRingLimit(ringIndex) * getMentalBonuses(player).ringLimitMult);
+}
+
 export function getRingColor(years: number): RingColor {
   if (years < 100) return 'white';
   if (years < 1000) return 'yellow';
@@ -418,17 +472,19 @@ export function calcAbsorptionRate(
   years: number,
   ringIndex: RingIndex,
   useHeartPill: boolean,
-  safeLimitOverride?: number
+  safeLimitOverride?: number,
+  mentalPower = 0
 ): number {
   const limit = safeLimitOverride ?? getRingLimit(ringIndex);
   if (years <= limit) return 1.0;
 
-  const overshootRatio = (years - limit) / limit;
-  let baseRate = Math.max(0.18, 0.92 - overshootRatio * 0.65);
+  const overshoot = (years - limit) / Math.max(1, limit);
+  let baseRate = Math.max(0.32, 0.94 / (1 + overshoot * 0.72));
+  baseRate += Math.min(0.22, Math.max(0, mentalPower) / 1800);
   if (useHeartPill) {
-    baseRate = Math.min(0.96, baseRate + 0.2);
+    baseRate += 0.28;
   }
-  return Math.round(baseRate * 100) / 100;
+  return Math.round(Math.min(0.98, baseRate) * 100) / 100;
 }
 
 export function buildPendingRingDrop(
@@ -460,7 +516,8 @@ export function buildPendingRingDrop(
     targetSoulSlot === 2
       ? (Math.max(ringIndex, Math.min(9, Math.floor(player.level / 10))) as RingIndex)
       : ringIndex;
-  const safeLimit = getRingLimit(capacityIndex);
+  const baseSafeLimit = getRingLimit(capacityIndex);
+  const safeLimit = getEffectiveRingLimit(player, capacityIndex);
   const yearScale = 1 + Math.min(0.85, Math.log10(Math.max(10, years)) * 0.16);
 
   const scaledSkill: SoulSkill = {
@@ -490,6 +547,7 @@ export function buildPendingRingDrop(
     skill: scaledSkill,
     affinityMatched,
     safeLimit,
+    baseSafeLimit,
     linkageTier: evalResult.tier,
     linkageName: evalResult.badgeLabel,
     linkageDesc: evalResult.effectDesc,
@@ -516,7 +574,13 @@ export function attemptRingAbsorption(
     useHeartPill = false;
   }
 
-  const rate = calcAbsorptionRate(drop.years, drop.ringIndex, useHeartPill, drop.safeLimit);
+  const rate = calcAbsorptionRate(
+    drop.years,
+    drop.ringIndex,
+    useHeartPill,
+    drop.safeLimit,
+    getMentalPower(player)
+  );
   const roll = rng();
 
   if (roll <= rate) {
@@ -576,8 +640,8 @@ export function attemptRingAbsorption(
   player.hp = 1;
   player.mp = Math.floor(player.maxMp * 0.2);
   player.mapId = 'village';
-  player.tileX = 17;
-  player.tileY = 12;
+  player.tileX = 16;
+  player.tileY = 13;
   player.facing = 'down';
   return {
     success: false,

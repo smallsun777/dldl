@@ -34,7 +34,14 @@ export const ITEMS: ItemDef[] = [
     name: '护心丹',
     price: 60,
     category: 'absorb',
-    description: '越级吸收超限魂环时勾选使用，可护住心脉使吸收成功率 +20%！',
+    description: '越级吸收超限魂环时勾选使用，可护住心脉使吸收成功率 +28%！',
+  },
+  {
+    id: 'mental_pill',
+    name: '紫极凝神丹',
+    price: 90,
+    category: 'field',
+    description: '修炼紫极魔瞳！永久提升 +45 精神力，扩展魂环安全年限上限、提高吸环概率与魂技威力！',
   },
   {
     id: 'soul_seal',

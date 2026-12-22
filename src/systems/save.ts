@@ -39,6 +39,7 @@ export function createInitialPlayer(
       exp_pill: 0,
       god_exp_pill: 0,
       heart_pill: 0,
+      mental_pill: 0,
       soul_seal: 2,
       enhance_stone: 1,
       rebirth_pill: 0,
@@ -63,6 +64,7 @@ export function createInitialPlayer(
     arenaWins: [],
     permBonusHp: 0,
     permBonusAtk: 0,
+    permBonusMental: 0,
     unspentStatPoints: 0,
     allocStats: { str: 0, vit: 0, agi: 0, spi: 0 },
     pets: [],
@@ -131,6 +133,8 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
     arenaWins: Array.isArray(parsed.arenaWins) ? parsed.arenaWins : [],
     permBonusHp: typeof parsed.permBonusHp === 'number' ? parsed.permBonusHp : 0,
     permBonusAtk: typeof parsed.permBonusAtk === 'number' ? parsed.permBonusAtk : 0,
+    permBonusMental:
+      typeof parsed.permBonusMental === 'number' ? parsed.permBonusMental : 0,
     unspentStatPoints:
       typeof parsed.unspentStatPoints === 'number' ? parsed.unspentStatPoints : 0,
     allocStats: parsed.allocStats

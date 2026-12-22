@@ -27,6 +27,7 @@ import {
   getActiveMartialSoulId,
   getActiveRings,
   getEquippedBoneTotals,
+  getMentalBonuses,
   getRingColor,
 } from './progression';
 import { evaluateRingLinkage, LinkageEvaluation } from './soulLinkage';
@@ -1190,8 +1191,9 @@ export function performPlayerSkill(
     });
   }
 
+  const mental = getMentalBonuses(player);
   if (skill.target === 'self') {
-    const burstScale = isResonanceBurst ? 1.35 : 1.0;
+    const burstScale = (isResonanceBurst ? 1.35 : 1.0) * mental.skillPowerMult;
     const shieldVal = Math.round(player.maxHp * skill.effectValue * burstScale);
     upsertStatus(battle.playerStatuses, {
       type: 'shield',
@@ -1271,6 +1273,7 @@ export function performPlayerSkill(
         atk,
         tDef,
         skill.powerMultiplier *
+          mental.skillPowerMult *
           bones.damageMult *
           furyBonus *
           resonanceMult *
@@ -1319,7 +1322,9 @@ export function performPlayerSkill(
   let statusNote = '';
   const effChance = Math.min(
     1,
-    skill.effectChance + (evalRes ? evalRes.bonusEffectChance : 0)
+    skill.effectChance +
+      (evalRes ? evalRes.bonusEffectChance : 0) +
+      mental.statusChanceBonus
   );
   if (effChance > 0) {
     let appliedBind = false;
@@ -1879,6 +1884,7 @@ export function performFusionSkill(
   let totalDmg = 0;
   let anyCrit = false;
 
+  const fusionMentalMult = 1 + (getMentalBonuses(player).skillPowerMult - 1) * 0.5;
   const fTargets = getAliveEnemies(battle);
   for (let tIdx = 0; tIdx < fTargets.length; tIdx++) {
     const tgt = fTargets[tIdx];
@@ -1888,7 +1894,10 @@ export function performFusionSkill(
       const { dmg, isCrit } = computeDamage(
         combinedAtk,
         tDef,
-        def.powerMultiplier * (tIdx === 0 ? 1.0 : 0.85) * getVulnMult(tgt),
+        def.powerMultiplier *
+          fusionMentalMult *
+          (tIdx === 0 ? 1.0 : 0.85) *
+          getVulnMult(tgt),
         player.critRate + (def.bonusCrit ?? 0.15)
       );
       tgtDmg += dmg;

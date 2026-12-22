@@ -48,6 +48,7 @@ import {
   getActiveMartialSoulId,
   getActiveRings,
   getEquippedBoneTotals,
+  getMentalBonuses,
   getRingColorLabel,
   getRingHexColor,
   getRingLimit,
@@ -260,8 +261,8 @@ export class UIManager {
       drawAvatarPreview(
         charCanvas,
         this.engine.player.avatarId,
-        this.engine.player.awakened ? this.engine.player.martialSoulId : null,
-        this.engine.player.rings,
+        this.engine.player.awakened ? getActiveMartialSoulId(this.engine.player) : null,
+        getActiveRings(this.engine.player),
         time
       );
     }
@@ -334,7 +335,7 @@ export class UIManager {
       ? `👥 小队同行：${deployedNames.join(' · ')}${activeFusion ? ` · ★${activeFusion.def.name}` : ''}`
       : '✦ 单人独行（打Boss可临时召援 · 点此切小队）';
 
-    const bagQuickIds = ['hp_potion', 'mp_potion', 'exp_pill', 'god_exp_pill', 'heart_pill', 'soul_seal'];
+    const bagQuickIds = ['hp_potion', 'mp_potion', 'exp_pill', 'god_exp_pill', 'mental_pill', 'heart_pill', 'soul_seal'];
     const bagHtml = bagQuickIds
       .map((id) => {
         const item = getItemById(id);
@@ -343,7 +344,10 @@ export class UIManager {
         const canUseInExplore =
           this.engine.mode === 'explore' &&
           count > 0 &&
-          (item.id === 'hp_potion' || item.id === 'exp_pill' || item.id === 'god_exp_pill');
+          (item.id === 'hp_potion' ||
+            item.id === 'exp_pill' ||
+            item.id === 'god_exp_pill' ||
+            item.id === 'mental_pill');
         return `
           <div class="bag-row">
             <div><span class="bag-name">${item.name}</span><span class="bag-count">×${count}</span></div>
@@ -431,12 +435,16 @@ export class UIManager {
           <div class="bar-track"><div class="bar-fill exp" style="width:${expPct}%"></div></div>
         </div>
 
-        <div class="stats-grid">
-          <div>攻 ${p.baseAtk}</div>
-          <div>防 ${p.baseDef}</div>
-          <div>速 ${p.baseSpd}</div>
-          <div>暴 ${Math.round(p.critRate * 100)}%</div>
-        </div>
+        ${(() => {
+          const m = getMentalBonuses(p);
+          return `<div class="stats-grid five">
+            <div>攻 ${p.baseAtk}</div>
+            <div>防 ${p.baseDef}</div>
+            <div>速 ${p.baseSpd}</div>
+            <div>暴 ${Math.round(p.critRate * 100)}%</div>
+            <div class="stat-mental" title="精神境界：${m.realm.name} | 吸环上限×${m.ringLimitMult.toFixed(2)} | 魂技威力+${Math.round((m.skillPowerMult - 1) * 100)}%">神 ${m.mentalPower}</div>
+          </div>`;
+        })()}
       </div>
 
       <div class="hud-card">
@@ -644,13 +652,26 @@ export class UIManager {
 
       let rightContent = '';
       if (this.charTab === 'stats') {
+        const mInfo = getMentalBonuses(p);
         const statRows: Array<{ key: keyof AllocatedStats; label: string; desc: string }> = [
           { key: 'str', label: '力量', desc: '+2 攻击, +4 生命' },
           { key: 'vit', label: '体魄', desc: '+16 生命, +1 防御' },
           { key: 'agi', label: '敏捷', desc: '+2 速度, +0.6% 暴击' },
-          { key: 'spi', label: '精神', desc: '+10 魂力, +1 攻击' },
+          { key: 'spi', label: '精神', desc: '+18 精神力(扩吸环上限/概率/魂技威力), +10 魂力, +1 攻击' },
         ];
         rightContent = `
+          <div class="mental-realm-card">
+            <div class="mental-realm-top">
+              <span>🧠 精神力：<strong style="color:${mInfo.realm.color}">${mInfo.mentalPower}</strong></span>
+              <span class="mental-realm-badge" style="border-color:${mInfo.realm.color};color:${mInfo.realm.color}">【${mInfo.realm.name}】</span>
+            </div>
+            <div class="mental-realm-sub">
+              吸环上限 <strong>+${Math.round((mInfo.ringLimitMult - 1) * 100)}%</strong> ·
+              越级稳魂 <strong>+${Math.round(mInfo.absorbBonus * 100)}%</strong> ·
+              魂技威力 <strong>+${Math.round((mInfo.skillPowerMult - 1) * 100)}%</strong> ·
+              控场命中 <strong>+${Math.round(mInfo.statusChanceBonus * 100)}%</strong>
+            </div>
+          </div>
           <div class="alloc-header">
             <span>剩余可分配属性点：<strong class="safe">${p.unspentStatPoints}</strong></span>
             ${
@@ -668,7 +689,14 @@ export class UIManager {
                   <strong>${r.label}：${p.allocStats[r.key]}</strong>
                   <div class="bone-slot-desc">${r.desc}</div>
                 </div>
-                <button class="btn-alloc" data-stat="${r.key}" ${p.unspentStatPoints <= 0 ? 'disabled' : ''}>+1</button>
+                <div class="alloc-btn-group">
+                  <button class="btn-alloc" data-stat="${r.key}" data-amt="1" ${p.unspentStatPoints <= 0 ? 'disabled' : ''}>+1</button>
+                  ${
+                    p.unspentStatPoints >= 5
+                      ? `<button class="btn-alloc plus5" data-stat="${r.key}" data-amt="5">+5</button>`
+                      : ''
+                  }
+                </div>
               </div>
             `
               )
@@ -812,7 +840,11 @@ export class UIManager {
       });
       this.overlayEl.querySelectorAll('.btn-alloc').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.engine.allocateStat((btn as HTMLElement).dataset.stat as keyof AllocatedStats);
+          const el = btn as HTMLElement;
+          this.engine.allocateStat(
+            el.dataset.stat as keyof AllocatedStats,
+            Number(el.dataset.amt ?? '1')
+          );
         });
       });
       this.overlayEl.querySelector('#btn-reset-stats')?.addEventListener('click', () => {
@@ -1662,9 +1694,19 @@ export class UIManager {
       const drop = this.engine.pendingDrop;
       const hex = getRingHexColor(drop.color);
       const heartCount = this.engine.player.items['heart_pill'] ?? 0;
+      const mentalPillCount = this.engine.player.items['mental_pill'] ?? 0;
+      const mInfo = getMentalBonuses(this.engine.player);
+      const baseLimit = drop.baseSafeLimit ?? getRingLimit(drop.ringIndex);
+      const mentalLimitBonus = Math.max(0, drop.safeLimit - baseLimit);
       const isOverLimit = drop.years > drop.safeLimit;
       const ratePct = Math.round(
-        calcAbsorptionRate(drop.years, drop.ringIndex, this.useHeartPillChecked, drop.safeLimit) * 100
+        calcAbsorptionRate(
+          drop.years,
+          drop.ringIndex,
+          this.useHeartPillChecked,
+          drop.safeLimit,
+          mInfo.mentalPower
+        ) * 100
       );
       const targetSoulName = getMartialSoulById(
         drop.targetSoulSlot === 2 ? this.engine.player.secondarySoulId : this.engine.player.martialSoulId
@@ -1689,8 +1731,9 @@ export class UIManager {
             </div>
           </div>
           <div class="absorb-stats">
-            <div>安全承载极限：<strong>${drop.safeLimit} 年</strong> ${isOverLimit ? '<span class="warn">(已超限！)</span>' : '<span class="safe">(安全范围)</span>'}</div>
-            <div>预计吸收成功率：<strong class="${ratePct >= 80 ? 'safe' : 'warn'}">${ratePct}%</strong></div>
+            <div>基础上限 ${baseLimit} 年 + 精神扩限 <strong class="safe">+${mentalLimitBonus} 年</strong> = 安全极限 <strong>${drop.safeLimit} 年</strong> ${isOverLimit ? '<span class="warn">(已超限！)</span>' : '<span class="safe">(安全范围)</span>'}</div>
+            <div>当前精神力：<strong style="color:${mInfo.realm.color}">${mInfo.mentalPower}【${mInfo.realm.name}】</strong>（越级稳魂 +${Math.round(mInfo.absorbBonus * 100)}%）</div>
+            <div>预计吸收成功率：<strong class="${ratePct >= 80 ? 'safe' : ratePct >= 55 ? 'warn-amber' : 'warn'}">${ratePct}%</strong></div>
           </div>
           <div class="awaken-skill-box">
             <strong>第 ${drop.ringIndex} 魂技·${drop.skill.name}</strong>
@@ -1709,9 +1752,19 @@ export class UIManager {
               ? `
             <label class="heart-pill-check ${heartCount === 0 ? 'disabled' : ''}">
               <input id="chk-heart-pill" type="checkbox" ${this.useHeartPillChecked ? 'checked' : ''} ${heartCount === 0 ? 'disabled' : ''} />
-              使用【护心丹】成功率 +20%（持有：${heartCount}）
+              使用【护心丹】成功率 +28%（持有：${heartCount}）
             </label>
           `
+              : ''
+          }
+          ${
+            isOverLimit && mentalPillCount > 0
+              ? `<button id="btn-absorb-mental-pill" class="btn-mental-pill">🧠 服用【紫极凝神丹】（精神力 +45 · 扩限提概率，持有：${mentalPillCount}）</button>`
+              : ''
+          }
+          ${
+            isOverLimit && ratePct < 75
+              ? `<div class="absorb-tip">提示：在【角色】加点「精神」、蒲团冥想或服用【紫极凝神丹】可大幅提高年限上限与成功率！</div>`
               : ''
           }
           <div class="modal-actions">
@@ -1725,6 +1778,9 @@ export class UIManager {
       chk?.addEventListener('change', () => {
         this.useHeartPillChecked = chk.checked;
         this.renderOverlay();
+      });
+      this.overlayEl.querySelector('#btn-absorb-mental-pill')?.addEventListener('click', () => {
+        this.engine.useMentalPillInAbsorb();
       });
       this.overlayEl.querySelector('#btn-absorb-ring')?.addEventListener('click', () => {
         this.engine.confirmAbsorbRing(this.useHeartPillChecked);
@@ -1864,7 +1920,19 @@ export class UIManager {
         ${popupHtml}
         <div class="mh-log-box">
           <div class="mh-log-head">战况实录${b.enemies.length > 1 ? ` · 集火：${this.escapeHtml(focused.def.name.split('·')[0])}` : ''}</div>
-          ${b.logs.slice(-3).map((l) => `<div class="mh-log-line">• ${this.escapeHtml(l)}</div>`).join('')}
+          ${b.logs
+            .slice(-3)
+            .map((l) => {
+              const cls = l.includes('破招')
+                ? 'break'
+                : l.includes('毒') || l.includes('灼')
+                  ? 'poison'
+                  : l.includes('恢复') || l.includes('回血') || l.includes('护盾')
+                    ? 'heal'
+                    : '';
+              return `<div class="mh-log-line ${cls}">• ${this.escapeHtml(l)}</div>`;
+            })
+            .join('')}
         </div>
       `;
 
