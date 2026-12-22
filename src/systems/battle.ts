@@ -56,6 +56,9 @@ export interface BattleVfxAnim {
   color: string;
   isBurst: boolean;
   isAoe?: boolean;
+  soulId?: string | null;
+  ringColor?: RingColor;
+  hitCount?: number;
   elapsed: number;
   duration: number;
 }
@@ -619,17 +622,17 @@ function spawnVfxParticles(
     light: '#fde047',
   };
   const color = colorMap[vfx] ?? '#ffffff';
-  for (let i = 0; i < 14; i++) {
-    const angle = (Math.PI * 2 * i) / 14 + Math.random() * 0.4;
-    const speed = 28 + Math.random() * 48;
+  for (let i = 0; i < 24; i++) {
+    const angle = (Math.PI * 2 * i) / 24 + (Math.random() - 0.5) * 0.35;
+    const speed = 36 + Math.random() * 79;
     battle.particles.push({
       x,
       y,
       vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      color,
-      size: 2 + Math.floor(Math.random() * 2),
-      ttl: 0.45 + Math.random() * 0.25,
+      vy: Math.sin(angle) * speed - 18,
+      color: i % 3 === 0 ? '#fffbeb' : color,
+      size: 1.6 + Math.random() * 2.6,
+      ttl: 0.5 + Math.random() * 0.35,
     });
   }
 }
@@ -726,8 +729,9 @@ export function performPlayerBasicAttack(
     target: 'enemy',
     color: isCrit ? '#fde047' : '#e0f2fe',
     isBurst: false,
+    soulId: getActiveMartialSoulId(player),
     elapsed: 0,
-    duration: 0.42,
+    duration: 0.52,
   });
   addFloating(
     battle,
@@ -1076,13 +1080,16 @@ export function performPlayerSkill(
     });
     battle.soulResonance = Math.min(3, battle.soulResonance + resGain);
     spawnVfxParticles(battle, 'light', 84, 118);
+    const possessRingColor = hasTrueBody ? (getActiveRings(player)[6]?.color ?? 'black') : undefined;
     battle.vfxAnims.push({
       vfxType: 'light',
       target: 'player',
       color: soul?.color ?? '#fde047',
       isBurst: hasTrueBody,
+      soulId: activeSoulId,
+      ringColor: possessRingColor,
       elapsed: 0,
-      duration: hasTrueBody ? 0.92 : 0.72,
+      duration: hasTrueBody ? 1.15 : 0.88,
     });
     if (hasTrueBody) {
       battle.screenFlashTimer = 0.22;
@@ -1183,8 +1190,11 @@ export function performPlayerSkill(
     color: VFX_COLOR_MAP[skill.vfxType] ?? accentCol,
     isBurst: isResonanceBurst,
     isAoe: skillIsAoeAnim,
+    soulId: activeSoulId,
+    ringColor: entry.ringColor,
+    hitCount: skill.hitCount,
     elapsed: 0,
-    duration: isResonanceBurst ? 0.96 : 0.72,
+    duration: isResonanceBurst ? 1.25 : 0.96,
   });
   if (isResonanceBurst) {
     battle.vfxAnims.push({
@@ -1193,8 +1203,10 @@ export function performPlayerSkill(
       color: '#fde047',
       isBurst: true,
       isAoe: skillIsAoeAnim,
+      soulId: activeSoulId,
+      ringColor: entry.ringColor,
       elapsed: 0,
-      duration: 0.92,
+      duration: 1.15,
     });
   }
 
@@ -1522,8 +1534,9 @@ export function performHiddenWeapon(
     color: def.accentColor,
     isBurst: def.rank === '绝世神兵' || def.rank === '天器',
     isAoe: Boolean(def.isAoe && hwTargets.length > 1),
+    hitCount: def.hitCount,
     elapsed: 0,
-    duration: 0.82,
+    duration: def.rank === '绝世神兵' ? 1.15 : 0.92,
   });
   spawnVfxParticles(battle, def.vfxType, 236, 108);
   addFloating(
@@ -1590,8 +1603,9 @@ export function performDomainExpansion(
     target: 'player',
     color: def.accentColor,
     isBurst: true,
+    soulId: getActiveMartialSoulId(player),
     elapsed: 0,
-    duration: 0.95,
+    duration: 1.2,
   });
   spawnVfxParticles(battle, 'light', 156, 118);
 
@@ -1867,14 +1881,16 @@ export function performFusionSkill(
   };
 
   const fusionIsAoe = getAliveEnemies(battle).length > 1;
+  const fusionSoulId = getActiveMartialSoulId(player);
   battle.vfxAnims.push({
     vfxType: def.vfxPrimary,
     target: 'enemy',
     color: def.accentColor,
     isBurst: true,
     isAoe: fusionIsAoe,
+    soulId: fusionSoulId,
     elapsed: 0,
-    duration: 1.0,
+    duration: 1.25,
   });
   battle.vfxAnims.push({
     vfxType: def.vfxSecondary,
@@ -1882,8 +1898,9 @@ export function performFusionSkill(
     color: '#fde047',
     isBurst: true,
     isAoe: fusionIsAoe,
+    soulId: fusionSoulId,
     elapsed: 0,
-    duration: 1.1,
+    duration: 1.3,
   });
   spawnVfxParticles(battle, def.vfxPrimary, 236, 108);
   spawnVfxParticles(battle, 'light', 236, 108);

@@ -39,6 +39,7 @@ import {
 } from '../graphics/vfx';
 import {
   drawMartialSoulManifest,
+  drawMartialSoulTrueBodyPhantom,
   drawPetCompanion,
   getBattleCharacterCanvas,
   getBattleOpponentSprite,
@@ -2451,7 +2452,7 @@ export class GameEngine {
     if (this.battle !== activeBattle || this.battleFinishTimer !== null) return;
     activeBattle.turn = 'over';
     this.onUiUpdate();
-    const delayMs = activeBattle.cutIn ? 1350 : 920;
+    const delayMs = activeBattle.cutIn ? 1480 : 1020;
     this.battleFinishTimer = window.setTimeout(() => {
       this.battleFinishTimer = null;
       if (this.battle !== activeBattle || this.mode !== 'battle') return;
@@ -3643,6 +3644,36 @@ export class GameEngine {
       ctx.restore();
     }
 
+    // Dynamic Battle-Focus Dimming Vignette so additive VFX & Martial Souls pop vividly
+    if (b.vfxAnims.length > 0) {
+      let peakIntensity = 0;
+      let hasBurst = false;
+      for (const anim of b.vfxAnims) {
+        const at = Math.max(0, Math.min(1, anim.elapsed / Math.max(0.01, anim.duration)));
+        const curve = Math.sin(at * Math.PI);
+        if (curve > peakIntensity) peakIntensity = curve;
+        if (anim.isBurst) hasBurst = true;
+      }
+      if (peakIntensity > 0.02) {
+        ctx.save();
+        const edgeAlpha = (hasBurst ? 0.56 : 0.38) * peakIntensity;
+        const centerAlpha = (hasBurst ? 0.24 : 0.14) * peakIntensity;
+        const vig = ctx.createRadialGradient(
+          VIEWPORT_W * 0.48,
+          VIEWPORT_H * 0.52,
+          90,
+          VIEWPORT_W * 0.48,
+          VIEWPORT_H * 0.52,
+          VIEWPORT_W * 0.68
+        );
+        vig.addColorStop(0, `rgba(4, 7, 18, ${centerAlpha})`);
+        vig.addColorStop(1, `rgba(4, 7, 18, ${edgeAlpha})`);
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
+        ctx.restore();
+      }
+    }
+
     // Diagonal MHXY battlefield formation ground arrays
     const drawFormationArray = (cx: number, cy: number, color: string, rx: number, ry: number) => {
       ctx.save();
@@ -4035,27 +4066,55 @@ export class GameEngine {
             1,
             Math.max(b.activeRingTimer / 1.05, b.playerLunge / 22)
           );
-          const soulX = playerX + 46;
-          const soulY = playerGroundY - 156;
-          // Glowing Martial Soul summoning energy stream linking hero -> floating martial soul
+          // Towering Martial Soul True-Body Phantom (武魂真身虚影) looming behind hero
+          if (hasPossess || surge > 0.12) {
+            const pAlpha = hasPossess ? 0.56 + surge * 0.28 : surge * 0.68;
+            const pScale = hasPossess ? 3.2 : 2.75;
+            drawMartialSoulTrueBodyPhantom(
+              ctx,
+              activeSoulId,
+              playerX + 18,
+              playerGroundY - 126,
+              this.animTime,
+              pAlpha,
+              pScale
+            );
+          }
+
+          const soulX = playerX + 54;
+          const soulY = playerGroundY - 160;
+          // Double-helix additive summoning energy stream linking hero -> floating martial soul
           ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
           const linkCol = soul?.color ?? '#fde047';
-          const beamG = ctx.createLinearGradient(playerX, playerGroundY - 56, soulX, soulY);
-          beamG.addColorStop(0, `${linkCol}00`);
-          beamG.addColorStop(0.5, `${linkCol}${surge > 0.2 ? '88' : '44'}`);
-          beamG.addColorStop(1, `${linkCol}99`);
-          ctx.strokeStyle = beamG;
-          ctx.lineWidth = 3 + surge * 5;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(playerX, playerGroundY - 56);
-          ctx.quadraticCurveTo(
-            playerX + 12 + Math.sin(this.animTime * 4) * 8,
-            playerGroundY - 108,
-            soulX,
-            soulY
-          );
-          ctx.stroke();
+          for (const hPhase of [0, Math.PI]) {
+            ctx.strokeStyle = hPhase === 0 ? linkCol : '#fffbeb';
+            ctx.globalAlpha = hPhase === 0 ? 0.55 + surge * 0.35 : 0.38 + surge * 0.42;
+            ctx.lineWidth = hPhase === 0 ? 2.6 + surge * 2.8 : 1.5 + surge * 1.4;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            const steps = 14;
+            for (let s = 0; s <= steps; s++) {
+              const u = s / steps;
+              const bx = playerX + (soulX - playerX) * u;
+              const by = playerGroundY - 56 + (soulY - (playerGroundY - 56)) * u;
+              const wave = Math.sin(u * Math.PI * 3.5 - this.animTime * 6 + hPhase) * (9 + surge * 5);
+              if (s === 0) ctx.moveTo(bx + wave, by);
+              else ctx.lineTo(bx + wave, by);
+            }
+            ctx.stroke();
+          }
+          // 5 ascending spirit sparks along the summoning ribbon
+          for (let sp = 0; sp < 5; sp++) {
+            const u = (this.animTime * 0.95 + sp * 0.2) % 1;
+            const sx = playerX + (soulX - playerX) * u + Math.sin(u * Math.PI * 4 - this.animTime * 6) * 8;
+            const sy = playerGroundY - 56 + (soulY - (playerGroundY - 56)) * u;
+            ctx.fillStyle = sp % 2 === 0 ? '#fffbeb' : linkCol;
+            ctx.globalAlpha = Math.sin(u * Math.PI) * 0.9;
+            ctx.beginPath();
+            ctx.arc(sx, sy, 2.2 + surge * 1.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
           ctx.restore();
 
           drawMartialSoulManifest(
@@ -4065,24 +4124,24 @@ export class GameEngine {
             soulY,
             this.animTime,
             hasPossess,
-            1.82,
+            2.0,
             surge
           );
           if (dormantSoulId) {
             drawMartialSoulManifest(
               ctx,
               dormantSoulId,
-              playerX - 48,
-              playerGroundY - 152,
+              playerX - 52,
+              playerGroundY - 154,
               this.animTime + 1.2,
               hasPossess,
-              1.4,
+              1.48,
               surge * 0.45
             );
           }
         }
 
-        // Player luminous Soul Rings (adaptive spacing for 1~9 rings!)
+        // Player luminous Soul Rings (adaptive spacing for 1~9 rings, bloom + specular arc + orbiting bead!)
         const ringStep = activeRings.length > 5 ? 10 : 14;
         activeRings.forEach((ring, idx) => {
           const isFlashing =
@@ -4090,25 +4149,65 @@ export class GameEngine {
             (b.activeRingIndex === ring.ringIndex || b.activeRingFlash === ring.color);
           const lift = isFlashing ? Math.sin(Math.min(1, 1 - b.activeRingTimer / 1.05) * Math.PI) * 36 : 0;
           const orbitY = playerGroundY - 26 - idx * ringStep - lift + Math.sin(this.animTime * 4 + idx) * 2.6;
+          const rx = isFlashing ? 78 : 56;
+          const ry = isFlashing ? 19 : 11.5;
           const hex = getRingHexColor(ring.color);
           ctx.save();
           if (isFlashing && b.activeRingIndex === ring.ringIndex) {
-            const pillarG = ctx.createLinearGradient(playerX - 66, 0, playerX + 66, 0);
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const pillarG = ctx.createLinearGradient(playerX - 68, 0, playerX + 68, 0);
             pillarG.addColorStop(0, 'rgba(255,255,255,0)');
             pillarG.addColorStop(0.5, hex);
             pillarG.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.globalAlpha = Math.min(0.45, b.activeRingTimer * 0.55);
+            ctx.globalAlpha = Math.min(0.28, b.activeRingTimer * 0.34);
             ctx.fillStyle = pillarG;
-            ctx.fillRect(playerX - 66, 0, 132, playerGroundY + 12);
+            ctx.fillRect(playerX - 68, 0, 136, playerGroundY + 12);
+            // Expanding horizontal shockwave ring
+            const wt = Math.max(0, Math.min(1, 1 - b.activeRingTimer / 1.05));
+            ctx.strokeStyle = '#fffbeb';
+            ctx.globalAlpha = Math.max(0, 0.78 * (1 - wt));
+            ctx.lineWidth = 3.2 * (1 - wt);
+            ctx.beginPath();
+            ctx.ellipse(playerX, orbitY, rx + wt * 68, ry + wt * 18, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
           }
+          // Outer additive bloom stroke
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = hex;
+          ctx.globalAlpha = isFlashing ? 0.72 : 0.34;
+          ctx.lineWidth = isFlashing ? 10 : 6;
+          ctx.beginPath();
+          ctx.ellipse(playerX, orbitY, rx, ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          // Crisp colored core ring
           ctx.strokeStyle = hex;
           ctx.shadowColor = hex;
-          ctx.shadowBlur = isFlashing ? 24 : 10;
-          ctx.lineWidth = isFlashing ? 5.5 : 2.6;
-          ctx.globalAlpha = isFlashing ? 1 : 0.88;
+          ctx.shadowBlur = isFlashing ? 22 : 10;
+          ctx.lineWidth = isFlashing ? 4.8 : 2.6;
+          ctx.globalAlpha = isFlashing ? 1 : 0.92;
           ctx.beginPath();
-          ctx.ellipse(playerX, orbitY, isFlashing ? 74 : 54, isFlashing ? 18 : 11, 0, 0, Math.PI * 2);
+          ctx.ellipse(playerX, orbitY, rx, ry, 0, 0, Math.PI * 2);
           ctx.stroke();
+
+          // Inner white specular highlight arc
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = 'rgba(255, 251, 235, 0.78)';
+          ctx.lineWidth = isFlashing ? 2 : 1.1;
+          ctx.beginPath();
+          ctx.ellipse(playerX, orbitY, rx, ry, 0, Math.PI * 1.12, Math.PI * 1.88);
+          ctx.stroke();
+
+          // Fast-orbiting glowing bead
+          const beadA = this.animTime * (isFlashing ? 7.5 : 3.2) + idx * 1.4;
+          ctx.fillStyle = '#fffbeb';
+          ctx.beginPath();
+          ctx.arc(playerX + Math.cos(beadA) * rx, orbitY + Math.sin(beadA) * ry, isFlashing ? 3.8 : 2.3, 0, Math.PI * 2);
+          ctx.fill();
           ctx.restore();
         });
 
@@ -4164,15 +4263,27 @@ export class GameEngine {
       };
     };
 
-    // Glowing battle VFX particles (remapped to diagonal actors)
+    // Glowing additive motion-streak battle VFX particles (remapped to diagonal actors)
     ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     for (const p of b.particles) {
       const mp = mapBattleCoord(p.x, p.y);
-      ctx.fillStyle = p.color;
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = 10;
+      const speed = Math.hypot(p.vx, p.vy) || 1;
+      const tailLen = Math.min(28, 6 + speed * 0.22);
+      const tx = mp.x - (p.vx / speed) * tailLen;
+      const ty = mp.y - (p.vy / speed) * tailLen;
+      const pAlpha = Math.max(0.15, Math.min(1, p.ttl * 1.4));
+      ctx.globalAlpha = pAlpha;
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = Math.max(1.4, p.size * 1.3);
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(mp.x, mp.y, p.size * 1.9, 0, Math.PI * 2);
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(mp.x, mp.y);
+      ctx.stroke();
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath();
+      ctx.arc(mp.x, mp.y, Math.max(1.2, p.size * 0.9), 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -4422,17 +4533,17 @@ export class GameEngine {
       }
     }
 
-    // Bespoke 9-type Skill VFX animations along true diagonal vector (and multi-target AOE!)
+    // Bespoke 3-phase Martial Soul & 9-type Skill VFX animations (with multi-target AOE!)
     for (const anim of b.vfxAnims) {
-      renderBattleVfxAnim(ctx, anim, playerPos, enemyPos, allEnemyPositions);
+      renderBattleVfxAnim(ctx, anim, playerPos, enemyPos, allEnemyPositions, VIEWPORT_W, VIEWPORT_H);
     }
 
-    // Floating Damage Numbers (companion-anchored + anti-overlap vertical staggering!)
+    // Floating Damage Numbers (companion-anchored + width-aware anti-overlap + cut-in clearance!)
     ctx.save();
     ctx.font = 'bold 22px "Microsoft YaHei", sans-serif';
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#140f1e';
-    const placedFloats: Array<{ x: number; y: number }> = [];
+    const placedFloats: Array<{ x: number; y: number; w: number }> = [];
     for (const ft of b.floatingTexts) {
       let fx: number;
       let fy: number;
@@ -4446,15 +4557,19 @@ export class GameEngine {
         fx = mp.x;
         fy = mp.y;
       }
-      // Stagger vertically if overlapping an already-placed floating label in this frame
-      for (let attempt = 0; attempt < 6; attempt++) {
+      const tw = ctx.measureText(ft.text).width;
+      // Keep floating text cleanly below active cut-in banner so it never touches the skill title
+      const minY = b.cutIn && fx - tw * 0.5 < 640 ? 222 : 106;
+      if (fy < minY) fy = minY;
+      // Stagger vertically using measured text width so wide banners and damage numbers never overlap
+      for (let attempt = 0; attempt < 8; attempt++) {
         const collide = placedFloats.some(
-          (pf) => Math.abs(fx - pf.x) < 76 && Math.abs(fy - pf.y) < 24
+          (pf) => Math.abs(fx - pf.x) < (tw + pf.w) * 0.52 + 8 && Math.abs(fy - pf.y) < 26
         );
         if (!collide) break;
-        fy = Math.max(106, fy - 24);
+        fy = fy + 26;
       }
-      placedFloats.push({ x: fx, y: fy });
+      placedFloats.push({ x: fx, y: fy, w: tw });
       ctx.textAlign = 'center';
       ctx.strokeText(ft.text, fx, fy);
       ctx.fillStyle = ft.color;

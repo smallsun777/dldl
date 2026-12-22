@@ -1477,74 +1477,152 @@ export function drawMartialSoulManifest(
   ctx.scale(effScale, effScale);
   ctx.globalAlpha = isPossessed || clampedSurge > 0.2 ? 0.98 : pulse;
 
-  // Universal animated backdrop: pulsing radial glow + double counter-rotating mystic rings + 8 motes + surge flare beams
-  const glowR = 28 + clampedSurge * 14 + Math.sin(time * 4) * 3;
-  const auraG = ctx.createRadialGradient(0, -2, 2, 0, -2, glowR);
-  auraG.addColorStop(0, `${auraCol}77`);
-  auraG.addColorStop(0.52, `${auraCol}28`);
+  // Universal animated backdrop (kept within r<=28 so Character Modal preview never clips):
+  // 1) Subtle dark radial contrast backing so luminous souls pop over bright battle arenas
+  const backG = ctx.createRadialGradient(0, -2, 3, 0, -2, 26);
+  backG.addColorStop(0, 'rgba(8, 10, 22, 0.52)');
+  backG.addColorStop(0.62, 'rgba(8, 10, 22, 0.24)');
+  backG.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = backG;
+  ctx.beginPath();
+  ctx.arc(0, -2, 26, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2) Additive pulsing aura core + rotating Douluo octagonal rune seal
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const glowR = Math.min(27.5, 22 + clampedSurge * 4.5 + Math.sin(time * 4) * 1.5);
+  const auraG = ctx.createRadialGradient(0, -2, 1.5, 0, -2, glowR);
+  auraG.addColorStop(0, '#fffbeb99');
+  auraG.addColorStop(0.32, `${auraCol}88`);
+  auraG.addColorStop(0.7, `${auraCol}2c`);
   auraG.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = auraG;
   ctx.beginPath();
   ctx.arc(0, -2, glowR, 0, Math.PI * 2);
   ctx.fill();
 
+  // 6 rising additive spirit-flame wisps behind soul
+  for (let i = 0; i < 6; i++) {
+    const phase = (time * 0.9 + i * 0.166) % 1;
+    const baseX = (i - 2.5) * 6.5 + Math.sin(time * 3.1 + i * 1.4) * 2.5;
+    const wy0 = 15 - phase * 18;
+    const wy1 = wy0 - 11 - phase * 6;
+    const wAlpha = Math.sin(phase * Math.PI) * (isPossessed ? 0.55 : 0.34);
+    ctx.save();
+    ctx.strokeStyle = i % 2 === 0 ? auraCol : '#fef08a';
+    ctx.globalAlpha = wAlpha;
+    ctx.lineWidth = 2.1 * (1 - phase * 0.55);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(baseX, wy0);
+    ctx.quadraticCurveTo(baseX + Math.sin(time * 5 + i) * 4.5, (wy0 + wy1) * 0.5, baseX * 0.72, wy1);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Surge burst rays & expanding shockwave halo
   if (clampedSurge > 0.15) {
     ctx.save();
     ctx.strokeStyle = '#fef08a';
-    ctx.shadowColor = auraCol;
-    ctx.shadowBlur = 14;
-    ctx.globalAlpha = clampedSurge * 0.72;
+    ctx.globalAlpha = clampedSurge * 0.82;
     ctx.lineWidth = 1.6;
-    const beamR = 24 + clampedSurge * 16;
-    for (let i = 0; i < 8; i++) {
-      const ba = time * 1.8 + (i * Math.PI) / 4;
+    const beamR = Math.min(28, 19 + clampedSurge * 9);
+    for (let i = 0; i < 12; i++) {
+      const ba = time * 1.9 + (i * Math.PI) / 6;
+      const innerR = i % 2 === 0 ? 11 : 14;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(ba) * 14, -2 + Math.sin(ba) * 14);
+      ctx.moveTo(Math.cos(ba) * innerR, -2 + Math.sin(ba) * innerR);
       ctx.lineTo(Math.cos(ba) * beamR, -2 + Math.sin(ba) * beamR);
       ctx.stroke();
     }
     ctx.strokeStyle = auraCol;
     ctx.lineWidth = 2.2 * clampedSurge;
     ctx.beginPath();
-    ctx.arc(0, -2, 22 + clampedSurge * 18, 0, Math.PI * 2);
+    ctx.arc(0, -2, Math.min(27.5, 19 + clampedSurge * 8.5), 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
+  // Outer segmented arcane ring
   ctx.save();
-  ctx.rotate(time * 0.95);
+  ctx.translate(0, -2);
+  ctx.rotate(time * 0.85);
   ctx.strokeStyle = auraCol;
-  ctx.globalAlpha = isPossessed ? 0.8 : 0.48;
-  ctx.lineWidth = 1.3;
-  ctx.setLineDash([5, 4]);
+  ctx.globalAlpha = isPossessed ? 0.82 : 0.5;
+  ctx.lineWidth = 1.25;
+  ctx.setLineDash([6, 4]);
   ctx.beginPath();
-  ctx.arc(0, -2, 22 + Math.sin(time * 3) * 1.5, 0, Math.PI * 2);
+  ctx.arc(0, 0, 21.5 + Math.sin(time * 3) * 1.0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
-  ctx.restore();
-
-  ctx.save();
-  ctx.rotate(-time * 1.4);
-  ctx.strokeStyle = '#fef08a';
-  ctx.globalAlpha = isPossessed ? 0.62 : 0.34;
-  ctx.lineWidth = 0.95;
-  ctx.setLineDash([2, 4]);
-  ctx.beginPath();
-  ctx.arc(0, -2, 16.5 + Math.cos(time * 3.5) * 1.2, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
-
-  for (let i = 0; i < 8; i++) {
-    const a = time * (i % 2 === 0 ? 2.6 : -2.1) + (i * Math.PI) / 4;
-    const rad = i % 2 === 0 ? 18 + Math.sin(time * 2 + i) * 3 : 13 + Math.cos(time * 2.4 + i) * 2.5;
-    const mx = Math.cos(a) * rad;
-    const my = -2 + Math.sin(a) * (rad * 0.7);
-    ctx.fillStyle = i % 2 === 0 ? '#ffffff' : auraCol;
+  // 4 cardinal diamond rune glyphs
+  ctx.fillStyle = '#fffbeb';
+  ctx.globalAlpha = isPossessed ? 0.85 : 0.55;
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const gx = Math.cos(a) * 21.5;
+    const gy = Math.sin(a) * 21.5;
     ctx.beginPath();
-    ctx.arc(mx, my, (i % 2 === 0 ? 1.4 : 1.05) + clampedSurge * 0.6, 0, Math.PI * 2);
+    ctx.moveTo(gx, gy - 2.2);
+    ctx.lineTo(gx + 1.8, gy);
+    ctx.lineTo(gx, gy + 2.2);
+    ctx.lineTo(gx - 1.8, gy);
+    ctx.closePath();
     ctx.fill();
   }
+  ctx.restore();
+
+  // Inner counter-rotating Douluo octagonal rune seal (two overlapped squares)
+  ctx.save();
+  ctx.translate(0, -2);
+  ctx.rotate(-time * 1.25);
+  ctx.strokeStyle = '#fef08a';
+  ctx.globalAlpha = isPossessed ? 0.58 : 0.3;
+  ctx.lineWidth = 0.85;
+  for (let sq = 0; sq < 2; sq++) {
+    const rot = (sq * Math.PI) / 4;
+    ctx.beginPath();
+    for (let k = 0; k < 4; k++) {
+      const a = rot + (k * Math.PI) / 2;
+      const px = Math.cos(a) * 16.5;
+      const py = Math.sin(a) * 16.5;
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 6 orbital comet motes with tapered arc tails
+  for (let i = 0; i < 6; i++) {
+    const dir = i % 2 === 0 ? 1 : -1;
+    const a = time * dir * 2.5 + (i * Math.PI) / 3;
+    const rx = i % 2 === 0 ? 20 : 15;
+    const ry = i % 2 === 0 ? 12.5 : 10;
+    const tailLen = 0.42;
+    ctx.save();
+    ctx.strokeStyle = i % 2 === 0 ? '#ffffff' : auraCol;
+    ctx.globalAlpha = isPossessed ? 0.8 : 0.52;
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let s = 0; s <= 5; s++) {
+      const sa = a - dir * (tailLen * (1 - s / 5));
+      const sx = Math.cos(sa) * rx;
+      const sy = -2 + Math.sin(sa) * ry;
+      if (s === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#fffbeb';
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * rx, -2 + Math.sin(a) * ry, 1.55 + clampedSurge * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
 
   ctx.shadowBlur = isPossessed || clampedSurge > 0.2 ? 20 : 12;
   ctx.shadowColor = auraCol;
@@ -1652,9 +1730,41 @@ export function drawMartialSoulManifest(
     ctx.closePath();
     ctx.fill();
 
-    // 2 live crackling red-gold lightning arcs across the hammerhead!
-    drawLightningArc(-16, -18, 16, -7, '#fde047', 1);
-    drawLightningArc(-15, -6, 15, -19, '#f87171', 2.7);
+    // Smoldering dark-crimson additive aura flames licking off the hammerhead
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let f = -2; f <= 2; f++) {
+      const fh = 8 + Math.sin(time * 9 + f * 1.7) * 3.2;
+      const fx = f * 5.2;
+      const fg = ctx.createLinearGradient(fx, -18, fx, -18 - fh);
+      fg.addColorStop(0, 'rgba(239, 68, 68, 0.72)');
+      fg.addColorStop(0.55, 'rgba(249, 115, 22, 0.48)');
+      fg.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.moveTo(fx - 3.5, -18);
+      ctx.quadraticCurveTo(fx + Math.sin(time * 11 + f) * 2.5, -18 - fh * 0.6, fx, -18 - fh);
+      ctx.quadraticCurveTo(fx - Math.sin(time * 10 + f) * 2.5, -18 - fh * 0.6, fx + 3.5, -18);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 3 live branching crackling red-gold lightning arcs across the hammerhead!
+    drawLightningArc(-17, -18, 17, -7, '#fde047', 1);
+    drawLightningArc(-16, -6, 16, -19, '#f87171', 2.7);
+    drawLightningArc(-8, -22, 10, -3, '#fffbeb', 4.3);
+    // Orbiting ember sparks
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 4; i++) {
+      const ea = time * 4 + (i * Math.PI) / 2;
+      ctx.fillStyle = i % 2 === 0 ? '#fde047' : '#fb923c';
+      ctx.beginPath();
+      ctx.arc(Math.cos(ea) * 18, -12 + Math.sin(ea) * 8, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
     ctx.restore();
   } else if (soulId === 'lanyincao') {
     // 蓝银草: 5 swaying sinuous vines + golden veins + leaves + Emperor crown flower
@@ -1692,178 +1802,289 @@ export function drawMartialSoulManifest(
       ctx.fill();
       ctx.restore();
     }
-    // Glowing Blue Silver Emperor Crown blossom
+    // Glowing Blue Silver Emperor Crown blossom (8-petal additive halo)
     const fx = Math.sin(time * 3.1) * 4.5;
-    for (let p = 0; p < 5; p++) {
-      const a = time * 1.2 + (p * Math.PI * 2) / 5;
-      ctx.fillStyle = '#bae6fd';
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const bHalo = ctx.createRadialGradient(fx, -19, 1, fx, -19, 11);
+    bHalo.addColorStop(0, 'rgba(255, 251, 235, 0.85)');
+    bHalo.addColorStop(0.5, 'rgba(56, 189, 248, 0.45)');
+    bHalo.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = bHalo;
+    ctx.beginPath();
+    ctx.arc(fx, -19, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    for (let p = 0; p < 8; p++) {
+      const a = time * 1.15 + (p * Math.PI * 2) / 8;
+      ctx.fillStyle = p % 2 === 0 ? '#bae6fd' : '#7dd3fc';
       ctx.beginPath();
-      ctx.ellipse(fx + Math.cos(a) * 4.2, -19 + Math.sin(a) * 3.6, 3.4, 1.8, a, 0, Math.PI * 2);
+      ctx.ellipse(fx + Math.cos(a) * 4.4, -19 + Math.sin(a) * 3.8, 3.6, 1.6, a, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.fillStyle = '#fef08a';
     ctx.beginPath();
-    ctx.arc(fx, -19, 2.6, 0, Math.PI * 2);
+    ctx.arc(fx, -19, 2.7, 0, Math.PI * 2);
     ctx.fill();
+    // Drifting golden pollen motes
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let m = 0; m < 4; m++) {
+      const py = 12 - ((time * 16 + m * 9) % 34);
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(Math.sin(time * 3 + m * 1.9) * 14, py, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   } else if (soulId === 'tiejian' || soulId === 'qishajian') {
-    // 七杀剑 / 铁剑: faceted crystal-steel blade + sweeping glint + winged crossguard + orbiting sword-qi
+    // 七杀剑 / 铁剑: diamond-faceted blade + additive sword-qi halo + glowing central spine + 4 orbiting flying swords
     const isQisha = soulId === 'qishajian';
     if (isQisha) {
-      for (let i = 0; i < 3; i++) {
-        const a = time * 2.6 + (i * Math.PI * 2) / 3;
-        const ox = Math.cos(a) * 16;
-        const oy = -4 + Math.sin(a) * 6;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 4; i++) {
+        const a = time * 2.8 + (i * Math.PI * 2) / 4;
+        const ox = Math.cos(a) * 18.5;
+        const oy = -4 + Math.sin(a) * 7.2;
+        const tailA = a - 0.55;
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(tailA) * 18.5, -4 + Math.sin(tailA) * 7.2);
+        ctx.lineTo(ox, oy);
+        ctx.stroke();
+
         ctx.save();
         ctx.translate(ox, oy);
-        ctx.rotate(Math.cos(a) * 0.25);
-        ctx.globalAlpha = 0.55;
-        ctx.fillStyle = '#7dd3fc';
+        ctx.rotate(Math.cos(a) * 0.28);
+        ctx.fillStyle = '#e0f2fe';
         ctx.beginPath();
-        ctx.moveTo(0, -11);
-        ctx.lineTo(1.8, -4);
-        ctx.lineTo(0, 7);
-        ctx.lineTo(-1.8, -4);
+        ctx.moveTo(0, -10.5);
+        ctx.lineTo(1.8, -3.5);
+        ctx.lineTo(0, 6.5);
+        ctx.lineTo(-1.8, -3.5);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
       }
+      ctx.restore();
     }
     ctx.save();
-    ctx.rotate(Math.sin(time * 2.2) * 0.06 - clampedSurge * 0.35);
-    const blG = ctx.createLinearGradient(-4, -28, 4, 8);
+    ctx.rotate(Math.sin(time * 2.2) * 0.055 - clampedSurge * 0.34);
+    // Additive sword-qi aura sheathing blade
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const sqG = ctx.createRadialGradient(0, -9, 1, 0, -9, 15);
+    sqG.addColorStop(0, isQisha ? 'rgba(224, 242, 254, 0.72)' : 'rgba(226, 232, 240, 0.45)');
+    sqG.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = sqG;
+    ctx.beginPath();
+    ctx.ellipse(0, -9, 7.5, 20, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    const blG = ctx.createLinearGradient(-4.5, -28, 4.5, 8);
     blG.addColorStop(0, '#ffffff');
     blG.addColorStop(0.45, isQisha ? '#7dd3fc' : '#cbd5e1');
-    blG.addColorStop(1, isQisha ? '#0369a1' : '#475569');
+    blG.addColorStop(1, isQisha ? '#0c4a6e' : '#334155');
     ctx.fillStyle = blG;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
     ctx.moveTo(0, -28);
-    ctx.lineTo(4.2, -18);
-    ctx.lineTo(3.2, 6);
-    ctx.lineTo(-3.2, 6);
-    ctx.lineTo(-4.2, -18);
+    ctx.lineTo(4.4, -17);
+    ctx.lineTo(3.4, 6);
+    ctx.lineTo(-3.4, 6);
+    ctx.lineTo(-4.4, -17);
     ctx.closePath();
     ctx.fill();
-    // Sweeping light glint along blade
-    const glintY = -26 + ((time * 36) % 34);
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
-    ctx.fillRect(-2.4, glintY, 4.8, 2.4);
-    // Winged golden crossguard + pommel jewel
-    ctx.fillStyle = '#facc15';
+    ctx.stroke();
+
+    // Central luminous spine ridge
+    ctx.strokeStyle = '#fffbeb';
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.moveTo(-11, 2);
-    ctx.lineTo(-4, 5);
-    ctx.lineTo(4, 5);
-    ctx.lineTo(11, 2);
-    ctx.lineTo(8, 8);
-    ctx.lineTo(-8, 8);
+    ctx.moveTo(0, -26.5);
+    ctx.lineTo(0, 5);
+    ctx.stroke();
+
+    // Sweeping light glint along blade
+    const glintY = -26 + ((time * 38) % 34);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.fillRect(-2.8, glintY, 5.6, 2.2);
+    ctx.restore();
+
+    // Winged golden crossguard + glowing gem core
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(-12, 1.5);
+    ctx.lineTo(-4.2, 4.8);
+    ctx.lineTo(4.2, 4.8);
+    ctx.lineTo(12, 1.5);
+    ctx.lineTo(8.5, 8.2);
+    ctx.lineTo(-8.5, 8.2);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(-1.8, 8, 3.6, 11);
+    ctx.stroke();
+    ctx.fillStyle = isQisha ? '#e0f2fe' : '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(0, 3.8);
+    ctx.lineTo(2.4, 6.4);
+    ctx.lineTo(0, 9);
+    ctx.lineTo(-2.4, 6.4);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-1.9, 8.4, 3.8, 11);
     ctx.fillStyle = isQisha ? '#38bdf8' : '#facc15';
     ctx.beginPath();
-    ctx.arc(0, 20.5, 2.8, 0, Math.PI * 2);
+    ctx.arc(0, 20.8, 2.9, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   } else if (soulId === 'qibaoliulita') {
-    // 七宝琉璃塔: 7-tier upturned-eave crystalline pagoda with cascading rainbow shimmer
+    // 七宝琉璃塔: 7-tier upturned-eave crystalline pagoda with stained-glass core & 7 spiraling rainbow ribbons
     const colors = ['#f59e0b', '#38bdf8', '#facc15', '#34d399', '#c084fc', '#fb7185', '#fef08a'];
     for (let tier = 0; tier < 7; tier++) {
-      const w = 22 - tier * 2.5;
-      const y = 14 - tier * 4.6;
-      const wave = 0.65 + 0.35 * Math.sin(time * 4.2 - tier * 0.85);
+      const w = 22.5 - tier * 2.5;
+      const y = 14.5 - tier * 4.6;
+      const wave = 0.72 + 0.28 * Math.sin(time * 4.2 - tier * 0.85);
       ctx.save();
       ctx.globalAlpha = wave;
       ctx.fillStyle = colors[tier];
+      ctx.strokeStyle = 'rgba(120, 53, 15, 0.75)';
+      ctx.lineWidth = 0.65;
       ctx.beginPath();
-      ctx.moveTo(-w * 0.56, y);
-      ctx.lineTo(-w * 0.38, y - 3.6);
-      ctx.lineTo(w * 0.38, y - 3.6);
-      ctx.lineTo(w * 0.56, y);
-      ctx.lineTo(w * 0.42, y + 1.2);
-      ctx.lineTo(-w * 0.42, y + 1.2);
+      ctx.moveTo(-w * 0.58, y);
+      ctx.lineTo(-w * 0.36, y - 3.8);
+      ctx.lineTo(w * 0.36, y - 3.8);
+      ctx.lineTo(w * 0.58, y);
+      ctx.lineTo(w * 0.42, y + 1.3);
+      ctx.lineTo(-w * 0.42, y + 1.3);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fffbeb';
+      ctx.fillRect(-1.3, y - 2.6, 2.6, 1.9);
       ctx.restore();
     }
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(-1.5, -18);
-    ctx.lineTo(0, -25);
-    ctx.lineTo(1.5, -18);
+    ctx.moveTo(-1.8, -18);
+    ctx.lineTo(0, -26);
+    ctx.lineTo(1.8, -18);
     ctx.closePath();
     ctx.fill();
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 7; i++) {
-      const a = time * 2.2 + (i * Math.PI * 2) / 7;
-      ctx.fillStyle = colors[i];
+      const a = time * 2.4 + (i * Math.PI * 2) / 7;
+      ctx.strokeStyle = colors[i];
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(Math.cos(a) * 15, -2 + Math.sin(a) * 6, 1.5, 0, Math.PI * 2);
+      ctx.arc(0, -2, 16, a - 0.38, a);
+      ctx.stroke();
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 16, -2 + Math.sin(a) * 16, 1.4, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   } else if (soulId === 'xiehuofenghuang') {
-    // 邪火凤凰: flapping feathered crimson-gold wings + crest + flaming tail ribbons
+    // 邪火凤凰: multi-tiered flapping crimson-gold-white wings + flame crest + twin tail plumes
     const flap = Math.sin(time * 6.5) * 0.28;
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.scale(side, 1);
-      ctx.rotate(-0.15 + flap);
-      const wg = ctx.createLinearGradient(0, 0, 22, -16);
-      wg.addColorStop(0, '#dc2626');
-      wg.addColorStop(0.6, '#f97316');
-      wg.addColorStop(1, '#fde047');
+      ctx.rotate(-0.14 + flap);
+      const wg = ctx.createLinearGradient(0, 0, 24, -18);
+      wg.addColorStop(0, '#991b1b');
+      wg.addColorStop(0.45, '#f97316');
+      wg.addColorStop(0.85, '#fde047');
+      wg.addColorStop(1, '#fffbeb');
       ctx.fillStyle = wg;
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 0.7;
       ctx.beginPath();
       ctx.moveTo(2, 0);
-      ctx.quadraticCurveTo(14, -18, 24, -10);
-      ctx.lineTo(18, -3);
-      ctx.lineTo(22, 2);
+      ctx.quadraticCurveTo(14, -19, 25, -10);
+      ctx.lineTo(19, -3);
+      ctx.lineTo(23, 2);
       ctx.lineTo(12, 6);
       ctx.lineTo(4, 5);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+      // Inner additive white-hot flame plumage
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(3, 0);
+      ctx.quadraticCurveTo(11, -11, 17, -6);
+      ctx.lineTo(10, 3);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
-    // Sweeping tail ribbons
     ctx.strokeStyle = '#fb923c';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
     for (let t = -1; t <= 1; t++) {
-      const ts = Math.sin(time * 5 + t) * 4;
+      const ts = Math.sin(time * 5 + t) * 4.5;
       ctx.beginPath();
       ctx.moveTo(t * 2, 4);
-      ctx.quadraticCurveTo(t * 6 + ts, 14, t * 8 - ts * 0.6, 22);
+      ctx.quadraticCurveTo(t * 6.5 + ts, 14, t * 8.5 - ts * 0.6, 23);
       ctx.stroke();
     }
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
-    ctx.arc(0, -3, 5.2, 0, Math.PI * 2);
+    ctx.arc(0, -3, 5.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#dc2626';
     ctx.beginPath();
-    ctx.moveTo(-3, -7);
-    ctx.lineTo(0, -15);
-    ctx.lineTo(3, -7);
+    ctx.moveTo(-3.2, -7);
+    ctx.lineTo(0, -16);
+    ctx.lineTo(3.2, -7);
     ctx.closePath();
     ctx.fill();
-    // Rising embers
-    for (let i = 0; i < 4; i++) {
-      const ey = 12 - ((time * 26 + i * 9) % 34);
-      ctx.fillStyle = '#fef08a';
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 6; i++) {
+      const ey = 14 - ((time * 28 + i * 7) % 38);
+      ctx.fillStyle = i % 2 === 0 ? '#fef08a' : '#fb923c';
       ctx.beginPath();
-      ctx.arc(Math.sin(time * 4 + i * 2) * 11, ey, 1.3, 0, Math.PI * 2);
+      ctx.arc(Math.sin(time * 4.5 + i * 1.8) * 13, ey, 1.45, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   } else if (soulId === 'liuyizhitian') {
-    // 六翼天使: 3 pairs of breathing golden-white wings + halo + blazing greatsword
+    // 六翼天使: 3 pairs of layered seraph wings + additive sunbeam rays + sacred halo + blazing greatsword
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     ctx.strokeStyle = '#fef08a';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.arc(0, -15, 7.5 + Math.sin(time * 4) * 0.8, 0, Math.PI * 2);
+    ctx.arc(0, -15, 7.8 + Math.sin(time * 4) * 0.9, 0, Math.PI * 2);
     ctx.stroke();
+    for (let r = 0; r < 6; r++) {
+      const ra = time * 0.9 + (r * Math.PI) / 3;
+      ctx.globalAlpha = 0.42;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ra) * 9, -15 + Math.sin(ra) * 9);
+      ctx.lineTo(Math.cos(ra) * 14, -15 + Math.sin(ra) * 14);
+      ctx.stroke();
+    }
+    ctx.restore();
 
     const wingSpecs: Array<[number, number, number]> = [
-      [-10, 22, 0.22],
-      [-2, 25, 0.14],
-      [6, 18, 0.18],
+      [-10, 23, 0.22],
+      [-2, 26, 0.14],
+      [6, 19, 0.18],
     ];
     wingSpecs.forEach(([dy, len, amp], idx) => {
       const beat = Math.sin(time * 4.2 + idx * 0.55) * amp;
@@ -1873,10 +2094,12 @@ export function drawMartialSoulManifest(
         ctx.translate(2, dy);
         ctx.rotate(beat);
         const wg = ctx.createLinearGradient(0, 0, len, -8);
-        wg.addColorStop(0, '#fef08a');
-        wg.addColorStop(0.65, '#ffffff');
-        wg.addColorStop(1, '#facc15');
+        wg.addColorStop(0, '#fde047');
+        wg.addColorStop(0.55, '#ffffff');
+        wg.addColorStop(1, '#f59e0b');
         ctx.fillStyle = wg;
+        ctx.strokeStyle = 'rgba(180, 83, 9, 0.45)';
+        ctx.lineWidth = 0.6;
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.quadraticCurveTo(len * 0.65, -10, len, -6);
@@ -1884,29 +2107,30 @@ export function drawMartialSoulManifest(
         ctx.lineTo(len * 0.35, 3);
         ctx.closePath();
         ctx.fill();
+        ctx.stroke();
         ctx.restore();
       }
     });
-    // Blazing greatsword center
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#fffbeb';
     ctx.beginPath();
-    ctx.moveTo(0, -24);
-    ctx.lineTo(2.8, -15);
-    ctx.lineTo(2.2, 8);
-    ctx.lineTo(-2.2, 8);
-    ctx.lineTo(-2.8, -15);
+    ctx.moveTo(0, -25);
+    ctx.lineTo(3, -15);
+    ctx.lineTo(2.4, 8);
+    ctx.lineTo(-2.4, 8);
+    ctx.lineTo(-3, -15);
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(-8, 6, 16, 2.8);
-    ctx.fillRect(-1.5, 8.8, 3, 9);
+    ctx.fillRect(-8.5, 6, 17, 2.8);
+    ctx.fillRect(-1.6, 8.8, 3.2, 9.2);
   } else if (soulId === 'xiemoubaihu') {
-    // 邪眸白虎: sculpted fierce white tiger crest + mane spikes + dual-pupil sky-blue eyes + 王 mark
-    const roarR = 14 + ((time * 18) % 16);
+    // 邪眸白虎: sculpted fierce white-gold tiger phantom + additive sonic shock rings + 王 rune + dual-pupil eyes
+    const roarR = 14 + ((time * 18) % 13);
     ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     ctx.strokeStyle = '#7dd3fc';
-    ctx.globalAlpha = Math.max(0, 0.55 - (roarR - 14) / 30);
-    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = Math.max(0, 0.65 - (roarR - 14) / 22);
+    ctx.lineWidth = 1.9;
     ctx.beginPath();
     ctx.arc(0, -2, roarR, 0, Math.PI * 2);
     ctx.stroke();
@@ -1915,8 +2139,10 @@ export function drawMartialSoulManifest(
     const hg = ctx.createRadialGradient(0, -4, 3, 0, -2, 16);
     hg.addColorStop(0, '#ffffff');
     hg.addColorStop(0.75, '#e2e8f0');
-    hg.addColorStop(1, '#94a3b8');
+    hg.addColorStop(1, '#64748b');
     ctx.fillStyle = hg;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.lineWidth = 0.85;
     ctx.beginPath();
     ctx.moveTo(0, -14);
     ctx.lineTo(8, -19);
@@ -1930,34 +2156,41 @@ export function drawMartialSoulManifest(
     ctx.lineTo(-8, -19);
     ctx.closePath();
     ctx.fill();
-    // Golden 王 mark
+    ctx.stroke();
+    // Golden 王 rune
     ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(-4, -10);
-    ctx.lineTo(4, -10);
-    ctx.moveTo(-3.5, -7);
-    ctx.lineTo(3.5, -7);
+    ctx.moveTo(-4.2, -10);
+    ctx.lineTo(4.2, -10);
+    ctx.moveTo(-3.6, -7);
+    ctx.lineTo(3.6, -7);
     ctx.moveTo(0, -10);
-    ctx.lineTo(0, -4);
+    ctx.lineTo(0, -3.5);
     ctx.stroke();
     // Glowing dual-pupil sky-blue eyes
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = '#0ea5e9';
     ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 10;
+    ctx.shadowBlur = 12;
     for (const side of [-1, 1]) {
       ctx.beginPath();
-      ctx.ellipse(side * 5.2, -1, 3.2, 1.7, side * -0.25, 0, Math.PI * 2);
+      ctx.ellipse(side * 5.2, -1, 3.4, 1.8, side * -0.25, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#e0f2fe';
-      ctx.fillRect(side * 4.4, -1.8, 1, 1.6);
-      ctx.fillRect(side * 6.0, -1.8, 1, 1.6);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(side * 4.3, -1.8, 1.1, 1.7);
+      ctx.fillRect(side * 6.0, -1.8, 1.1, 1.7);
       ctx.fillStyle = '#0ea5e9';
     }
+    ctx.restore();
   } else if (soulId === 'youminglingmao') {
-    // 幽冥灵猫: sleek violet-obsidian feline crest + dual curling mist tails + claw flash
+    // 幽冥灵猫: sleek violet-obsidian feline crest + additive mist tails + twin claw flash
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     ctx.strokeStyle = '#c084fc';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
     for (const side of [-1, 1]) {
       const s = Math.sin(time * 4.5 + side) * 4;
       ctx.beginPath();
@@ -1965,44 +2198,53 @@ export function drawMartialSoulManifest(
       ctx.bezierCurveTo(side * 16, 6 + s, side * 19, -8, side * 12, -14 + s * 0.6);
       ctx.stroke();
     }
-    ctx.fillStyle = '#3b0764';
-    ctx.strokeStyle = '#c084fc';
-    ctx.lineWidth = 1.2;
+    ctx.restore();
+    ctx.fillStyle = '#2e1065';
+    ctx.strokeStyle = '#e879f9';
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.moveTo(0, -11);
-    ctx.lineTo(9, -18);
-    ctx.lineTo(11, 2);
-    ctx.lineTo(0, 12);
-    ctx.lineTo(-11, 2);
-    ctx.lineTo(-9, -18);
+    ctx.lineTo(9.5, -18.5);
+    ctx.lineTo(11.5, 2);
+    ctx.lineTo(0, 12.5);
+    ctx.lineTo(-11.5, 2);
+    ctx.lineTo(-9.5, -18.5);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#f0abfc';
+    ctx.fillStyle = '#f5d0fe';
     for (const side of [-1, 1]) {
       ctx.beginPath();
-      ctx.ellipse(side * 4.5, -1, 3, 1.5, side * -0.35, 0, Math.PI * 2);
+      ctx.ellipse(side * 4.5, -1, 3.1, 1.5, side * -0.35, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Periodic violet claw glint
-    const slashPhase = (time * 1.4) % 1;
-    if (slashPhase < 0.25) {
+    const slashPhase = (time * 1.45) % 1;
+    if (slashPhase < 0.28) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       ctx.strokeStyle = '#ffffff';
-      ctx.globalAlpha = 1 - slashPhase * 4;
-      ctx.lineWidth = 1.8;
+      ctx.globalAlpha = 1 - slashPhase / 0.28;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(-12, -10);
-      ctx.lineTo(12, 10);
+      ctx.moveTo(-13, -11);
+      ctx.lineTo(13, 11);
+      ctx.moveTo(-10, -14);
+      ctx.lineTo(15, 7);
       ctx.stroke();
+      ctx.restore();
     }
   } else if (soulId === 'yaomeihu') {
-    // 九尾妖狐: fanning 9 animated pink-crimson tails + foxfire orbs + fox crest
+    // 九尾妖狐: fanning 9 gradient pink-crimson tails + additive foxfire orbs + fox crest
     for (let i = -4; i <= 4; i++) {
       const ang = i * 0.26 + Math.sin(time * 3.4 + i * 0.6) * 0.08;
       ctx.save();
       ctx.rotate(ang);
-      ctx.strokeStyle = i % 2 === 0 ? '#f43f5e' : '#fda4af';
-      ctx.lineWidth = 2.6;
+      const tg = ctx.createLinearGradient(0, 4, 0, -22);
+      tg.addColorStop(0, '#be123c');
+      tg.addColorStop(0.6, '#fb7185');
+      tg.addColorStop(1, '#fff1f2');
+      ctx.strokeStyle = tg;
+      ctx.lineWidth = 2.8;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(0, 4);
@@ -2011,6 +2253,8 @@ export function drawMartialSoulManifest(
       ctx.restore();
     }
     ctx.fillStyle = '#fff1f2';
+    ctx.strokeStyle = '#be123c';
+    ctx.lineWidth = 0.75;
     ctx.beginPath();
     ctx.moveTo(0, -10);
     ctx.lineTo(8, -16);
@@ -2020,18 +2264,22 @@ export function drawMartialSoulManifest(
     ctx.lineTo(-8, -16);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = '#f43f5e';
     ctx.beginPath();
     ctx.ellipse(-3.8, -1, 2.5, 1.3, 0.3, 0, Math.PI * 2);
     ctx.ellipse(3.8, -1, 2.5, 1.3, -0.3, 0, Math.PI * 2);
     ctx.fill();
-    for (let i = 0; i < 2; i++) {
-      const a = time * 3.6 + i * Math.PI;
-      ctx.fillStyle = '#fde047';
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 3; i++) {
+      const a = time * 3.6 + (i * Math.PI * 2) / 3;
+      ctx.fillStyle = i % 2 === 0 ? '#fde047' : '#fb7185';
       ctx.beginPath();
-      ctx.arc(Math.cos(a) * 14, -4 + Math.sin(a) * 8, 2.3, 0, Math.PI * 2);
+      ctx.arc(Math.cos(a) * 15, -4 + Math.sin(a) * 9, 2.5, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   } else if (soulId === 'landianbawanglong') {
     // 蓝电霸王龙: fierce horned azure dragon head + live cyan lightning arcs
     const dg = ctx.createLinearGradient(-14, -18, 14, 14);
@@ -2062,11 +2310,22 @@ export function drawMartialSoulManifest(
     ctx.fill();
     drawLightningArc(-16, -15, 16, 4, '#38bdf8', 3.1);
     drawLightningArc(-14, 8, 14, -16, '#fef08a', 5.2);
+    drawLightningArc(-6, -20, 6, 13, '#e0f2fe', 7.4);
   } else if (soulId === 'bilinshehuang') {
-    // 碧磷蛇皇: hooded emerald king-cobra + ruby crown + flickering tongue + venom bubbles
-    ctx.fillStyle = '#15803d';
+    // 碧磷蛇皇: hooded emerald king-cobra + ruby crown + venom mist halo + flickering tongue
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const vg = ctx.createRadialGradient(0, 0, 2, 0, 0, 21);
+    vg.addColorStop(0, 'rgba(74, 222, 128, 0.35)');
+    vg.addColorStop(1, 'rgba(88, 28, 135, 0)');
+    ctx.fillStyle = vg;
+    ctx.beginPath();
+    ctx.arc(0, 0, 21, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#14532d';
     ctx.strokeStyle = '#86efac';
-    ctx.lineWidth = 1.3;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(0, -18);
     ctx.bezierCurveTo(15, -14, 17, 4, 5, 14);
@@ -2090,7 +2349,6 @@ export function drawMartialSoulManifest(
     ctx.ellipse(-4.5, -5, 2.6, 1.4, 0.35, 0, Math.PI * 2);
     ctx.ellipse(4.5, -5, 2.6, 1.4, -0.35, 0, Math.PI * 2);
     ctx.fill();
-    // Flickering forked tongue
     if (Math.sin(time * 9) > 0.1) {
       ctx.strokeStyle = '#f87171';
       ctx.lineWidth = 1.2;
@@ -2102,17 +2360,32 @@ export function drawMartialSoulManifest(
       ctx.lineTo(2.5, 19);
       ctx.stroke();
     }
-    for (let i = 0; i < 3; i++) {
-      const by = 10 - ((time * 18 + i * 11) % 28);
-      ctx.fillStyle = '#4ade80';
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 4; i++) {
+      const by = 11 - ((time * 20 + i * 9) % 30);
+      ctx.fillStyle = i % 2 === 0 ? '#4ade80' : '#c084fc';
       ctx.beginPath();
-      ctx.arc(-10 + i * 10, by, 1.8, 0, Math.PI * 2);
+      ctx.arc(-11 + i * 7.5, by, 1.7, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   } else if (soulId === 'rougutu') {
-    // 柔骨兔: luminous pink-white rabbit + swaying ears + rosy petals
+    // 柔骨兔: luminous pink-white rabbit + swaying ears + additive crescent petals
     const eSway = Math.sin(time * 4.2) * 0.14;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let p = 0; p < 5; p++) {
+      const a = time * 2.1 + (p * Math.PI * 2) / 5;
+      ctx.fillStyle = '#f9a8d4';
+      ctx.beginPath();
+      ctx.ellipse(Math.cos(a) * 15, -2 + Math.sin(a) * 11, 2.6, 1.2, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
     ctx.fillStyle = '#fce7f3';
+    ctx.strokeStyle = '#db2777';
+    ctx.lineWidth = 0.7;
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.translate(side * 4.5, -4);
@@ -2120,6 +2393,7 @@ export function drawMartialSoulManifest(
       ctx.beginPath();
       ctx.ellipse(0, -9, 3, 9.5, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = '#f472b6';
       ctx.beginPath();
       ctx.ellipse(0, -9, 1.4, 6.2, 0, 0, Math.PI * 2);
@@ -2130,13 +2404,25 @@ export function drawMartialSoulManifest(
     ctx.beginPath();
     ctx.ellipse(0, 3, 8.2, 7.2, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = '#f43f5e';
     ctx.beginPath();
     ctx.arc(-3, 2, 1.4, 0, Math.PI * 2);
     ctx.arc(3, 2, 1.4, 0, Math.PI * 2);
     ctx.fill();
   } else if (soulId === 'haitang') {
-    // 九心海棠: rotating 9-petal begonia blossom + glowing jade-gold core
+    // 九心海棠: rotating 9-petal jade-pink mandala + glowing halo core
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const hg = ctx.createRadialGradient(0, 0, 2, 0, 0, 20);
+    hg.addColorStop(0, 'rgba(254, 240, 138, 0.75)');
+    hg.addColorStop(0.5, 'rgba(249, 168, 212, 0.35)');
+    hg.addColorStop(1, 'rgba(134, 239, 172, 0)');
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.arc(0, 0, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
     ctx.save();
     ctx.rotate(time * 0.7);
     for (let a = 0; a < 9; a++) {
@@ -2144,73 +2430,101 @@ export function drawMartialSoulManifest(
       ctx.save();
       ctx.rotate(ang);
       ctx.fillStyle = a % 2 === 0 ? '#f9a8d4' : '#fbcfe8';
+      ctx.strokeStyle = 'rgba(190, 24, 93, 0.45)';
+      ctx.lineWidth = 0.6;
       ctx.beginPath();
-      ctx.ellipse(9, 0, 6.2, 3.1, 0, 0, Math.PI * 2);
+      ctx.ellipse(9.5, 0, 6.4, 3.2, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
     ctx.restore();
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
-    ctx.arc(0, 0, 4.4 + Math.sin(time * 5) * 0.6, 0, Math.PI * 2);
+    ctx.arc(0, 0, 4.6 + Math.sin(time * 5) * 0.6, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#86efac';
     ctx.beginPath();
-    ctx.arc(0, 0, 2, 0, Math.PI * 2);
+    ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
     ctx.fill();
   } else if (soulId === 'panlonggun') {
-    // 盘龙棍: obsidian-gold warstaff + spiraling golden dragon light-ribbon
+    // 盘龙棍: obsidian-gold warstaff + additive spiraling golden dragon ribbon & light rings
     ctx.save();
     ctx.rotate(-0.18 + Math.sin(time * 2.4) * 0.06 - clampedSurge * 0.35);
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(-2.4, -22, 4.8, 42);
+    ctx.fillStyle = '#451a03';
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 0.8;
+    ctx.fillRect(-2.6, -22, 5.2, 42);
+    ctx.strokeRect(-2.6, -22, 5.2, 42);
     ctx.fillStyle = '#facc15';
-    ctx.fillRect(-4.2, -22, 8.4, 4);
-    ctx.fillRect(-4.2, 16, 8.4, 4);
-    // Animated coiling golden dragon ribbon
+    ctx.fillRect(-4.6, -22, 9.2, 4.2);
+    ctx.fillRect(-4.6, 16, 9.2, 4.2);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
     for (let s = 0; s <= 18; s++) {
       const u = s / 18;
-      const sx = Math.sin(u * Math.PI * 4 - time * 5.2) * 5.5;
+      const sx = Math.sin(u * Math.PI * 4 - time * 5.2) * 6.5;
       const sy = -18 + u * 34;
       if (s === 0) ctx.moveTo(sx, sy);
       else ctx.lineTo(sx, sy);
     }
     ctx.stroke();
+    ctx.fillStyle = '#fffbeb';
+    ctx.beginPath();
+    ctx.arc(Math.sin(-time * 5.2) * 6.5, -18, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
     ctx.restore();
   } else if (soulId === 'pojunqiang') {
-    // 破魂枪: diamond-tipped spear + fluttering crimson tassel + wind rings
+    // 破魂枪: diamond-tipped spear + fluttering crimson tassel + additive spiral wind vortex
     ctx.save();
     ctx.rotate(-0.26 - clampedSurge * 0.38);
-    ctx.fillStyle = '#0ea5e9';
-    ctx.fillRect(-1.8, -12, 3.6, 36);
+    ctx.fillStyle = '#0369a1';
+    ctx.fillRect(-1.9, -12, 3.8, 36);
     ctx.fillStyle = '#e0f2fe';
+    ctx.strokeStyle = '#0c4a6e';
+    ctx.lineWidth = 0.7;
     ctx.beginPath();
     ctx.moveTo(0, -28);
-    ctx.lineTo(4.5, -11);
-    ctx.lineTo(0, -7);
-    ctx.lineTo(-4.5, -11);
+    ctx.lineTo(4.8, -11);
+    ctx.lineTo(0, -6.5);
+    ctx.lineTo(-4.8, -11);
     ctx.closePath();
     ctx.fill();
-    // Fluttering crimson tassel
-    const ts = Math.sin(time * 8) * 4;
+    ctx.stroke();
+    const ts = Math.sin(time * 8) * 4.5;
     ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(0, -9);
     ctx.quadraticCurveTo(ts, -4, ts * 1.4, 2);
     ctx.stroke();
-    // Spiraling wind ring
-    ctx.strokeStyle = '#7dd3fc';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.ellipse(0, -14 + Math.sin(time * 6) * 4, 7.5, 2.2, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let r = 0; r < 2; r++) {
+      ctx.strokeStyle = r === 0 ? '#7dd3fc' : '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, -16 + ((time * 18 + r * 10) % 18), 8.5 - r * 2, 2.4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
     ctx.restore();
   } else if (soulId === 'xuanshuangren') {
-    // 玄霜冰刃: counter-tilting crossed crystalline ice daggers + snowflake sparkles
+    // 玄霜冰刃: counter-tilting crossed crystalline ice daggers + frost mist + orbiting ice shards
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const fg = ctx.createRadialGradient(0, -4, 2, 0, -4, 20);
+    fg.addColorStop(0, 'rgba(224, 242, 254, 0.5)');
+    fg.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    ctx.fillStyle = fg;
+    ctx.beginPath();
+    ctx.arc(0, -4, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.rotate(side * (0.38 + Math.sin(time * 3.8) * 0.08 + clampedSurge * 0.25));
@@ -2219,39 +2533,46 @@ export function drawMartialSoulManifest(
       ig.addColorStop(0.5, '#67e8f9');
       ig.addColorStop(1, '#0e7490');
       ctx.fillStyle = ig;
+      ctx.strokeStyle = '#083344';
+      ctx.lineWidth = 0.65;
       ctx.beginPath();
       ctx.moveTo(0, -22);
-      ctx.lineTo(3.4, -8);
+      ctx.lineTo(3.6, -8);
       ctx.lineTo(2.4, 10);
       ctx.lineTo(-2.4, 10);
-      ctx.lineTo(-3.4, -8);
+      ctx.lineTo(-3.6, -8);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = '#0284c7';
       ctx.fillRect(-5, 9, 10, 2.5);
       ctx.restore();
     }
-    for (let i = 0; i < 4; i++) {
-      const a = time * 2.1 + (i * Math.PI) / 2;
+    for (let i = 0; i < 6; i++) {
+      const a = time * 2.2 + (i * Math.PI) / 3;
       ctx.fillStyle = '#ecfeff';
       ctx.beginPath();
-      ctx.arc(Math.cos(a) * 14, -4 + Math.sin(a) * 10, 1.5, 0, Math.PI * 2);
+      ctx.moveTo(Math.cos(a) * 15, -4 + Math.sin(a) * 10 - 2);
+      ctx.lineTo(Math.cos(a) * 15 + 1.5, -4 + Math.sin(a) * 10);
+      ctx.lineTo(Math.cos(a) * 15, -4 + Math.sin(a) * 10 + 2);
+      ctx.lineTo(Math.cos(a) * 15 - 1.5, -4 + Math.sin(a) * 10);
+      ctx.closePath();
       ctx.fill();
     }
   } else if (soulId === 'xingchenluopan') {
-    // 星辰罗盘: counter-rotating dual golden astrolabe rings + cosmic core + spinning needle
+    // 星辰罗盘: counter-rotating dual golden astrolabe rings + constellation star-lines + spinning needle
     ctx.save();
     ctx.rotate(time * 1.1);
     ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(0, -2, 14, 0, Math.PI * 2);
+    ctx.arc(0, -2, 14.5, 0, Math.PI * 2);
     ctx.stroke();
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI) / 4;
       ctx.beginPath();
       ctx.moveTo(Math.cos(a) * 12, -2 + Math.sin(a) * 12);
-      ctx.lineTo(Math.cos(a) * 16, -2 + Math.sin(a) * 16);
+      ctx.lineTo(Math.cos(a) * 16.5, -2 + Math.sin(a) * 16.5);
       ctx.stroke();
     }
     ctx.restore();
@@ -2260,27 +2581,44 @@ export function drawMartialSoulManifest(
     ctx.strokeStyle = '#a5b4fc';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.arc(0, -2, 9.5, 0, Math.PI * 2);
+    ctx.arc(0, -2, 9.8, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = '#312e81';
+    ctx.fillStyle = '#1e1b4b';
     ctx.beginPath();
-    ctx.arc(0, -2, 8.2, 0, Math.PI * 2);
+    ctx.arc(0, -2, 8.6, 0, Math.PI * 2);
     ctx.fill();
-    // Spinning star needle
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = '#c7d2fe';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(-5, -5);
+    ctx.lineTo(2, -7);
+    ctx.lineTo(5, 2);
+    ctx.lineTo(-3, 5);
+    ctx.closePath();
+    ctx.stroke();
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
-    ctx.moveTo(0, -10);
-    ctx.lineTo(2.4, -2);
-    ctx.lineTo(0, 6);
-    ctx.lineTo(-2.4, -2);
+    ctx.moveTo(0, -10.5);
+    ctx.lineTo(2.5, -2);
+    ctx.lineTo(0, 6.5);
+    ctx.lineTo(-2.5, -2);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
   } else if (soulId === 'xuanwugui') {
-    // 玄武神龟: rune-engraved hexagonal emerald-gold tortoise shell + rotating shield glyphs
+    // 玄武神龟: rune-engraved hexagonal emerald-gold tortoise fortress + additive barrier glow
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = '#5eead4';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, -1, 17 + Math.sin(time * 4) * 1.2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
     ctx.fillStyle = '#0f766e';
     ctx.strokeStyle = '#5eead4';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.1;
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3 - Math.PI / 2;
@@ -2296,7 +2634,7 @@ export function drawMartialSoulManifest(
     ctx.translate(0, -1);
     ctx.rotate(time * 0.9);
     ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3;
@@ -2306,25 +2644,32 @@ export function drawMartialSoulManifest(
     ctx.stroke();
     ctx.restore();
   } else if (soulId === 'xiangchang') {
-    // 食神香肠: golden-glazed spirit sausage + rising steam curls + healing sparkles
+    // 食神香肠: golden-glazed spirit sausage + golden blessing halo + rising steam curls
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 16, 9, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
     const sg = ctx.createLinearGradient(-12, -8, 12, 8);
-    sg.addColorStop(0, '#f97316');
+    sg.addColorStop(0, '#fb923c');
     sg.addColorStop(0.5, '#ea580c');
-    sg.addColorStop(1, '#9a3412');
+    sg.addColorStop(1, '#7c2d12');
     ctx.fillStyle = sg;
     ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.roundRect(-12, -4, 24, 10, 5);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 251, 235, 0.72)';
+    ctx.fillStyle = 'rgba(255, 251, 235, 0.78)';
     ctx.beginPath();
     ctx.roundRect(-8, -2, 16, 2.8, 1.4);
     ctx.fill();
-    // Rising aromatic steam curls
-    ctx.strokeStyle = 'rgba(254, 240, 138, 0.75)';
-    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+    ctx.lineWidth = 1.4;
     for (const sx of [-6, 0, 6]) {
       const off = (time * 12 + sx) % 10;
       ctx.beginPath();
@@ -2334,6 +2679,88 @@ export function drawMartialSoulManifest(
     }
   }
 
+  ctx.restore();
+}
+
+/**
+ * Renders a towering, translucent additive-glowing Martial Soul True-Body Phantom (武魂真身虚影)
+ * looming behind the cultivator during 武魂附体 / 武魂真身 or active skill release.
+ */
+export function drawMartialSoulTrueBodyPhantom(
+  ctx: CanvasRenderingContext2D,
+  soulId: string | null,
+  cx: number,
+  cy: number,
+  time: number,
+  alpha: number,
+  scale = 3.2
+): void {
+  if (!soulId || alpha <= 0.02) return;
+  const soulColorMap: Record<string, string> = {
+    haotianchui: '#ef4444',
+    lanyincao: '#38bdf8',
+    tiejian: '#cbd5e1',
+    qishajian: '#7dd3fc',
+    qibaoliulita: '#facc15',
+    xiehuofenghuang: '#f97316',
+    liuyizhitian: '#fde047',
+    xiemoubaihu: '#e2e8f0',
+    youminglingmao: '#a855f7',
+    yaomeihu: '#f43f5e',
+    rougutu: '#f472b6',
+    landianbawanglong: '#38bdf8',
+    bilinshehuang: '#22c55e',
+    haitang: '#f9a8d4',
+    panlonggun: '#eab308',
+    pojunqiang: '#38bdf8',
+    xiangchang: '#fb923c',
+    xingchenluopan: '#818cf8',
+    xuanshuangren: '#67e8f9',
+    xuanwugui: '#2dd4bf',
+  };
+  const auraCol = soulColorMap[soulId] ?? '#fde047';
+  const clampedAlpha = Math.max(0, Math.min(0.95, alpha));
+
+  ctx.save();
+  // Tall upward-billowing spirit-flame pillar behind phantom (soft so hero & blade stay crisp)
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = clampedAlpha * 0.24;
+  const pW = 64 + scale * 12;
+  const pH = 186 + scale * 20;
+  const pillarG = ctx.createLinearGradient(cx, cy + 126, cx, cy - pH * 0.55);
+  pillarG.addColorStop(0, `${auraCol}88`);
+  pillarG.addColorStop(0.55, `${auraCol}28`);
+  pillarG.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = pillarG;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 28, pW * 0.5, pH * 0.58, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tilted 3D perspective summoning rune array at phantom base
+  ctx.save();
+  ctx.translate(cx, cy + 118);
+  ctx.scale(1, 0.3);
+  ctx.rotate(time * 0.85);
+  ctx.strokeStyle = auraCol;
+  ctx.lineWidth = 3;
+  ctx.globalAlpha = clampedAlpha * 0.68;
+  ctx.beginPath();
+  ctx.arc(0, 0, 74 + Math.sin(time * 4) * 5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = '#fef08a';
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([12, 8]);
+  ctx.beginPath();
+  ctx.arc(0, 0, 58, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  ctx.restore();
+
+  // Towering translucent martial soul silhouette (source-over keeps forged bevels crisp!)
+  ctx.globalAlpha = clampedAlpha * 0.62;
+  drawMartialSoulManifest(ctx, soulId, cx, cy, time * 1.15, true, scale, Math.min(0.65, clampedAlpha * 0.65));
   ctx.restore();
 }
 
