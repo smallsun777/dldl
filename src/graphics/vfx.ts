@@ -84,14 +84,24 @@ export function renderBattleVfxAnim(
     }
 
     case 'pierce': {
-      // High-speed penetrating spirit lances + sonic ring
-      const fromX = anim.target === 'enemy' ? playerPos.x + 20 : enemyPos.x - 20;
-      const dir = anim.target === 'enemy' ? 1 : -1;
+      // High-speed penetrating spirit lances along true diagonal origin -> target vector
+      const origin = anim.target === 'enemy' ? playerPos : enemyPos;
+      const dx = pos.x - origin.x;
+      const dy = pos.y - origin.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const ux = dx / dist;
+      const uy = dy / dist;
+      const px = -uy;
+      const py = ux;
+      const ang = Math.atan2(dy, dx);
       for (let i = 0; i < 3; i++) {
         const lt = Math.max(0, Math.min(1, (t - i * 0.08) / 0.68));
         if (lt <= 0) continue;
-        const curX = fromX + (pos.x - fromX) * easeOutCubic(lt) + dir * 32 * lt;
-        const curY = pos.y + (i - 1) * 24;
+        const p = easeOutCubic(lt);
+        const offset = (i - 1) * 20;
+        const headX = origin.x + ux * (dist * p + 22) + px * offset;
+        const headY = origin.y + uy * (dist * p + 22) + py * offset;
+        const tailLen = 115 * burstScale;
         ctx.save();
         ctx.strokeStyle = i === 1 ? '#ffffff' : anim.color;
         ctx.shadowColor = anim.color;
@@ -99,20 +109,24 @@ export function renderBattleVfxAnim(
         ctx.lineWidth = (i === 1 ? 6 : 4) * burstScale * (1 - lt * 0.5);
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(curX - dir * 130 * burstScale, curY);
-        ctx.lineTo(curX + dir * 24, curY);
+        ctx.moveTo(headX - ux * tailLen, headY - uy * tailLen);
+        ctx.lineTo(headX, headY);
         ctx.stroke();
         ctx.restore();
       }
-      // Expanding sonic ring at impact
+      // Expanding sonic ring at impact oriented perpendicular to lance vector
       const ringR = 22 + easeOutCubic(t) * 86 * burstScale;
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(ang);
       ctx.strokeStyle = '#e0f2fe';
       ctx.shadowColor = anim.color;
       ctx.shadowBlur = 12;
       ctx.lineWidth = 4 * (1 - t);
       ctx.beginPath();
-      ctx.ellipse(pos.x, pos.y, ringR * 0.42, ringR, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, ringR * 0.42, ringR, 0, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
       break;
     }
 
@@ -414,8 +428,8 @@ export function renderBattleCutIn(
   ctx.fillStyle = `rgba(6, 8, 16, ${scrimAlpha})`;
   ctx.fillRect(0, 0, viewportW, viewportH);
 
-  // Banner clears the expanded top-left player plate (y=14..136)
-  const bannerY = 142;
+  // Banner clears the compact MHXY top HUD (y=8..98)
+  const bannerY = 122;
   const bannerH = isFusion ? 88 : cutIn.isResonanceBurst ? 84 : 74;
   const slideX = (1 - enter) * -280 + (1 - exit) * 120;
 

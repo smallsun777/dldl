@@ -3523,7 +3523,6 @@ export class GameEngine {
   }
 
   private renderBattleScene(ctx: CanvasRenderingContext2D, b: BattleState): void {
-    const S = VIEWPORT_W / 320; // 2.5 scale from logical battle.ts coordinates
     const shakeX =
       b.shakeTimer > 0 ? Math.round((Math.random() - 0.5) * 14) : 0;
     const shakeY =
@@ -3583,218 +3582,88 @@ export class GameEngine {
       ctx.restore();
     }
 
+    // Diagonal MHXY battlefield formation ground arrays
+    const drawFormationArray = (cx: number, cy: number, color: string, rx: number, ry: number) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.42);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.24 + 0.06 * Math.sin(this.animTime * 2.2);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx * 0.72, ry * 0.72, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    };
+    drawFormationArray(228, 336, '#f43f5e', 165, 58);
+    drawFormationArray(516, 496, '#facc15', 175, 62);
+
     const focused = getFocusedEnemy(b);
     const hasParty = b.companions.length > 0;
-    const playerX = hasParty
-      ? Math.round(294 + b.playerLunge * S)
-      : Math.round((84 + b.playerLunge) * S);
-    const playerGroundY = hasParty ? 442 : 434;
+    const basePx = hasParty ? 516 : 538;
+    const basePy = hasParty ? 512 : 508;
+    const playerX = Math.round(basePx - b.playerLunge * 1.65);
+    const playerGroundY = Math.round(basePy - b.playerLunge * 0.9);
+
     const enemyCount = Math.max(1, b.enemies.length);
     const enemySlots =
       enemyCount === 1
-        ? [{ cx: hasParty ? 594 : Math.round(234 * S), gy: focused.def.isHuman ? 434 : 418, scale: 1.0 }]
+        ? [{ cx: 235, gy: 352, scale: 0.9 }]
         : enemyCount === 2
           ? [
-              { cx: hasParty ? 534 : 520, gy: 438, scale: 0.86 },
-              { cx: hasParty ? 668 : 660, gy: 416, scale: 0.78 },
+              { cx: 168, gy: 374, scale: 0.82 },
+              { cx: 294, gy: 316, scale: 0.76 },
             ]
           : [
-              { cx: hasParty ? 514 : 498, gy: 440, scale: 0.78 },
-              { cx: hasParty ? 616 : 604, gy: 414, scale: 0.72 },
-              { cx: hasParty ? 710 : 702, gy: 434, scale: 0.76 },
+              { cx: 122, gy: 386, scale: 0.76 },
+              { cx: 230, gy: 338, scale: 0.72 },
+              { cx: 334, gy: 292, scale: 0.68 },
             ];
     const focusedSlot = enemySlots[b.targetEnemyIndex] ?? enemySlots[0];
-    const enemyX = Math.round(focusedSlot.cx - (focused.lunge ?? 0) * S);
-    const enemyGroundY = focusedSlot.gy;
+    const focusedEx = Math.round(focusedSlot.cx + (focused.lunge ?? 0) * 1.6);
+    const focusedEgy = Math.round(focusedSlot.gy + (focused.lunge ?? 0) * 0.9);
 
-    // Companion formation slots behind hero (drawn before hero so depth reads cleanly)
-    const compSlots = [
-      { cx: 104, groundY: 408, maxW: 140, maxH: 164 },
-      { cx: 184, groundY: 446, maxW: 144, maxH: 168 },
-    ];
-    b.companions.forEach((comp, idx) => {
-      const slot = compSlots[idx] ?? compSlots[1];
-      const cx = Math.round(slot.cx + comp.lunge * S);
-      const gy = slot.groundY;
-      const alive = comp.hp > 0;
-
+    // Classic MHXY underfoot shadowed nameplate helper
+    const drawMhxyNameplate = (cx: number, y: number, text: string, color: string) => {
       ctx.save();
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-      ctx.beginPath();
-      ctx.ellipse(cx, gy, 48, 12, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (!alive) ctx.globalAlpha = 0.35;
-      else if (comp.flashTimer > 0 && Math.floor(comp.flashTimer * 25) % 2 === 1) ctx.globalAlpha = 0.48;
-
-      const cImg = getCompanionSpriteImage(comp.def.assetKind, comp.def.assetId);
-      const cBob = alive ? Math.sin(this.animTime * 2.8 + idx * 1.3) * 2 : 0;
-      let cTop = gy - slot.maxH;
-      if (cImg) {
-        const { dw, dh } = this.fitImageBox(cImg, slot.maxW, slot.maxH);
-        ctx.drawImage(cImg, Math.round(cx - dw / 2), Math.round(gy - dh + 4 + cBob), dw, dh);
-        cTop = gy - dh;
-      }
-      ctx.restore();
-
-      // Compact HP bar + name pill for each companion
-      const barW = 72;
-      const barX = Math.round(cx - barW / 2);
-      const barY = Math.round(Math.max(150, cTop - 16));
-      const cRatio = Math.max(0, comp.hp / Math.max(1, comp.maxHp));
-      ctx.save();
-      ctx.fillStyle = 'rgba(15, 16, 26, 0.85)';
-      ctx.beginPath();
-      ctx.roundRect(barX - 4, barY - 16, barW + 8, 26, 5);
-      ctx.fill();
-      ctx.strokeStyle = alive ? comp.def.color : '#64748b';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = alive ? comp.def.color : '#94a3b8';
-      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(alive ? comp.def.name : `${comp.def.name}(退场)`, cx, barY - 5);
-      ctx.fillStyle = '#242236';
-      ctx.fillRect(barX, barY, barW, 6);
-      if (alive && cRatio > 0) {
-        ctx.fillStyle = cRatio > 0.35 ? '#4ade80' : '#f59e0b';
-        ctx.fillRect(barX, barY, Math.max(3, Math.round(barW * cRatio)), 6);
-      }
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = 'rgba(10, 8, 16, 0.92)';
+      ctx.strokeText(text, cx, y);
+      ctx.fillStyle = color;
+      ctx.fillText(text, cx, y);
       ctx.restore();
-    });
+    };
 
-    // Ground shadow under hero
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
-    ctx.beginPath();
-    ctx.ellipse(playerX, playerGroundY, hasParty ? 64 : 76, 16, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    const activeSoulId = getActiveMartialSoulId(this.player);
-    const dormantSoulId =
-      this.player.activeSoulSlot === 2
-        ? this.player.martialSoulId
-        : this.player.secondarySoulId;
-    const activeRings = getActiveRings(this.player);
-    const soul = getMartialSoulById(activeSoulId);
-    const hasPossess = b.playerStatuses.some((s) => s.type === 'possess');
-    const hasGuard = b.playerStatuses.some((s) => s.type === 'guard');
-    if (hasPossess && soul) {
+    const drawMhxyMiniBar = (cx: number, y: number, ratio: number, fillHex: string) => {
+      const bw = 66;
+      const bx = Math.round(cx - bw / 2);
       ctx.save();
-      ctx.strokeStyle = soul.color;
-      ctx.shadowColor = soul.color;
-      ctx.shadowBlur = 18;
-      ctx.lineWidth = 3.5;
-      ctx.globalAlpha = 0.72 + Math.sin(this.animTime * 8) * 0.22;
+      ctx.fillStyle = 'rgba(12, 10, 20, 0.88)';
       ctx.beginPath();
-      ctx.ellipse(playerX, 318, 86, 118, 0, 0, Math.PI * 2);
+      ctx.roundRect(bx - 1, y - 1, bw + 2, 8, 3);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(212, 168, 79, 0.55)';
+      ctx.lineWidth = 0.8;
       ctx.stroke();
-      ctx.restore();
-    }
-
-    if (hasGuard) {
-      ctx.save();
-      ctx.strokeStyle = '#38bdf8';
-      ctx.shadowColor = '#38bdf8';
-      ctx.shadowBlur = 14;
-      ctx.lineWidth = 4;
-      ctx.globalAlpha = 0.8;
-      ctx.beginPath();
-      ctx.ellipse(playerX, 322, 74, 108, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    if (this.player.awakened && activeSoulId) {
-      drawMartialSoulManifest(
-        ctx,
-        activeSoulId,
-        hasParty ? playerX - 36 : playerX - 96,
-        hasParty ? 204 : 228,
-        this.animTime,
-        hasPossess,
-        hasParty ? 1.85 : 2.3
-      );
-      if (dormantSoulId) {
-        drawMartialSoulManifest(
-          ctx,
-          dormantSoulId,
-          hasParty ? playerX + 62 : playerX + 82,
-          hasParty ? 198 : 220,
-          this.animTime + 1.2,
-          hasPossess,
-          hasParty ? 1.5 : 1.75
-        );
+      if (ratio > 0) {
+        ctx.fillStyle = fillHex;
+        ctx.beginPath();
+        ctx.roundRect(bx, y, Math.max(3, Math.round(bw * ratio)), 6, 2);
+        ctx.fill();
       }
-    }
-
-    // Player luminous Soul Rings (adaptive spacing for 1~9 rings!)
-    const ringStep = activeRings.length > 5 ? 14 : 21;
-    activeRings.forEach((ring, idx) => {
-      const isFlashing =
-        b.activeRingTimer > 0 &&
-        (b.activeRingIndex === ring.ringIndex || b.activeRingFlash === ring.color);
-      const lift = isFlashing ? Math.sin(Math.min(1, 1 - b.activeRingTimer / 1.05) * Math.PI) * 52 : 0;
-      const orbitY = 398 - idx * ringStep - lift + Math.sin(this.animTime * 4 + idx) * 3.5;
-      const hex = getRingHexColor(ring.color);
-      ctx.save();
-      if (isFlashing && b.activeRingIndex === ring.ringIndex) {
-        const pillarG = ctx.createLinearGradient(playerX - 88, 0, playerX + 88, 0);
-        pillarG.addColorStop(0, 'rgba(255,255,255,0)');
-        pillarG.addColorStop(0.5, hex);
-        pillarG.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.globalAlpha = Math.min(0.45, b.activeRingTimer * 0.55);
-        ctx.fillStyle = pillarG;
-        ctx.fillRect(playerX - 88, 0, 176, playerGroundY + 12);
-      }
-      ctx.strokeStyle = hex;
-      ctx.shadowColor = hex;
-      ctx.shadowBlur = isFlashing ? 26 : 12;
-      ctx.lineWidth = isFlashing ? 7 : 3.5;
-      ctx.globalAlpha = isFlashing ? 1 : 0.9;
-      ctx.beginPath();
-      ctx.ellipse(playerX, orbitY, isFlashing ? 106 : 78, isFlashing ? 26 : 16, 0, 0, Math.PI * 2);
-      ctx.stroke();
       ctx.restore();
-    });
+    };
 
-    ctx.save();
-    if (b.playerFlashTimer > 0 && Math.floor(b.playerFlashTimer * 25) % 2 === 1) {
-      ctx.globalAlpha = 0.48;
-    }
-    const bob = Math.sin(this.animTime * 2.4) * 2.5;
-    const heroImg = getHeroSpriteImage(this.player.avatarId);
-    if (heroImg) {
-      const { dw, dh } = this.fitImageBox(heroImg, hasParty ? 186 : 210, hasParty ? 218 : 246);
-      ctx.drawImage(
-        heroImg,
-        Math.round(playerX - dw / 2),
-        Math.round(playerGroundY - dh + 4 + bob),
-        dw,
-        dh
-      );
-    } else {
-      const pSprite = getBattleCharacterCanvas(this.player.avatarId);
-      ctx.drawImage(pSprite, playerX - 72, playerGroundY - 178 + bob, 144, 180);
-    }
-    ctx.restore();
-
-    // Active Pet Companion beside player
-    if (this.player.activePetUid) {
-      const pet = this.player.pets.find((p) => p.uid === this.player.activePetUid);
-      if (pet) {
-        drawPetCompanion(
-          ctx,
-          pet.spriteId,
-          pet.color,
-          hasParty ? 248 : playerX - 116,
-          hasParty ? 244 : 376,
-          this.animTime,
-          hasParty ? 1.8 : 2.2
-        );
-      }
-    }
-
-    // Multi-enemy formation (sorted back-to-front by ground Y)
+    // 1. Top-Left Diagonal Enemy Formation (facing Bottom-Right via horizontal flip)
     this.enemyClickRects = [];
     const renderEntries = b.enemies
       .map((enemy, idx) => ({
@@ -3806,18 +3675,32 @@ export class GameEngine {
 
     for (const { enemy, idx, slot } of renderEntries) {
       if (enemy.hp <= 0) continue;
-      const ex = Math.round(slot.cx - (enemy.lunge ?? 0) * S);
-      const egy = slot.gy;
+      const ex = Math.round(slot.cx + (enemy.lunge ?? 0) * 1.6);
+      const egy = Math.round(slot.gy + (enemy.lunge ?? 0) * 0.9);
       const isFocused = idx === b.targetEnemyIndex;
       const isTele = isEnemyUnitTelegraphing(enemy);
       const isVuln = enemy.statuses.some((st) => st.type === 'vulnerable' && st.turns > 0);
       const eRingHex = getRingHexColor(enemy.color);
 
       // Enemy shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
       ctx.beginPath();
-      ctx.ellipse(ex, egy, Math.round(84 * slot.scale), Math.round(18 * slot.scale), 0, 0, Math.PI * 2);
+      ctx.ellipse(ex, egy, Math.round(68 * slot.scale), Math.round(15 * slot.scale), 0, 0, Math.PI * 2);
       ctx.fill();
+
+      // Focused golden ground ring
+      if (isFocused) {
+        const fPulse = 1 + Math.sin(this.animTime * 6) * 0.08;
+        ctx.save();
+        ctx.strokeStyle = '#fde047';
+        ctx.shadowColor = '#facc15';
+        ctx.shadowBlur = 12;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(ex, egy, Math.round(72 * slot.scale * fPulse), Math.round(17 * slot.scale * fPulse), 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Break-Vulnerable pulsing aura ring
       if (isVuln) {
@@ -3828,25 +3711,25 @@ export class GameEngine {
         ctx.lineWidth = 3;
         ctx.globalAlpha = 0.72 + Math.sin(this.animTime * 9) * 0.25;
         ctx.beginPath();
-        ctx.ellipse(ex, egy, Math.round(92 * slot.scale), Math.round(22 * slot.scale), 0, 0, Math.PI * 2);
+        ctx.ellipse(ex, egy, Math.round(80 * slot.scale), Math.round(20 * slot.scale), 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
       // Enemy Soul Rings
       if (enemy.def.isHuman && enemy.def.fixedRings) {
-        const rStep = enemy.def.fixedRings.length > 5 ? 14 : 20;
+        const rStep = enemy.def.fixedRings.length > 5 ? 12 : 17;
         enemy.def.fixedRings.forEach((ringColor, rIdx) => {
-          const orbitY = egy - 42 - rIdx * rStep * slot.scale + Math.sin(this.animTime * 4 + rIdx + idx) * 3.5;
+          const orbitY = egy - 36 - rIdx * rStep * slot.scale + Math.sin(this.animTime * 4 + rIdx + idx) * 3;
           const hex = getRingHexColor(ringColor);
           ctx.save();
           ctx.strokeStyle = hex;
           ctx.shadowColor = hex;
           ctx.shadowBlur = 10;
-          ctx.lineWidth = 3;
-          ctx.globalAlpha = 0.88;
+          ctx.lineWidth = 2.8;
+          ctx.globalAlpha = 0.85;
           ctx.beginPath();
-          ctx.ellipse(ex, orbitY, Math.round(74 * slot.scale), Math.round(15 * slot.scale), 0, 0, Math.PI * 2);
+          ctx.ellipse(ex, orbitY, Math.round(62 * slot.scale), Math.round(13 * slot.scale), 0, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         });
@@ -3854,22 +3737,22 @@ export class GameEngine {
         ctx.save();
         ctx.strokeStyle = eRingHex;
         ctx.shadowColor = eRingHex;
-        ctx.shadowBlur = 14;
-        ctx.lineWidth = 3.2;
+        ctx.shadowBlur = 12;
+        ctx.lineWidth = 3;
         ctx.globalAlpha = 0.72;
         ctx.beginPath();
-        ctx.ellipse(ex, egy - 14, Math.round(88 * slot.scale), Math.round(18 * slot.scale), 0, 0, Math.PI * 2);
+        ctx.ellipse(ex, egy - 12, Math.round(74 * slot.scale), Math.round(15 * slot.scale), 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
       const beastBob = enemy.def.isHuman
-        ? Math.sin(this.animTime * 2.4 + 1 + idx) * 2.4
-        : Math.sin(this.animTime * 3.2 + idx * 1.1) * 3.2;
+        ? Math.sin(this.animTime * 2.4 + 1 + idx) * 2.2
+        : Math.sin(this.animTime * 3.2 + idx * 1.1) * 3;
       const eFlash = enemy.flashTimer ?? (isFocused ? b.enemyFlashTimer : 0);
-      let topY = egy - Math.round(190 * slot.scale);
-      let hitW = Math.round(150 * slot.scale);
-      let hitH = Math.round(180 * slot.scale);
+      let topY = egy - Math.round(165 * slot.scale);
+      let hitW = Math.round(130 * slot.scale);
+      let hitH = Math.round(160 * slot.scale);
       ctx.save();
       if (eFlash > 0 && Math.floor(eFlash * 25) % 2 === 1) {
         ctx.globalAlpha = 0.45;
@@ -3877,34 +3760,24 @@ export class GameEngine {
       const enemyImg = enemy.def.isHuman
         ? getNpcSpriteImage(enemy.def.spriteId)
         : getBeastSpriteImage(enemy.def.spriteId);
+      ctx.translate(ex, 0);
+      ctx.scale(-1, 1); // Face bottom-right toward player formation
       if (enemyImg) {
-        const maxW = Math.round((enemy.def.isHuman ? 206 : enemy.def.isBoss ? 286 : 246) * slot.scale);
-        const maxH = Math.round((enemy.def.isHuman ? 242 : enemy.def.isBoss ? 236 : 206) * slot.scale);
+        const maxW = Math.round((enemy.def.isHuman ? 176 : enemy.def.isBoss ? 240 : 212) * slot.scale);
+        const maxH = Math.round((enemy.def.isHuman ? 210 : enemy.def.isBoss ? 204 : 184) * slot.scale);
         const { dw, dh } = this.fitImageBox(enemyImg, maxW, maxH);
         if (enemy.def.spriteId === 'beast_vine') {
           ctx.filter = 'hue-rotate(-32deg) brightness(0.95)';
         }
-        ctx.drawImage(
-          enemyImg,
-          Math.round(ex - dw / 2),
-          Math.round(egy - dh + 6 + beastBob),
-          dw,
-          dh
-        );
+        ctx.drawImage(enemyImg, Math.round(-dw / 2), Math.round(egy - dh + 4 + beastBob), dw, dh);
         topY = egy - dh;
-        hitW = Math.max(96, dw);
-        hitH = Math.max(120, dh);
+        hitW = Math.max(88, dw);
+        hitH = Math.max(108, dh);
       } else {
-        const beastW = Math.round((enemy.def.isHuman ? 140 : enemy.def.isBoss ? 172 : 152) * slot.scale);
-        const beastH = Math.round((enemy.def.isHuman ? 176 : enemy.def.isBoss ? 162 : 142) * slot.scale);
+        const beastW = Math.round((enemy.def.isHuman ? 124 : enemy.def.isBoss ? 152 : 136) * slot.scale);
+        const beastH = Math.round((enemy.def.isHuman ? 156 : enemy.def.isBoss ? 146 : 128) * slot.scale);
         const eSprite = getBattleOpponentSprite(enemy.def.spriteId, enemy.def.isHuman);
-        ctx.drawImage(
-          eSprite,
-          Math.round(ex - beastW / 2),
-          Math.round(egy - beastH + 6 + beastBob),
-          beastW,
-          beastH
-        );
+        ctx.drawImage(eSprite, Math.round(-beastW / 2), Math.round(egy - beastH + 4 + beastBob), beastW, beastH);
         topY = egy - beastH;
         hitW = beastW;
         hitH = beastH;
@@ -3914,59 +3787,47 @@ export class GameEngine {
       this.enemyClickRects.push({
         index: idx,
         x: Math.round(ex - hitW / 2),
-        y: Math.round(topY - 24),
+        y: Math.round(topY - 26),
         w: hitW,
-        h: hitH + 34,
+        h: hitH + 46,
       });
 
-      // Per-enemy mini HP bar + name when fighting 2+ enemies
-      const mbY = Math.max(194, topY - 10);
-      if (enemyCount > 1) {
-        const mbW = 86;
-        const mbX = Math.round(ex - mbW / 2);
-        const ratio = Math.max(0, enemy.hp / Math.max(1, enemy.maxHp));
-        ctx.save();
-        ctx.fillStyle = 'rgba(15, 16, 26, 0.88)';
-        ctx.beginPath();
-        ctx.roundRect(mbX - 5, mbY - 16, mbW + 10, 27, 5);
-        ctx.fill();
-        ctx.strokeStyle = isFocused ? '#fde047' : isTele ? '#f87171' : eRingHex;
-        ctx.lineWidth = isFocused ? 1.8 : 1.1;
-        ctx.stroke();
-        ctx.fillStyle = isFocused ? '#fef08a' : '#e2e8f0';
-        ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(enemy.def.name.split('·')[0].slice(0, 5), ex, mbY - 5);
-        ctx.fillStyle = '#242236';
-        ctx.fillRect(mbX, mbY, mbW, 6);
-        if (ratio > 0) {
-          ctx.fillStyle = isTele ? '#f97316' : ratio > 0.35 ? '#ef4444' : '#b91c1c';
-          ctx.fillRect(mbX, mbY, Math.max(3, Math.round(mbW * ratio)), 6);
-        }
-        ctx.restore();
-      }
+      // MHXY compact overhead red HP bar (for EVERY alive enemy, including 1v1)
+      const hpBarY = Math.max(122, topY - 10);
+      const hpRatio = Math.max(0, enemy.hp / Math.max(1, enemy.maxHp));
+      drawMhxyMiniBar(ex, hpBarY, hpRatio, isTele ? '#f97316' : hpRatio > 0.35 ? '#ef4444' : '#b91c1c');
 
-      // Focused golden reticle ▼ 集火 (drawn cleanly ABOVE the mini HP pill!)
-      if (enemyCount > 1 && isFocused) {
+      // Classic MHXY underfoot shadowed nameplate
+      const nameColor = isFocused || enemy.def.isBoss ? '#fde047' : enemy.isElite ? '#fb923c' : '#f8fafc';
+      const shortEnemyName = enemy.def.name.split('·')[0].slice(0, 6);
+      drawMhxyNameplate(
+        ex,
+        egy + 16,
+        `${enemy.def.isBoss ? '★' : enemy.isElite ? '✦' : ''}${shortEnemyName}`,
+        nameColor
+      );
+
+      // Bouncing golden ▼ 集火 cleanly above overhead HP bar
+      if (isFocused && enemyCount > 1) {
         const rBob = Math.sin(this.animTime * 8) * 3;
         ctx.save();
         ctx.fillStyle = '#fde047';
         ctx.strokeStyle = '#78350f';
-        ctx.lineWidth = 2.5;
-        ctx.font = 'bold 13px "Microsoft YaHei", sans-serif';
+        ctx.lineWidth = 2.4;
+        ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeText('▼ 集火', ex, mbY - 24 + rBob);
-        ctx.fillText('▼ 集火', ex, mbY - 24 + rBob);
+        ctx.strokeText('▼ 集火', ex, Math.max(114, hpBarY - 10 + rBob));
+        ctx.fillText('▼ 集火', ex, Math.max(114, hpBarY - 10 + rBob));
         ctx.restore();
       }
 
-      // Telegraphing warning badge directly above enemy (and above ▼ 集火 if focused)
+      // Telegraphing warning badge cleanly above ▼ 集火
       if (isTele && !b.cutIn) {
-        const teleY = enemyCount > 1 && isFocused ? mbY - 58 : mbY - 40;
+        const teleY = isFocused && enemyCount > 1 ? Math.max(100, hpBarY - 38) : Math.max(100, hpBarY - 22);
         ctx.save();
-        ctx.fillStyle = 'rgba(185, 28, 28, 0.92)';
+        ctx.fillStyle = 'rgba(185, 28, 28, 0.94)';
         ctx.beginPath();
-        ctx.roundRect(ex - 32, Math.max(166, teleY), 64, 18, 5);
+        ctx.roundRect(ex - 28, teleY, 56, 17, 5);
         ctx.fill();
         ctx.strokeStyle = '#fde047';
         ctx.lineWidth = 1;
@@ -3975,302 +3836,479 @@ export class GameEngine {
         ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('⚠ 蓄力', ex, Math.max(175, teleY + 9));
+        ctx.fillText('⚠ 蓄力', ex, teleY + 8.5);
         ctx.restore();
       }
     }
 
-    // Top Speed Turn-Order Ribbon (行动顺序 — sits cleanly right of player plate & below enemy plate)
-    if (!b.cutIn) {
-      const order = getBattleTurnOrder(this.player, b).slice(0, 6);
-      const rx = 382;
-      const ry = 108;
-      const rw = 402;
-      const rh = 24;
-      ctx.save();
-      ctx.fillStyle = 'rgba(16, 15, 28, 0.88)';
+    // 2. Bottom-Right Diagonal Player Formation (depth-sorted back-to-front by groundY)
+    const activeSoulId = getActiveMartialSoulId(this.player);
+    const dormantSoulId =
+      this.player.activeSoulSlot === 2 ? this.player.martialSoulId : this.player.secondarySoulId;
+    const activeRings = getActiveRings(this.player);
+    const soul = getMartialSoulById(activeSoulId);
+    const compSlots = [
+      { cx: 406, groundY: 562, maxW: 128, maxH: 150 }, // front-left (drawn last)
+      { cx: 616, groundY: 454, maxW: 128, maxH: 150 }, // rear-right (drawn behind hero)
+    ];
+
+    type AllyDrawItem = { sortY: number; draw: () => void };
+    const allyDrawList: AllyDrawItem[] = [];
+
+    // Active Soul Pet in classic MHXY 召唤兽前排护主位
+    if (this.player.activePetUid) {
+      const pet = this.player.pets.find((p) => p.uid === this.player.activePetUid);
+      if (pet) {
+        const petX = hasParty ? 434 : 444;
+        const petY = hasParty ? 446 : 442;
+        allyDrawList.push({
+          sortY: petY,
+          draw: () => {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+            ctx.beginPath();
+            ctx.ellipse(petX, petY + 4, 28, 9, 0, 0, Math.PI * 2);
+            ctx.fill();
+            drawPetCompanion(ctx, pet.spriteId, pet.color, petX, petY - 34, this.animTime, 1.85);
+            drawMhxyNameplate(petX, petY + 18, pet.name, '#67e8f9');
+          },
+        });
+      }
+    }
+
+    // Companion draw entries
+    b.companions.forEach((comp, idx) => {
+      const slot = compSlots[idx] ?? compSlots[0];
+      allyDrawList.push({
+        sortY: slot.groundY,
+        draw: () => {
+          const cx = Math.round(slot.cx - comp.lunge * 1.5);
+          const gy = Math.round(slot.groundY - comp.lunge * 0.85);
+          const alive = comp.hp > 0;
+          ctx.save();
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+          ctx.beginPath();
+          ctx.ellipse(cx, gy, 44, 11, 0, 0, Math.PI * 2);
+          ctx.fill();
+          if (!alive) ctx.globalAlpha = 0.35;
+          else if (comp.flashTimer > 0 && Math.floor(comp.flashTimer * 25) % 2 === 1) ctx.globalAlpha = 0.48;
+          const cImg = getCompanionSpriteImage(comp.def.assetKind, comp.def.assetId);
+          const cBob = alive ? Math.sin(this.animTime * 2.8 + idx * 1.3) * 2 : 0;
+          let cTop = gy - slot.maxH;
+          if (cImg) {
+            const { dw, dh } = this.fitImageBox(cImg, slot.maxW, slot.maxH);
+            ctx.save();
+            ctx.translate(cx, 0);
+            ctx.scale(-1, 1); // Face top-left toward enemies
+            ctx.drawImage(cImg, Math.round(-dw / 2), Math.round(gy - dh + 4 + cBob), dw, dh);
+            ctx.restore();
+            cTop = gy - dh;
+          }
+          ctx.restore();
+          const cRatio = Math.max(0, comp.hp / Math.max(1, comp.maxHp));
+          drawMhxyMiniBar(cx, Math.max(122, cTop - 8), cRatio, alive ? (cRatio > 0.35 ? '#4ade80' : '#f59e0b') : '#64748b');
+          drawMhxyNameplate(cx, gy + 15, alive ? comp.def.name : `${comp.def.name}(倒地)`, alive ? '#5eead4' : '#94a3b8');
+        },
+      });
+    });
+
+    // Hero draw entry
+    allyDrawList.push({
+      sortY: basePy,
+      draw: () => {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
+        ctx.beginPath();
+        ctx.ellipse(playerX, playerGroundY, 58, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const hasPossess = b.playerStatuses.some((s) => s.type === 'possess');
+        const hasGuard = b.playerStatuses.some((s) => s.type === 'guard');
+        if (hasPossess && soul) {
+          ctx.save();
+          ctx.strokeStyle = soul.color;
+          ctx.shadowColor = soul.color;
+          ctx.shadowBlur = 18;
+          ctx.lineWidth = 3.2;
+          ctx.globalAlpha = 0.72 + Math.sin(this.animTime * 8) * 0.22;
+          ctx.beginPath();
+          ctx.ellipse(playerX, playerGroundY - 96, 74, 102, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (hasGuard) {
+          ctx.save();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.shadowColor = '#38bdf8';
+          ctx.shadowBlur = 14;
+          ctx.lineWidth = 3.5;
+          ctx.globalAlpha = 0.8;
+          ctx.beginPath();
+          ctx.ellipse(playerX, playerGroundY - 92, 66, 94, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (this.player.awakened && activeSoulId) {
+          drawMartialSoulManifest(ctx, activeSoulId, playerX + 54, playerGroundY - 194, this.animTime, hasPossess, 1.72);
+          if (dormantSoulId) {
+            drawMartialSoulManifest(ctx, dormantSoulId, playerX - 58, playerGroundY - 188, this.animTime + 1.2, hasPossess, 1.4);
+          }
+        }
+
+        // Player luminous Soul Rings (adaptive spacing for 1~9 rings!)
+        const ringStep = activeRings.length > 5 ? 12 : 18;
+        activeRings.forEach((ring, idx) => {
+          const isFlashing =
+            b.activeRingTimer > 0 &&
+            (b.activeRingIndex === ring.ringIndex || b.activeRingFlash === ring.color);
+          const lift = isFlashing ? Math.sin(Math.min(1, 1 - b.activeRingTimer / 1.05) * Math.PI) * 44 : 0;
+          const orbitY = playerGroundY - 34 - idx * ringStep - lift + Math.sin(this.animTime * 4 + idx) * 3;
+          const hex = getRingHexColor(ring.color);
+          ctx.save();
+          if (isFlashing && b.activeRingIndex === ring.ringIndex) {
+            const pillarG = ctx.createLinearGradient(playerX - 78, 0, playerX + 78, 0);
+            pillarG.addColorStop(0, 'rgba(255,255,255,0)');
+            pillarG.addColorStop(0.5, hex);
+            pillarG.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.globalAlpha = Math.min(0.45, b.activeRingTimer * 0.55);
+            ctx.fillStyle = pillarG;
+            ctx.fillRect(playerX - 78, 0, 156, playerGroundY + 12);
+          }
+          ctx.strokeStyle = hex;
+          ctx.shadowColor = hex;
+          ctx.shadowBlur = isFlashing ? 24 : 10;
+          ctx.lineWidth = isFlashing ? 6.5 : 3;
+          ctx.globalAlpha = isFlashing ? 1 : 0.88;
+          ctx.beginPath();
+          ctx.ellipse(playerX, orbitY, isFlashing ? 92 : 68, isFlashing ? 22 : 14, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        ctx.save();
+        if (b.playerFlashTimer > 0 && Math.floor(b.playerFlashTimer * 25) % 2 === 1) {
+          ctx.globalAlpha = 0.48;
+        }
+        const bob = Math.sin(this.animTime * 2.4) * 2.4;
+        const heroImg = getHeroSpriteImage(this.player.avatarId);
+        let hTop = playerGroundY - 190;
+        if (heroImg) {
+          const { dw, dh } = this.fitImageBox(heroImg, 166, 196);
+          ctx.save();
+          ctx.translate(playerX, 0);
+          ctx.scale(-1, 1); // Face top-left toward enemies
+          ctx.drawImage(heroImg, Math.round(-dw / 2), Math.round(playerGroundY - dh + 4 + bob), dw, dh);
+          ctx.restore();
+          hTop = playerGroundY - dh;
+        } else {
+          const pSprite = getBattleCharacterCanvas(this.player.avatarId);
+          ctx.save();
+          ctx.translate(playerX, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(pSprite, -64, playerGroundY - 160 + bob, 128, 160);
+          ctx.restore();
+          hTop = playerGroundY - 160;
+        }
+        ctx.restore();
+
+        const pHpRatioHero = Math.max(0, this.player.hp / Math.max(1, this.player.maxHp));
+        drawMhxyMiniBar(playerX, Math.max(122, hTop - 8), pHpRatioHero, pHpRatioHero > 0.35 ? '#4ade80' : '#f59e0b');
+        const heroTitle = getTitleByLevel(this.player.level, this.player.rings.length, this.player.douluoTitle);
+        drawMhxyNameplate(playerX, playerGroundY + 16, `[${heroTitle}] ${this.player.name}`, '#a7f3d0');
+      },
+    });
+
+    allyDrawList.sort((a, c) => a.sortY - c.sortY);
+    for (const item of allyDrawList) item.draw();
+
+    // Helper: remap logical battle.ts (320x240) VFX/floating coords onto diagonal MHXY battlefield
+    const playerPos = { x: playerX, y: playerGroundY - 105 };
+    const enemyPos = { x: focusedEx, y: focusedEgy - 96 };
+    const mapBattleCoord = (lx: number, ly: number): { x: number; y: number } => {
+      if (lx < 145) {
+        return {
+          x: Math.max(28, Math.min(VIEWPORT_W - 130, Math.round(playerPos.x + (lx - 72) * 1.15))),
+          y: Math.max(115, Math.min(VIEWPORT_H - 36, Math.round(playerPos.y + (ly - 96) * 1.1))),
+        };
+      }
+      return {
+        x: Math.max(24, Math.min(VIEWPORT_W - 140, Math.round(enemyPos.x + (lx - 216) * 1.15))),
+        y: Math.max(112, Math.min(VIEWPORT_H - 42, Math.round(enemyPos.y + (ly - 102) * 1.1))),
+      };
+    };
+
+    // Glowing battle VFX particles (remapped to diagonal actors)
+    ctx.save();
+    for (const p of b.particles) {
+      const mp = mapBattleCoord(p.x, p.y);
+      ctx.fillStyle = p.color;
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 10;
       ctx.beginPath();
-      ctx.roundRect(rx, ry, rw, rh, 6);
+      ctx.arc(mp.x, mp.y, p.size * 1.9, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(212, 168, 79, 0.65)';
+    }
+    ctx.restore();
+
+    // === MHXY Classic Top HUD (y: 8..98, zero overlap!) ===
+    // 1. Top-Left Focused Enemy Card (x: 10, y: 10, w: 208, h: 54)
+    const aliveEnemyCount = b.enemies.filter((e) => e.hp > 0).length;
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 15, 28, 0.9)';
+    ctx.beginPath();
+    ctx.roundRect(10, 10, 208, 54, 7);
+    ctx.fill();
+    ctx.strokeStyle = getRingHexColor(focused.color);
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 12px "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
+    ctx.fillText(`${focused.def.name.split('·')[0]} Lv.${focused.level}`, 18, 25, 118);
+    ctx.fillStyle = getRingHexColor(focused.color);
+    ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(enemyCount > 1 ? `敌 ${aliveEnemyCount}/${enemyCount}` : focused.def.isHuman ? '魂师' : `${focused.years}年`, 210, 25, 72);
+    ctx.textAlign = 'left';
+
+    const fHpRatio = Math.max(0, focused.hp / Math.max(1, focused.maxHp));
+    ctx.fillStyle = '#261e33';
+    ctx.beginPath();
+    ctx.roundRect(18, 33, 192, 9, 4);
+    ctx.fill();
+    if (fHpRatio > 0) {
+      ctx.fillStyle = fHpRatio > 0.4 ? '#ef4444' : fHpRatio > 0.2 ? '#f59e0b' : '#b91c1c';
+      ctx.beginPath();
+      ctx.roundRect(18, 33, Math.max(5, Math.round(192 * fHpRatio)), 9, 4);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 10px monospace';
+    ctx.fillText(`HP ${focused.hp}/${focused.maxHp}`, 18, 54);
+    const statusMap: Record<string, string> = { bind: '定身', poison: '剧毒', burn: '灼烧', vulnerable: '易伤' };
+    const stLabels = focused.statuses.filter((s) => s.turns > 0 && statusMap[s.type]).map((s) => statusMap[s.type]);
+    if (stLabels.length > 0) {
+      ctx.fillStyle = '#f0abfc';
+      ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(stLabels.join(' '), 210, 54);
+      ctx.textAlign = 'left';
+    }
+    ctx.restore();
+
+    // Active Domain badge below enemy card (hidden during cut-ins)
+    if (b.activeDomain && !b.cutIn) {
+      const dom = b.activeDomain.def;
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 16, 26, 0.9)';
+      ctx.beginPath();
+      ctx.roundRect(10, 68, 208, 24, 6);
+      ctx.fill();
+      ctx.strokeStyle = dom.accentColor;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = dom.accentColor;
+      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`🌐 ${dom.name} · 剩${b.activeDomain.turnsLeft}回合`, 18, 80, 192);
+      ctx.restore();
+    }
+
+    // 2. Top-Center Classical Round Medallion (x: 308, y: 8, w: 120, h: 36)
+    ctx.save();
+    const rGrad = ctx.createLinearGradient(308, 8, 308, 44);
+    rGrad.addColorStop(0, 'rgba(110, 28, 24, 0.94)');
+    rGrad.addColorStop(1, 'rgba(54, 14, 18, 0.96)');
+    ctx.fillStyle = rGrad;
+    ctx.beginPath();
+    ctx.roundRect(308, 8, 120, 36, 9);
+    ctx.fill();
+    ctx.strokeStyle = '#d4a84f';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.font = 'bold 14px "STKaiti", "KaiTi", "Microsoft YaHei", serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`第 ${b.roundNumber} 回合`, 368, 23);
+    ctx.fillStyle = b.turn === 'player' ? '#4ade80' : '#fca5a5';
+    ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+    ctx.fillText(b.turn === 'player' ? '● 待令' : '● 交锋中', 368, 37);
+    ctx.restore();
+
+    // Speed Turn-Order Strip (x: 224, y: 49, w: 286, h: 22)
+    if (!b.cutIn) {
+      const order = getBattleTurnOrder(this.player, b).slice(0, 5);
+      const rx = 224;
+      const ry = 49;
+      const rw = 286;
+      const rh = 22;
+      ctx.save();
+      ctx.fillStyle = 'rgba(16, 14, 26, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(rx, ry, rw, rh, 5);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(212, 168, 79, 0.6)';
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.fillStyle = '#facc15';
-      ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+      ctx.font = 'bold 9px "Microsoft YaHei", sans-serif';
       ctx.textBaseline = 'middle';
-      ctx.fillText('行动顺序', rx + 7, ry + rh / 2);
-      let cx = rx + 54;
+      ctx.fillText('序', rx + 6, ry + rh / 2);
+      let cx = rx + 20;
       for (let i = 0; i < order.length; i++) {
         const entry = order[i];
         const tag = `${entry.name.slice(0, 3)}${entry.kind === 'enemy' && entry.isFocused ? '★' : ''}`;
-        ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
-        const tw = Math.min(54, Math.ceil(ctx.measureText(tag).width) + 10);
-        if (cx + tw > rx + rw - 5) break;
+        ctx.font = 'bold 9px "Microsoft YaHei", sans-serif';
+        const tw = Math.min(48, Math.ceil(ctx.measureText(tag).width) + 8);
+        if (cx + tw > rx + rw - 4) break;
         ctx.fillStyle =
           entry.kind === 'player'
-            ? 'rgba(202, 138, 4, 0.4)'
+            ? 'rgba(202, 138, 4, 0.42)'
             : entry.kind === 'companion'
-              ? 'rgba(16, 185, 129, 0.3)'
-              : 'rgba(185, 28, 28, 0.32)';
+              ? 'rgba(16, 185, 129, 0.32)'
+              : 'rgba(185, 28, 28, 0.34)';
         ctx.beginPath();
-        ctx.roundRect(cx, ry + 3, tw, 18, 4);
+        ctx.roundRect(cx, ry + 3, tw, 16, 3);
         ctx.fill();
         ctx.strokeStyle = entry.color;
-        ctx.lineWidth = entry.isFocused ? 1.5 : 0.8;
+        ctx.lineWidth = entry.isFocused ? 1.4 : 0.7;
         ctx.stroke();
         ctx.fillStyle = entry.color;
         ctx.textAlign = 'center';
-        ctx.fillText(tag, cx + tw / 2, ry + rh / 2, tw - 4);
+        ctx.fillText(tag, cx + tw / 2, ry + rh / 2, tw - 3);
         ctx.textAlign = 'left';
-        cx += tw + 4;
+        cx += tw + 3;
       }
       ctx.restore();
     }
 
+    // Telegraph Warning Strip (x: 224, y: 75, w: 286, h: 22)
     if (isEnemyTelegraphingHeavy(b) && b.turn === 'player' && !b.cutIn) {
       const warnPulse = 0.78 + Math.sin(this.animTime * 8) * 0.22;
       ctx.save();
       ctx.fillStyle = `rgba(185, 28, 28, ${warnPulse * 0.92})`;
       ctx.beginPath();
-      ctx.roundRect(382, 136, 402, 26, 7);
+      ctx.roundRect(224, 75, 286, 22, 6);
       ctx.fill();
       ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.fillStyle = '#fef08a';
-      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+      ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('⚠ 敌方蓄力重击！控制技 / 暗器 / 真身可 ⚡破招打断', 583, 149, 390);
+      ctx.fillText('⚠ 蓄力！控制/暗器/真身可 ⚡破招', 367, 86, 276);
       ctx.restore();
     }
 
-    // Glowing battle VFX particles (scaled from battle.ts 320x240 coords)
-    ctx.save();
-    for (const p of b.particles) {
-      ctx.fillStyle = p.color;
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = 10;
-      ctx.beginPath();
-      ctx.arc(p.x * S, p.y * S, p.size * 1.9, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // Top-right Enemy Classical Plate (reflects focused enemy + status pills + alive count)
-    const aliveEnemyCount = b.enemies.filter((e) => e.hp > 0).length;
-    ctx.save();
-    ctx.fillStyle = 'rgba(20, 17, 30, 0.88)';
-    ctx.beginPath();
-    ctx.roundRect(430, 16, 354, 86, 10);
-    ctx.fill();
-    ctx.strokeStyle = getRingHexColor(focused.color);
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = '#fef3c7';
-    ctx.font = 'bold 16px "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`${focused.def.name} · Lv.${focused.level}`, 446, 42, 182);
-    ctx.fillStyle = getRingHexColor(focused.color);
-    ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
-    ctx.textAlign = 'right';
-    const shortTag = focused.def.isHuman
-      ? (focused.def.martialSoulName ?? '魂师').split('·')[0]
-      : `${focused.years}年`;
-    ctx.fillText(
-      `${enemyCount > 1 ? `敌 ${aliveEnemyCount}/${enemyCount} · ` : ''}${shortTag}`,
-      768,
-      42,
-      132
-    );
-    ctx.textAlign = 'left';
-
-    const hpRatio = Math.max(0, focused.hp / Math.max(1, focused.maxHp));
-    ctx.fillStyle = '#292238';
-    ctx.beginPath();
-    ctx.roundRect(446, 56, 322, 14, 7);
-    ctx.fill();
-    ctx.fillStyle = hpRatio > 0.4 ? '#ef4444' : hpRatio > 0.2 ? '#f59e0b' : '#b91c1c';
-    if (hpRatio > 0) {
-      ctx.beginPath();
-      ctx.roundRect(446, 56, Math.max(8, Math.round(322 * hpRatio)), 14, 7);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 12px monospace';
-    ctx.fillText(`生命 HP  ${focused.hp} / ${focused.maxHp}`, 446, 89);
-    const statusMap: Record<string, string> = {
-      bind: '定身',
-      poison: '剧毒',
-      burn: '灼烧',
-      vulnerable: '易伤+35%',
-    };
-    const stLabels = focused.statuses
-      .filter((s) => s.turns > 0 && statusMap[s.type])
-      .map((s) => statusMap[s.type]);
-    if (stLabels.length > 0) {
-      ctx.fillStyle = '#f0abfc';
-      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText(stLabels.join(' '), 768, 89);
-      ctx.textAlign = 'left';
-    }
-    ctx.restore();
-
-    // Top-left Player Classical Plate (+ Fusion Gauge only when fighting in a squad)
-    const title = getTitleByLevel(
-      this.player.level,
-      this.player.rings.length,
-      this.player.douluoTitle
-    );
+    // 3. Top-Right MHXY Player Portrait & Status Frame (x: 518, y: 8, w: 272)
+    const title = getTitleByLevel(this.player.level, this.player.rings.length, this.player.douluoTitle);
     const pHpRatio = Math.max(0, this.player.hp / Math.max(1, this.player.maxHp));
     const pMpRatio = Math.max(0, this.player.mp / Math.max(1, this.player.maxMp));
     const resCount = b.soulResonance ?? 0;
     const resReady = resCount >= 3;
     const fusionReady = canUseFusionSkill(b);
-    const plateH = hasParty ? 122 : 104;
+    const frameH = hasParty ? 82 : 68;
     ctx.save();
-    ctx.fillStyle = 'rgba(15, 16, 26, 0.9)';
+    ctx.fillStyle = 'rgba(20, 15, 28, 0.92)';
     ctx.beginPath();
-    ctx.roundRect(16, 14, 354, plateH, 10);
+    ctx.roundRect(518, 8, 272, frameH, 9);
     ctx.fill();
     ctx.strokeStyle = fusionReady ? '#f97316' : resReady ? '#fde047' : '#d4a84f';
-    ctx.lineWidth = fusionReady || resReady ? 2.5 : 2;
+    ctx.lineWidth = fusionReady || resReady ? 2.2 : 1.7;
     ctx.stroke();
 
-    ctx.fillStyle = '#fde68a';
-    ctx.font = 'bold 16px "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`${this.player.name} · ${title}`, 30, 36);
-
-    ctx.fillStyle = '#242236';
+    // Circular Avatar Portrait Medallion
+    const portImg = getAvatarPortraitImage(this.player.avatarId);
+    const pCx = 548;
+    const pCy = 8 + Math.round(frameH / 2);
+    const pR = 23;
+    ctx.save();
     ctx.beginPath();
-    ctx.roundRect(30, 45, 154, 10, 5);
-    ctx.roundRect(198, 45, 154, 10, 5);
+    ctx.arc(pCx, pCy, pR, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.fillStyle = '#292238';
     ctx.fill();
-
-    ctx.fillStyle = '#ef4444';
-    if (pHpRatio > 0) {
-      ctx.beginPath();
-      ctx.roundRect(30, 45, Math.max(6, Math.round(154 * pHpRatio)), 10, 5);
-      ctx.fill();
+    ctx.clip();
+    if (portImg) {
+      ctx.drawImage(portImg, pCx - pR, pCy - pR, pR * 2, pR * 2);
     }
-    ctx.fillStyle = '#0ea5e9';
-    if (pMpRatio > 0) {
+    ctx.restore();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(pCx, pCy, pR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Name + 4 MHXY Bars (红气血 / 蓝魂力 / 金共鸣 / 橙融合)
+    const bx = 579;
+    const bw = 200;
+    ctx.fillStyle = '#fef08a';
+    ctx.font = 'bold 12px "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
+    ctx.fillText(`${this.player.name} · ${title}`, bx, 23, 198);
+
+    const drawStatusBar = (y: number, h: number, ratio: number, fill: string, label: string) => {
+      ctx.fillStyle = '#241e33';
       ctx.beginPath();
-      ctx.roundRect(198, 45, Math.max(6, Math.round(154 * pMpRatio)), 10, 5);
+      ctx.roundRect(bx, y, bw, h, 3);
       ctx.fill();
-    }
-
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 11px monospace';
-    ctx.fillText(`HP ${this.player.hp}/${this.player.maxHp}`, 30, 71);
-    ctx.fillText(`MP ${this.player.mp}/${this.player.maxMp}`, 198, 71);
-
-    // Soul Resonance Crystals (0/3 .. 3/3)
-    const canBurstNow = resReady && this.player.rings.length > 0;
-    ctx.fillStyle = resReady ? '#fde047' : '#cbd5e1';
-    ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-    ctx.fillText(
-      canBurstNow
-        ? '★ 真身联动就绪！释放魂环技引爆'
-        : resReady
-          ? '共鸣 3/3（获首环后引爆真身）'
-          : `武魂共鸣 ${resCount}/3`,
-      102,
-      95
-    );
-    for (let i = 0; i < 3; i++) {
-      const cx = 42 + i * 20;
-      const cy = 91;
-      const lit = i < resCount;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
-      ctx.fillStyle = lit ? (soul?.color ?? '#facc15') : '#29273a';
-      if (lit) {
-        ctx.shadowColor = soul?.color ?? '#facc15';
-        ctx.shadowBlur = resReady ? 10 : 5;
-      } else {
-        ctx.shadowBlur = 0;
+      if (ratio > 0) {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.roundRect(bx, y, Math.max(4, Math.round(bw * Math.min(1, ratio))), h, 3);
+        ctx.fill();
       }
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = lit ? '#fef08a' : '#64748b';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-    }
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 9px monospace';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, bx + 5, y + h / 2);
+      ctx.textBaseline = 'alphabetic';
+    };
 
-    // Fusion Energy Gauge (shown only when fighting with companions)
+    drawStatusBar(29, 11, pHpRatio, '#dc2626', `血 ${this.player.hp}/${this.player.maxHp}`);
+    drawStatusBar(43, 11, pMpRatio, '#0284c7', `蓝 ${this.player.mp}/${this.player.maxMp}`);
+    drawStatusBar(57, 9, resCount / 3, resReady ? '#facc15' : '#ca8a04', `共鸣 ${resCount}/3${resReady ? ' ★真身' : ''}`);
     if (hasParty) {
       const fPct = Math.max(0, Math.min(100, b.fusionEnergy ?? 0));
-      const fBarW = 216;
-      ctx.fillStyle = fusionReady ? '#fde047' : '#fdba74';
-      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-      ctx.fillText('融合度', 30, 118);
-      ctx.fillStyle = '#242236';
-      ctx.beginPath();
-      ctx.roundRect(82, 109, fBarW, 10, 5);
-      ctx.fill();
-      if (fPct > 0) {
-        const fg = ctx.createLinearGradient(82, 0, 82 + fBarW, 0);
-        fg.addColorStop(0, '#f97316');
-        fg.addColorStop(1, '#fde047');
-        ctx.fillStyle = fg;
-        if (fusionReady) {
-          ctx.shadowColor = '#facc15';
-          ctx.shadowBlur = 10;
-        }
-        ctx.beginPath();
-        ctx.roundRect(82, 109, Math.max(6, Math.round(fBarW * (fPct / 100))), 10, 5);
-        ctx.fill();
-        ctx.shadowBlur = 0;
-      }
-      ctx.fillStyle = fusionReady ? '#fde047' : '#f8fafc';
-      ctx.font = 'bold 11px monospace';
-      ctx.fillText(fusionReady ? 'MAX!' : `${fPct}%`, 306, 118);
+      drawStatusBar(70, 9, fPct / 100, fusionReady ? '#fb923c' : '#ea580c', `融合 ${fusionReady ? 'MAX!' : `${fPct}%`}`);
     }
     ctx.restore();
 
-    // Sleek active Domain status badge (hidden during cut-in banners so UI stays clean)
-    if (b.activeDomain && !b.cutIn) {
-      const dom = b.activeDomain.def;
-      const by = hasParty ? 146 : 128;
-      ctx.save();
-      ctx.fillStyle = 'rgba(15, 16, 26, 0.88)';
-      ctx.beginPath();
-      ctx.roundRect(16, by, 268, 28, 7);
-      ctx.fill();
-      ctx.strokeStyle = dom.accentColor;
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      ctx.fillStyle = dom.accentColor;
-      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        `🌐 ${dom.name} · 剩余 ${b.activeDomain.turnsLeft} 回合`,
-        28,
-        by + 14
-      );
-      ctx.restore();
+    // Active Pet Mini Plate (completely left of right command rail at x: 686..790)
+    if (this.player.activePetUid) {
+      const pet = this.player.pets.find((p) => p.uid === this.player.activePetUid);
+      if (pet) {
+        const py = hasParty ? 94 : 80;
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(518, py, 158, 22, 5);
+        ctx.fill();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`宠 · ${pet.name} Lv.${pet.level}`, 526, py + 11, 144);
+        ctx.restore();
+      }
     }
 
-    // Bespoke 9-type Skill VFX animations
-    const playerPos = { x: playerX, y: playerGroundY - 115 };
-    const enemyPos = { x: enemyX, y: enemyGroundY - 108 };
+    // Bespoke 9-type Skill VFX animations along true diagonal vector
     for (const anim of b.vfxAnims) {
       renderBattleVfxAnim(ctx, anim, playerPos, enemyPos);
     }
 
-    // Floating Damage Numbers (scaled from battle.ts 320x240 coords)
+    // Floating Damage Numbers (remapped onto diagonal targets!)
     ctx.save();
     ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#140f1e';
     for (const ft of b.floatingTexts) {
-      const fx = Math.round(ft.x * S);
-      const fy = Math.round(ft.y * S);
-      ctx.strokeText(ft.text, fx, fy);
+      const mp = mapBattleCoord(ft.x, ft.y);
+      ctx.strokeText(ft.text, mp.x, mp.y);
       ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, fx, fy);
+      ctx.fillText(ft.text, mp.x, mp.y);
     }
     ctx.restore();
 

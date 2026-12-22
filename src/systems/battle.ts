@@ -105,6 +105,7 @@ export interface BattleState {
   capturedPet?: OwnedPet;
   playerStatuses: StatusEffect[];
   soulResonance: number;
+  roundNumber: number;
   lastLinkageBanner?: string;
   turn: 'player' | 'enemy' | 'busy' | 'over';
   outcome: 'none' | 'win' | 'lose' | 'fled' | 'captured';
@@ -253,6 +254,7 @@ export function createBattleState(
     towerFloor,
     playerStatuses: [],
     soulResonance: 0,
+    roundNumber: 1,
     turn: 'player',
     outcome: 'none',
     logs,
@@ -2147,6 +2149,7 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
     if (regen > 0) {
       player.mp = Math.min(player.maxMp, player.mp + regen);
     }
+    battle.roundNumber += 1;
     battle.turn = 'player';
   }
 }

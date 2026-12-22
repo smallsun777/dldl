@@ -30,11 +30,30 @@ window.addEventListener('keydown', (e) => {
 
   engine.setKey(e.code, true);
 
+  if (engine.mode === 'battle') {
+    if (e.code === 'KeyQ') {
+      e.preventDefault();
+      engine.battleActionBasic();
+    } else if (e.code === 'KeyW') {
+      e.preventDefault();
+      ui.toggleBattleSubmenu('skills');
+    } else if (e.code === 'KeyE') {
+      e.preventDefault();
+      ui.toggleBattleSubmenu('items');
+    } else if (e.code === 'KeyD') {
+      e.preventDefault();
+      engine.battleActionGuard();
+    } else if (e.code === 'Tab') {
+      e.preventDefault();
+      engine.cycleBattleTargetAction();
+    } else if (e.code === 'Escape') {
+      ui.closeBattleSubmenu();
+    }
+    return;
+  }
+
   if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter') {
     engine.handleActionKey();
-  } else if (e.code === 'Tab' && engine.mode === 'battle') {
-    e.preventDefault();
-    engine.cycleBattleTargetAction();
   } else if (e.code === 'Escape') {
     engine.closeModalToExplore();
   }

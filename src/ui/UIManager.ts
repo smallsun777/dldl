@@ -1749,46 +1749,24 @@ export class UIManager {
       const canCapture =
         !focused.def.isHuman && !b.towerFloor && aliveEnemies.length <= 1;
       const isAuto = this.engine.player.autoBattle;
-      const targetBarHtml =
-        b.enemies.length > 1
-          ? `<div class="bat-target-bar">
-              <span>🎯 集火：<strong>${this.escapeHtml(focused.def.name)}</strong>（敌阵 ${aliveEnemies.length}/${b.enemies.length}）</span>
-              <button id="bat-cycle-target" class="bat-cycle-btn" ${!isPlayerTurn || aliveEnemies.length <= 1 ? 'disabled' : ''}>切换 [Tab]</button>
-            </div>`
-          : '';
-
       const resReady = b.soulResonance >= 3 && this.engine.player.rings.length > 0;
       const fusionReady = canUseFusionSkill(b);
       const canSummonMidBattle =
-        b.companions.length === 0 &&
-        (this.engine.player.unlockedCompanions?.length ?? 0) > 0 &&
-        this.battleSubmenu === 'root';
-      const fusionBarBtn =
-        b.activeFusionDef && this.battleSubmenu === 'root'
-          ? `<button id="bat-fusion" class="bat-fusion-btn ${fusionReady ? 'fusion-ready' : ''}" ${
-              !isPlayerTurn || !fusionReady ? 'disabled' : ''
-            }>🔥 融合技·${b.activeFusionDef.name} (${fusionReady ? 'MAX! 点击释放' : `${b.fusionEnergy}%`})</button>`
-          : canSummonMidBattle
-            ? `<button id="bat-summon-party" class="bat-summon-btn" ${
-                !isPlayerTurn ? 'disabled' : ''
-              }>📣 召唤小队助阵（本场临时组队 · 不耗回合）</button>`
-            : '';
+        b.companions.length === 0 && (this.engine.player.unlockedCompanions?.length ?? 0) > 0;
 
-      let rightPanelHtml = '';
-      if (this.battleSubmenu === 'root') {
-        rightPanelHtml = `
-          ${targetBarHtml}
-          ${fusionBarBtn}
-          <div class="battle-btn-grid six">
-            <button id="bat-basic" class="bat-btn primary" ${!isPlayerTurn ? 'disabled' : ''}>⚔ ${soul?.basicAttackName ?? '普攻'} <small>+8MP·共鸣+1</small></button>
-            <button id="bat-skills" class="bat-btn ${resReady ? 'resonance-ready' : ''}" ${!isPlayerTurn ? 'disabled' : ''}>✨ 武魂技${resReady ? ' <small>★真身就绪</small>' : ''}</button>
-            <button id="bat-guard" class="bat-btn ${telegraphing ? 'guard-pulse' : ''}" ${!isPlayerTurn ? 'disabled' : ''}>🛡 防御 <small>+22MP</small></button>
-            <button id="bat-capture" class="bat-btn" ${!isPlayerTurn || !canCapture ? 'disabled' : ''}>🔮 收服魂灵</button>
-            <button id="bat-items" class="bat-btn" ${!isPlayerTurn ? 'disabled' : ''}>💊 丹药/暗器</button>
-            <button id="bat-flee" class="bat-btn" ${!isPlayerTurn ? 'disabled' : ''}>💨 撤退</button>
-          </div>
-        `;
-      } else if (this.battleSubmenu === 'skills') {
+      const railSpecialBtn = b.activeFusionDef
+        ? `<button id="bat-fusion" class="mh-cmd-btn special ${fusionReady ? 'fusion-ready' : ''}" title="${this.escapeHtml(b.activeFusionDef.name)}" ${!isPlayerTurn || !fusionReady ? 'disabled' : ''}><span>🔥 融合</span><kbd>${fusionReady ? 'MAX' : `${b.fusionEnergy}%`}</kbd></button>`
+        : canSummonMidBattle
+          ? `<button id="bat-summon-party" class="mh-cmd-btn summon" ${!isPlayerTurn ? 'disabled' : ''}><span>📣 召援</span><kbd>助阵</kbd></button>`
+          : '';
+
+      const railTargetBtn =
+        b.enemies.length > 1
+          ? `<button id="bat-cycle-target" class="mh-cmd-btn target" title="当前集火：${this.escapeHtml(focused.def.name)}" ${!isPlayerTurn || aliveEnemies.length <= 1 ? 'disabled' : ''}><span>🎯 集火</span><kbd>Tab</kbd></button>`
+          : '';
+
+      let popupHtml = '';
+      if (this.battleSubmenu === 'skills') {
         const skills = this.engine.getBattleSkills();
         const p = this.engine.player;
         const curSoulName = getMartialSoulById(getActiveMartialSoulId(p))?.name ?? '武魂';
@@ -1803,36 +1781,41 @@ export class UIManager {
           eqDom && !b.domainUsed
             ? `<button id="bat-domain" class="bat-domain-btn" style="border-color:${eqDom.accentColor};color:${eqDom.accentColor};" ${!isPlayerTurn ? 'disabled' : ''}>🌐 展开【${eqDom.name}】（0MP · 4回合 · 限1次）</button>`
             : '';
-        rightPanelHtml = `
-          <div class="battle-sub-list">
-            ${twinSwitchBtn}
-            ${domainBtn}
-            ${skills
-              .map((entry, i) => {
-                const cost = entry.effectiveMpCost ?? entry.skill.mpCost;
-                const noMp = this.engine.player.mp < cost;
-                const badgeColor = entry.ringColor ? getRingHexColor(entry.ringColor) : '#38bdf8';
-                const tierChip =
-                  entry.kind === 'ring' && entry.linkageBadge
-                    ? `<span class="linkage-badge ${entry.linkageTier ?? 'fusion'}">${entry.linkageBadge}</span>`
+        popupHtml = `
+          <div class="mh-pop-panel mh-hud-interactive">
+            <div class="mh-pop-head">
+              <span>✨ 法术 · 武魂技${resReady ? ' <em class="mh-burst-hint">★真身就绪</em>' : ''}</span>
+              <button id="bat-back" class="mh-pop-close" title="关闭 (Esc)">✕</button>
+            </div>
+            <div class="battle-sub-list mh-sub-list">
+              ${twinSwitchBtn}
+              ${domainBtn}
+              ${skills
+                .map((entry, i) => {
+                  const cost = entry.effectiveMpCost ?? entry.skill.mpCost;
+                  const noMp = this.engine.player.mp < cost;
+                  const badgeColor = entry.ringColor ? getRingHexColor(entry.ringColor) : '#38bdf8';
+                  const tierChip =
+                    entry.kind === 'ring' && entry.linkageBadge
+                      ? `<span class="linkage-badge ${entry.linkageTier ?? 'fusion'}">${entry.linkageBadge}</span>`
+                      : '';
+                  const burstMark =
+                    entry.kind === 'ring' && entry.isResonanceReady
+                      ? '<span class="burst-tag">★真身</span>'
+                      : '';
+                  const aoeMark = entry.skill.isAoe
+                    ? '<span class="aoe-tag">群体</span>'
                     : '';
-                const burstMark =
-                  entry.kind === 'ring' && entry.isResonanceReady
-                    ? '<span class="burst-tag">★真身</span>'
-                    : '';
-                const aoeMark = entry.skill.isAoe
-                  ? '<span class="aoe-tag">群体</span>'
-                  : '';
-                return `
-                  <button class="bat-skill-btn ${entry.kind === 'ring' && entry.isResonanceReady ? 'resonance-ready' : ''}" data-skill-idx="${i}" title="${this.escapeHtml(entry.linkageSummary ?? entry.skill.description)}" ${!isPlayerTurn || noMp ? 'disabled' : ''}>
-                    <span class="skill-dot" style="background:${badgeColor}"></span>
-                    <span class="skill-name">${entry.skill.name} ${aoeMark}${tierChip}${burstMark}</span>
-                    <span class="skill-cost">${cost} MP</span>
-                  </button>
-                `;
-              })
-              .join('')}
-            <button id="bat-back" class="bat-btn back">← 返回</button>
+                  return `
+                    <button class="bat-skill-btn ${entry.kind === 'ring' && entry.isResonanceReady ? 'resonance-ready' : ''}" data-skill-idx="${i}" title="${this.escapeHtml(entry.linkageSummary ?? entry.skill.description)}" ${!isPlayerTurn || noMp ? 'disabled' : ''}>
+                      <span class="skill-dot" style="background:${badgeColor}"></span>
+                      <span class="skill-name">${entry.skill.name} ${aoeMark}${tierChip}${burstMark}</span>
+                      <span class="skill-cost">${cost} MP</span>
+                    </button>
+                  `;
+                })
+                .join('')}
+            </div>
           </div>
         `;
       } else if (this.battleSubmenu === 'items') {
@@ -1846,30 +1829,42 @@ export class UIManager {
             return `<button class="bat-item-btn bat-hw-btn" data-hw="${w.id}" style="border-color:${w.accentColor};color:${w.accentColor};" ${!isPlayerTurn ? 'disabled' : ''}>🎯 ${w.name}${w.isAoe ? ' [群体]' : ''}（0MP · 破甲${Math.round(w.armorPen * 100)}%） ×${cnt}</button>`;
           })
           .join('');
-        rightPanelHtml = `
-          <div class="battle-sub-list">
-            <button class="bat-item-btn" data-item="hp_potion" ${!isPlayerTurn || hpCount <= 0 ? 'disabled' : ''}>
-              金疮药（+45%生命） ×${hpCount}
-            </button>
-            <button class="bat-item-btn" data-item="mp_potion" ${!isPlayerTurn || mpCount <= 0 ? 'disabled' : ''}>
-              回魂丹（+50%魂力） ×${mpCount}
-            </button>
-            ${hwBtns}
-            <button id="bat-back" class="bat-btn back">← 返回</button>
+        popupHtml = `
+          <div class="mh-pop-panel mh-hud-interactive">
+            <div class="mh-pop-head">
+              <span>💊 道具 · 丹药与唐门暗器</span>
+              <button id="bat-back" class="mh-pop-close" title="关闭 (Esc)">✕</button>
+            </div>
+            <div class="battle-sub-list mh-sub-list">
+              <button class="bat-item-btn" data-item="hp_potion" ${!isPlayerTurn || hpCount <= 0 ? 'disabled' : ''}>
+                金疮药（+45%生命） ×${hpCount}
+              </button>
+              <button class="bat-item-btn" data-item="mp_potion" ${!isPlayerTurn || mpCount <= 0 ? 'disabled' : ''}>
+                回魂丹（+50%魂力） ×${mpCount}
+              </button>
+              ${hwBtns}
+            </div>
           </div>
         `;
       }
 
       this.overlayEl.innerHTML = `
-        <div class="battle-panel">
-          <div class="battle-log">
-            <div class="battle-log-head">
-              <span>战况实录</span>
-              <button id="bat-auto" class="btn-auto ${isAuto ? 'on' : ''}">🤖 ${isAuto ? '自动中' : '自动战斗'}</button>
-            </div>
-            ${b.logs.slice(-3).map((l) => `<div>• ${this.escapeHtml(l)}</div>`).join('')}
-          </div>
-          <div class="battle-actions">${rightPanelHtml}</div>
+        <div class="mh-cmd-rail mh-hud-interactive">
+          <div class="mh-rail-title">指令</div>
+          <button id="bat-basic" class="mh-cmd-btn primary" title="${this.escapeHtml(soul?.basicAttackName ?? '攻击')} (+8MP · 共鸣+1)" ${!isPlayerTurn ? 'disabled' : ''}><span>⚔ 攻击</span><kbd>Q</kbd></button>
+          <button id="bat-skills" class="mh-cmd-btn ${this.battleSubmenu === 'skills' ? 'active' : ''} ${resReady ? 'resonance-ready' : ''}" title="武魂技 / 领域 / 双生切换" ${!isPlayerTurn ? 'disabled' : ''}><span>✨ 法术</span><kbd>W</kbd></button>
+          <button id="bat-items" class="mh-cmd-btn ${this.battleSubmenu === 'items' ? 'active' : ''}" title="丹药与唐门暗器" ${!isPlayerTurn ? 'disabled' : ''}><span>💊 道具</span><kbd>E</kbd></button>
+          <button id="bat-guard" class="mh-cmd-btn ${telegraphing ? 'guard-pulse' : ''}" title="格挡减伤45% (+22MP)" ${!isPlayerTurn ? 'disabled' : ''}><span>🛡 防御</span><kbd>D</kbd></button>
+          <button id="bat-capture" class="mh-cmd-btn" title="仅限单只残血野兽" ${!isPlayerTurn || !canCapture ? 'disabled' : ''}><span>🔮 捕捉</span><kbd>宠</kbd></button>
+          ${railSpecialBtn}
+          ${railTargetBtn}
+          <button id="bat-auto" class="mh-cmd-btn auto ${isAuto ? 'on' : ''}"><span>🤖 ${isAuto ? '取消' : '自动'}</span><kbd>挂</kbd></button>
+          <button id="bat-flee" class="mh-cmd-btn flee" ${!isPlayerTurn ? 'disabled' : ''}><span>💨 逃跑</span><kbd>退</kbd></button>
+        </div>
+        ${popupHtml}
+        <div class="mh-log-box">
+          <div class="mh-log-head">战况实录${b.enemies.length > 1 ? ` · 集火：${this.escapeHtml(focused.def.name.split('·')[0])}` : ''}</div>
+          ${b.logs.slice(-3).map((l) => `<div class="mh-log-line">• ${this.escapeHtml(l)}</div>`).join('')}
         </div>
       `;
 
@@ -1886,23 +1881,25 @@ export class UIManager {
         this.engine.battleActionSummonParty();
       });
       this.overlayEl.querySelector('#bat-basic')?.addEventListener('click', () => {
+        this.battleSubmenu = 'root';
         this.engine.battleActionBasic();
       });
       this.overlayEl.querySelector('#bat-guard')?.addEventListener('click', () => {
+        this.battleSubmenu = 'root';
         this.engine.battleActionGuard();
       });
       this.overlayEl.querySelector('#bat-capture')?.addEventListener('click', () => {
+        this.battleSubmenu = 'root';
         this.engine.battleActionCapture();
       });
       this.overlayEl.querySelector('#bat-skills')?.addEventListener('click', () => {
-        this.battleSubmenu = 'skills';
-        this.renderOverlay();
+        this.toggleBattleSubmenu('skills');
       });
       this.overlayEl.querySelector('#bat-items')?.addEventListener('click', () => {
-        this.battleSubmenu = 'items';
-        this.renderOverlay();
+        this.toggleBattleSubmenu('items');
       });
       this.overlayEl.querySelector('#bat-flee')?.addEventListener('click', () => {
+        this.battleSubmenu = 'root';
         this.engine.battleActionFlee();
       });
       this.overlayEl.querySelector('#bat-switch-soul')?.addEventListener('click', () => {
@@ -1913,8 +1910,7 @@ export class UIManager {
         this.engine.battleActionDomain();
       });
       this.overlayEl.querySelector('#bat-back')?.addEventListener('click', () => {
-        this.battleSubmenu = 'root';
-        this.renderOverlay();
+        this.closeBattleSubmenu();
       });
       this.overlayEl.querySelectorAll('.bat-skill-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1940,6 +1936,20 @@ export class UIManager {
           this.engine.battleActionHiddenWeapon(id);
         });
       });
+    }
+  }
+
+  public toggleBattleSubmenu(sub: 'skills' | 'items'): void {
+    if (this.engine.mode !== 'battle') return;
+    this.battleSubmenu = this.battleSubmenu === sub ? 'root' : sub;
+    this.renderOverlay();
+  }
+
+  public closeBattleSubmenu(): void {
+    if (this.engine.mode !== 'battle') return;
+    if (this.battleSubmenu !== 'root') {
+      this.battleSubmenu = 'root';
+      this.renderOverlay();
     }
   }
 
