@@ -75,7 +75,7 @@ export class UIManager {
   private battleSubmenu: 'root' | 'skills' | 'items' = 'root';
   private useHeartPillChecked = false;
   private selectedAvatar: AvatarId = 'swordsman';
-  private charTab: 'stats' | 'bones' | 'domains' = 'stats';
+  private charTab: 'stats' | 'bones' | 'domains' | 'rings' = 'stats';
   private petsForgeTab: 'pets' | 'forge' | 'weapons' = 'pets';
   private arenaTab: 'ladder' | 'tournament' = 'ladder';
   private questTab: 'story' | 'bounty' | 'bestiary' = 'story';
@@ -275,7 +275,8 @@ export class UIManager {
   }
 
   public updateToast(): void {
-    if (this.engine.bannerTimer > 0 && this.engine.bannerText) {
+    const hideForCutIn = this.engine.mode === 'battle' && Boolean(this.engine.battle?.cutIn);
+    if (this.engine.bannerTimer > 0 && this.engine.bannerText && !hideForCutIn) {
       this.bannerEl.textContent = this.engine.bannerText;
       this.bannerEl.classList.remove('hidden');
       this.bannerEl.classList.toggle('in-battle', this.engine.mode === 'battle');
@@ -644,9 +645,10 @@ export class UIManager {
 
       const tabButtons = `
         <div class="tab-bar">
-          <button class="tab-btn ${this.charTab === 'stats' ? 'active' : ''}" data-ctab="stats">属性加点</button>
-          <button class="tab-btn ${this.charTab === 'bones' ? 'active' : ''}" data-ctab="bones">魂骨 (${p.ownedBones.length}/${SOUL_BONES.length})</button>
-          <button class="tab-btn ${this.charTab === 'domains' ? 'active' : ''}" data-ctab="domains">🌐 武魂领域 (${p.unlockedDomains.length}/${DOMAINS.length})</button>
+          <button class="tab-btn ${this.charTab === 'stats' ? 'active' : ''}" data-ctab="stats">属性</button>
+          <button class="tab-btn ${this.charTab === 'rings' ? 'active' : ''}" data-ctab="rings">💫 魂环淬炼</button>
+          <button class="tab-btn ${this.charTab === 'bones' ? 'active' : ''}" data-ctab="bones">魂骨(${p.ownedBones.length}/${SOUL_BONES.length})</button>
+          <button class="tab-btn ${this.charTab === 'domains' ? 'active' : ''}" data-ctab="domains">领域(${p.unlockedDomains.length}/${DOMAINS.length})</button>
         </div>
       `;
 
@@ -740,6 +742,7 @@ export class UIManager {
                       <div>
                         <strong>${b.name}</strong>
                         <div class="bone-slot-desc">${b.description}</div>
+                        ${b.activeSkill ? `<div class="bone-active-line">✦ 魂骨技【${b.activeSkill.name}】(${b.activeSkill.mpCost}MP)：${b.activeSkill.description}</div>` : ''}
                       </div>
                       <button class="btn-equip-bone" data-bone="${b.id}" ${isEq ? 'disabled' : ''}>${isEq ? '已装备' : '装备'}</button>
                     </div>
@@ -749,6 +752,41 @@ export class UIManager {
         rightContent = `
           <div class="bone-slots-grid">${slotHtml}</div>
           <div class="owned-bones-list">${ownedHtml}</div>
+        `;
+      } else if (this.charTab === 'rings') {
+        const curRings = getActiveRings(p);
+        const crystals = p.items['ring_crystal'] ?? 0;
+        const ringRows =
+          curRings.length === 0
+            ? `<div class="bone-empty">当前武魂尚未吸收魂环！前往猎魂森林击杀魂兽即可凝结第一魂环。</div>`
+            : curRings
+                .map((r) => {
+                  const hex = getRingHexColor(r.color);
+                  const isMax = r.years >= 100000;
+                  const canRef = !isMax && crystals >= 1 && p.coins >= 120;
+                  const addStep = r.years < 1000 ? 350 : r.years < 10000 ? 2200 : 18000;
+                  return `
+                    <div class="ring-refine-row">
+                      <div class="ring-orb" style="border-color:${hex}; box-shadow:0 0 8px ${hex}"></div>
+                      <div class="ring-refine-main">
+                        <div class="ring-refine-title">
+                          <span style="color:${hex}">第${r.ringIndex}环 · ${r.years}年</span>
+                          <strong>${r.skill.name}</strong>
+                          ${r.bonusSkill ? `<span class="red-dual-tag">双技·${r.bonusSkill.name}</span>` : ''}
+                        </div>
+                        <div class="bone-slot-desc">${getRingColorLabel(r.color)} · 源自 ${r.beastName}${isMax ? ' · ★已达十万年红环巅峰' : ` · 下次淬炼 +${addStep}年`}</div>
+                      </div>
+                      <button class="btn-equip-bone" data-refine-ring="${r.ringIndex}" ${!canRef ? 'disabled' : ''}>${isMax ? '已巅峰' : '淬炼'}</button>
+                    </div>
+                  `;
+                })
+                .join('');
+        rightContent = `
+          <div class="alloc-header">
+            <span>神赐灵晶：<strong class="safe">${crystals}</strong> · 魂币：<strong>${p.coins}</strong></span>
+            <span class="bone-slot-desc">每次消耗 1 灵晶 + 120 币</span>
+          </div>
+          <div class="owned-bones-list" style="max-height:228px;">${ringRows}</div>
         `;
       } else {
         const eqDom = getDomainById(p.equippedDomainId);
@@ -824,8 +862,13 @@ export class UIManager {
 
       this.overlayEl.querySelectorAll('[data-ctab]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.charTab = (btn as HTMLElement).dataset.ctab as 'stats' | 'bones' | 'domains';
+          this.charTab = (btn as HTMLElement).dataset.ctab as 'stats' | 'bones' | 'domains' | 'rings';
           this.renderOverlay();
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-refine-ring]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.refineRing(Number((btn as HTMLElement).dataset.refineRing));
         });
       });
       this.overlayEl.querySelectorAll('[data-equip-domain]').forEach((btn) => {
@@ -1317,7 +1360,7 @@ export class UIManager {
           ${clearedBtns ? `<div class="tower-replay-row">${clearedBtns}</div>` : ''}
           <div class="modal-actions">
             <button id="btn-close-tower" class="btn-secondary">离开 [Esc]</button>
-            <button id="btn-go-tower" class="btn-primary">⚔ 挑战第 ${nextFloorNum} 层</button>
+            <button id="btn-go-tower" class="btn-primary">${p.towerFloor > 0 && p.towerFloor < 20 ? `⚡ 继续挑战第 ${nextFloorNum} 层` : `⚔ 挑战第 ${nextFloorNum} 层`}</button>
           </div>
         </div>
       `;
@@ -1748,6 +1791,15 @@ export class UIManager {
             ${drop.linkageDesc ? `<div class="linkage-desc-line">联动增益：${drop.linkageDesc}</div>` : ''}
           </div>
           ${
+            drop.bonusSkill
+              ? `<div class="awaken-skill-box red-dual-box">
+                  <strong>★ 十万年红环第二魂技·${drop.bonusSkill.name}</strong>
+                  <span class="red-dual-tag">红环双技</span>
+                  <div>${drop.bonusSkill.description}（耗蓝 ${drop.bonusSkill.mpCost}）</div>
+                </div>`
+              : ''
+          }
+          ${
             isOverLimit
               ? `
             <label class="heart-pill-check ${heartCount === 0 ? 'disabled' : ''}">
@@ -1852,9 +1904,13 @@ export class UIManager {
                   const noMp = this.engine.player.mp < cost;
                   const badgeColor = entry.ringColor ? getRingHexColor(entry.ringColor) : '#38bdf8';
                   const tierChip =
-                    entry.kind === 'ring' && entry.linkageBadge
-                      ? `<span class="linkage-badge ${entry.linkageTier ?? 'fusion'}">${entry.linkageBadge}</span>`
-                      : '';
+                    entry.kind === 'bone'
+                      ? `<span class="bone-skill-tag">魂骨技</span>`
+                      : entry.isDualRedSkill
+                        ? `<span class="red-dual-tag">红环双技</span>`
+                        : entry.kind === 'ring' && entry.linkageBadge
+                          ? `<span class="linkage-badge ${entry.linkageTier ?? 'fusion'}">${entry.linkageBadge}</span>`
+                          : '';
                   const burstMark =
                     entry.kind === 'ring' && entry.isResonanceReady
                       ? '<span class="burst-tag">★真身</span>'
@@ -1904,9 +1960,10 @@ export class UIManager {
         `;
       }
 
+      const battleSpeed = this.engine.player.battleSpeed === 2 ? 2 : 1;
       this.overlayEl.innerHTML = `
         <div class="mh-cmd-rail mh-hud-interactive">
-          <div class="mh-rail-title">指令</div>
+          <div class="mh-rail-title"><span>指令</span><button id="bat-speed" class="mh-speed-btn ${battleSpeed === 2 ? 'on' : ''}" title="切换战斗动画倍速 (1× / 2×)">${battleSpeed}×</button></div>
           <button id="bat-basic" class="mh-cmd-btn primary" title="${this.escapeHtml(soul?.basicAttackName ?? '攻击')} (+8MP · 共鸣+1)" ${!isPlayerTurn ? 'disabled' : ''}><span>⚔ 攻击</span><kbd>Q</kbd></button>
           <button id="bat-skills" class="mh-cmd-btn ${this.battleSubmenu === 'skills' ? 'active' : ''} ${resReady ? 'resonance-ready' : ''}" title="武魂技 / 领域 / 双生切换" ${!isPlayerTurn ? 'disabled' : ''}><span>✨ 法术</span><kbd>W</kbd></button>
           <button id="bat-items" class="mh-cmd-btn ${this.battleSubmenu === 'items' ? 'active' : ''}" title="丹药与唐门暗器" ${!isPlayerTurn ? 'disabled' : ''}><span>💊 道具</span><kbd>E</kbd></button>
@@ -1938,6 +1995,9 @@ export class UIManager {
 
       this.overlayEl.querySelector('#bat-cycle-target')?.addEventListener('click', () => {
         this.engine.cycleBattleTargetAction();
+      });
+      this.overlayEl.querySelector('#bat-speed')?.addEventListener('click', () => {
+        this.engine.toggleBattleSpeed();
       });
       this.overlayEl.querySelector('#bat-auto')?.addEventListener('click', () => {
         this.engine.toggleAutoBattle();

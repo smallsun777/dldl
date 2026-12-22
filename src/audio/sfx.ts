@@ -1,3 +1,5 @@
+import { VfxType } from '../types';
+
 type BgmMode = 'none' | 'explore' | 'battle';
 
 // Classical Chinese pentatonic scale (D major/yu pentatonic: D E F# A B)
@@ -14,6 +16,7 @@ const BATTLE_MELODY = [
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private noiseBuf: AudioBuffer | null = null;
   private bgmMode: BgmMode = 'none';
   private bgmTimer: number | null = null;
   private bgmStep = 0;
@@ -56,6 +59,62 @@ class SoundEngine {
     gain.connect(ctx.destination);
     osc.start(start);
     osc.stop(start + duration);
+  }
+
+  private sweep(
+    f1: number,
+    f2: number,
+    duration: number,
+    type: OscillatorType = 'triangle',
+    volume = 0.08,
+    delay = 0
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const start = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, f1), start);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), start + duration);
+    gain.gain.setValueAtTime(volume, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + duration);
+  }
+
+  private noiseBurst(
+    duration: number,
+    volume = 0.07,
+    filterFreq = 1200,
+    delay = 0
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (!this.noiseBuf) {
+      const len = Math.floor(ctx.sampleRate * 0.4);
+      this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+    }
+    const start = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(filterFreq, start);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(volume, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(start);
+    src.stop(start + duration);
   }
 
   public setMuted(mute: boolean): void {
@@ -193,6 +252,66 @@ class SoundEngine {
     this.beep(300, 0.12, 'sawtooth', 0.08, 0);
     this.beep(220, 0.15, 'sawtooth', 0.08, 0.12);
     this.beep(150, 0.25, 'sawtooth', 0.08, 0.26);
+  }
+
+  playBreakInterrupt(): void {
+    this.noiseBurst(0.14, 0.1, 2400, 0);
+    this.sweep(1320, 320, 0.18, 'sawtooth', 0.085, 0.02);
+    this.beep(880, 0.22, 'triangle', 0.075, 0.08);
+  }
+
+  playSkillByVfx(vfxType: VfxType, _soulId?: string | null, isBurst = false): void {
+    if (isBurst) {
+      this.sweep(140, 52, 0.42, 'sawtooth', 0.095, 0);
+    }
+    switch (vfxType) {
+      case 'slash':
+        this.sweep(1600, 420, 0.14, 'sawtooth', 0.065, 0);
+        this.noiseBurst(0.1, 0.06, 3200, 0.01);
+        this.sweep(1950, 580, 0.13, 'triangle', 0.06, 0.08);
+        break;
+      case 'hammer':
+        this.sweep(180, 42, 0.34, 'sine', 0.14, 0);
+        this.noiseBurst(0.22, 0.1, 320, 0.04);
+        this.sweep(240, 68, 0.22, 'square', 0.055, 0.02);
+        break;
+      case 'fire':
+        this.noiseBurst(0.28, 0.09, 900, 0);
+        this.sweep(280, 920, 0.22, 'sawtooth', 0.05, 0);
+        this.sweep(880, 260, 0.2, 'triangle', 0.055, 0.12);
+        break;
+      case 'pierce':
+        this.sweep(2200, 680, 0.1, 'square', 0.055, 0);
+        this.noiseBurst(0.12, 0.08, 2600, 0.03);
+        this.beep(1040, 0.1, 'triangle', 0.055, 0.07);
+        break;
+      case 'vine':
+        this.sweep(420, 980, 0.12, 'triangle', 0.065, 0);
+        this.noiseBurst(0.14, 0.06, 1500, 0.06);
+        this.sweep(720, 340, 0.12, 'sine', 0.06, 0.11);
+        break;
+      case 'poison':
+        this.sweep(240, 520, 0.12, 'sine', 0.06, 0);
+        this.sweep(560, 190, 0.18, 'triangle', 0.06, 0.08);
+        this.noiseBurst(0.16, 0.05, 1100, 0.05);
+        break;
+      case 'shadow':
+        this.sweep(920, 180, 0.14, 'sawtooth', 0.06, 0);
+        this.sweep(1240, 240, 0.14, 'sawtooth', 0.055, 0.07);
+        this.noiseBurst(0.12, 0.05, 2200, 0.04);
+        break;
+      case 'shield':
+        this.beep(523.25, 0.18, 'sine', 0.065, 0);
+        this.beep(659.25, 0.2, 'sine', 0.065, 0.05);
+        this.beep(783.99, 0.28, 'triangle', 0.07, 0.1);
+        break;
+      case 'light':
+        this.beep(440, 0.24, 'triangle', 0.06, 0);
+        this.beep(659.25, 0.26, 'sine', 0.065, 0.04);
+        this.beep(880, 0.32, 'sine', 0.07, 0.09);
+        if (isBurst) this.beep(1174.66, 0.36, 'triangle', 0.06, 0.14);
+        break;
+    }
   }
 }
 

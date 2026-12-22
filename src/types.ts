@@ -105,6 +105,7 @@ export interface SoulBoneDef {
   passiveMpRegen?: number;
   passiveLifesteal?: number;
   passiveDamageMult?: number;
+  activeSkill?: SoulSkill;
   description: string;
 }
 
@@ -381,6 +382,7 @@ export interface SoulRing {
   years: number;
   color: RingColor;
   skill: SoulSkill;
+  bonusSkill?: SoulSkill;
   affinityMatched: boolean;
   linkageTier?: LinkageTier;
   linkageName?: string;
@@ -485,6 +487,7 @@ export interface PlayerState {
   unlockedDomains: string[];
   equippedDomainId: string | null;
   tournamentWins: string[];
+  battleSpeed?: 1 | 2;
 }
 
 export interface HiddenWeaponDef {
@@ -695,6 +698,7 @@ export interface PendingRingDrop {
   years: number;
   color: RingColor;
   skill: SoulSkill;
+  bonusSkill?: SoulSkill;
   affinityMatched: boolean;
   safeLimit: number;
   baseSafeLimit?: number;

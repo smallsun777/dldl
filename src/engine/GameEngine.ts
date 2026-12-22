@@ -103,6 +103,7 @@ import {
   getTitleByLevel,
   isAtBottleneck,
   recalcStats,
+  refineSoulRing,
   resetAllocatedStats,
   rollSoulBoneDrop,
 } from '../systems/progression';
@@ -130,6 +131,7 @@ import {
   PendingRingDrop,
   PlayerState,
   RoamingBeast,
+  StatusEffect,
 } from '../types';
 
 export const VIEWPORT_W = 800;
@@ -818,6 +820,35 @@ export class GameEngine {
     this.useFieldItem('mental_pill');
   }
 
+  public refineRing(ringIndex: number): void {
+    const res = refineSoulRing(this.player, this.player.activeSoulSlot, ringIndex);
+    if (!res.ok) {
+      sfx.playFail();
+      this.showBanner(res.message);
+      this.onUiUpdate();
+      return;
+    }
+    if (res.evolved || res.unlockedDualSkill) {
+      sfx.playLevelUp();
+    } else {
+      sfx.playRingAbsorb();
+    }
+    this.showBanner(res.message);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public toggleBattleSpeed(): void {
+    this.player.battleSpeed = this.player.battleSpeed === 2 ? 1 : 2;
+    sfx.playUiClick();
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  private getBattleSpeedMult(): number {
+    return this.player.battleSpeed === 2 ? 2 : 1;
+  }
+
   public equipBone(boneId: string): void {
     if (equipSoulBone(this.player, boneId)) {
       sfx.playRingAbsorb();
@@ -1219,7 +1250,7 @@ export class GameEngine {
     if (this.mode === 'explore') {
       this.updateExplore(dt);
     } else if (this.mode === 'battle' && this.battle) {
-      this.updateBattleVisuals(dt);
+      this.updateBattleVisuals(dt * this.getBattleSpeedMult());
     }
   }
 
@@ -2297,7 +2328,7 @@ export class GameEngine {
       else if (act.type === 'guard') this.battleActionGuard();
       else if (act.type === 'skill') this.battleActionSkill(act.entry);
       else this.battleActionBasic();
-    }, 360);
+    }, Math.round(520 / this.getBattleSpeedMult()));
   }
 
   public battleActionFusion(): void {
@@ -2319,32 +2350,36 @@ export class GameEngine {
 
   public battleActionBasic(): void {
     if (!this.battle || this.battle.turn !== 'player') return;
-    sfx.playHit();
     performPlayerBasicAttack(this.player, this.battle);
+    const soulId = getActiveMartialSoulId(this.player);
+    sfx.playSkillByVfx(soulId === 'haotianchui' ? 'hammer' : 'slash', soulId, false);
     this.afterPlayerAction();
   }
 
   public battleActionGuard(): void {
     if (!this.battle || this.battle.turn !== 'player') return;
-    sfx.playHeal();
+    sfx.playSkillByVfx('shield', getActiveMartialSoulId(this.player), false);
     performPlayerGuard(this.player, this.battle);
     this.afterPlayerAction();
   }
 
   public battleActionSkill(entry: AvailableSkillEntry): void {
     if (!this.battle || this.battle.turn !== 'player') return;
+    const prevLogLen = this.battle.logs.length;
     const ok = performPlayerSkill(this.player, this.battle, entry);
     if (!ok) {
       sfx.playFail();
       this.onUiUpdate();
       return;
     }
-    if (this.battle.cutIn?.isResonanceBurst) {
+    const lastLog = this.battle.logs.length >= prevLogLen ? this.battle.logs[this.battle.logs.length - 1] ?? '' : '';
+    if (lastLog.includes('破招成功')) {
+      sfx.playBreakInterrupt();
+    } else if (this.battle.cutIn?.isResonanceBurst) {
       sfx.playResonanceBurst();
-    } else if (entry.kind === 'possess' || entry.skill.target === 'self') {
-      sfx.playHeal();
+      sfx.playSkillByVfx(entry.skill.vfxType, getActiveMartialSoulId(this.player), true);
     } else {
-      sfx.playSkill();
+      sfx.playSkillByVfx(entry.skill.vfxType, getActiveMartialSoulId(this.player), false);
     }
     this.afterPlayerAction();
   }
@@ -2372,8 +2407,9 @@ export class GameEngine {
     const def = getHiddenWeaponById(weaponId);
     if (def?.rank === '绝世神兵' || def?.rank === '天器') {
       sfx.playResonanceBurst();
+      sfx.playSkillByVfx(def.vfxType, getActiveMartialSoulId(this.player), true);
     } else {
-      sfx.playSkill();
+      sfx.playSkillByVfx(def?.vfxType ?? 'pierce', getActiveMartialSoulId(this.player), false);
     }
     this.afterPlayerAction();
   }
@@ -2387,6 +2423,7 @@ export class GameEngine {
       return;
     }
     sfx.playResonanceBurst();
+    sfx.playSkillByVfx('light', getActiveMartialSoulId(this.player), true);
     this.afterPlayerAction();
   }
 
@@ -2452,7 +2489,8 @@ export class GameEngine {
     if (this.battle !== activeBattle || this.battleFinishTimer !== null) return;
     activeBattle.turn = 'over';
     this.onUiUpdate();
-    const delayMs = activeBattle.cutIn ? 1480 : 1020;
+    const spd = this.getBattleSpeedMult();
+    const delayMs = Math.round((activeBattle.cutIn ? 1480 : 1020) / spd);
     this.battleFinishTimer = window.setTimeout(() => {
       this.battleFinishTimer = null;
       if (this.battle !== activeBattle || this.mode !== 'battle') return;
@@ -2473,6 +2511,7 @@ export class GameEngine {
     activeBattle.turn = 'busy';
     this.onUiUpdate();
 
+    const spd = this.getBattleSpeedMult();
     const aliveIndices: number[] = [];
     for (let i = 0; i < activeBattle.companions.length; i++) {
       if (activeBattle.companions[i].hp > 0) aliveIndices.push(i);
@@ -2498,7 +2537,7 @@ export class GameEngine {
     const runCompanionStep = (step: number) => {
       if (this.battle !== activeBattle || this.mode !== 'battle' || activeBattle.outcome !== 'none') return;
       if (step >= aliveIndices.length) {
-        window.setTimeout(runEnemyStep, 320);
+        window.setTimeout(runEnemyStep, Math.round(320 / spd));
         return;
       }
       const res = performCompanionTurn(this.player, activeBattle, aliveIndices[step]);
@@ -2511,13 +2550,13 @@ export class GameEngine {
         return;
       }
       this.onUiUpdate();
-      window.setTimeout(() => runCompanionStep(step + 1), 240);
+      window.setTimeout(() => runCompanionStep(step + 1), Math.round(240 / spd));
     };
 
     if (aliveIndices.length > 0) {
-      window.setTimeout(() => runCompanionStep(0), 260);
+      window.setTimeout(() => runCompanionStep(0), Math.round(260 / spd));
     } else {
-      window.setTimeout(runEnemyStep, 420);
+      window.setTimeout(runEnemyStep, Math.round(420 / spd));
     }
   }
 
@@ -3582,6 +3621,49 @@ export class GameEngine {
     ctx.drawImage(img, dx, dy, dw, dh);
   }
 
+  private drawStatusBadges(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    y: number,
+    statuses: StatusEffect[]
+  ): void {
+    const active = statuses.filter((s) => s.turns > 0).slice(0, 4);
+    if (active.length === 0) return;
+    const meta: Record<string, { label: string; bg: string; border: string; fg: string }> = {
+      bind: { label: '控', bg: 'rgba(107, 33, 168, 0.92)', border: '#e879f9', fg: '#f5d0fe' },
+      poison: { label: '毒', bg: 'rgba(22, 101, 52, 0.92)', border: '#4ade80', fg: '#dcfce7' },
+      burn: { label: '灼', bg: 'rgba(154, 52, 18, 0.92)', border: '#fb923c', fg: '#ffedd5' },
+      vulnerable: { label: '易', bg: 'rgba(134, 25, 143, 0.92)', border: '#f0abfc', fg: '#fdf4ff' },
+      shield: { label: '盾', bg: 'rgba(30, 64, 175, 0.92)', border: '#7dd3fc', fg: '#e0f2fe' },
+      possess: { label: '真', bg: 'rgba(146, 64, 14, 0.92)', border: '#fde047', fg: '#fef9c3' },
+      guard: { label: '防', bg: 'rgba(15, 118, 110, 0.92)', border: '#5eead4', fg: '#ccfbf1' },
+    };
+    const pillW = 24;
+    const pillH = 14;
+    const gap = 3;
+    const totalW = active.length * pillW + (active.length - 1) * gap;
+    let sx = Math.round(cx - totalW / 2);
+    ctx.save();
+    ctx.font = 'bold 9px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const st of active) {
+      const m = meta[st.type];
+      if (!m) continue;
+      ctx.fillStyle = m.bg;
+      ctx.beginPath();
+      ctx.roundRect(sx, y - pillH / 2, pillW, pillH, 4);
+      ctx.fill();
+      ctx.strokeStyle = m.border;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = m.fg;
+      ctx.fillText(`${m.label}${st.turns}`, sx + pillW / 2, y + 0.5);
+      sx += pillW + gap;
+    }
+    ctx.restore();
+  }
+
   private renderBattleScene(ctx: CanvasRenderingContext2D, b: BattleState): void {
     const shakeX =
       b.shakeTimer > 0 ? Math.round((Math.random() - 0.5) * 14) : 0;
@@ -3916,6 +3998,7 @@ export class GameEngine {
       const hpBarY = Math.max(122, topY - 10);
       const hpRatio = Math.max(0, enemy.hp / Math.max(1, enemy.maxHp));
       drawMhxyMiniBar(ex, hpBarY, hpRatio, isTele ? '#f97316' : hpRatio > 0.35 ? '#ef4444' : '#b91c1c');
+      this.drawStatusBadges(ctx, ex, hpBarY + 15, enemy.statuses);
 
       // Classic MHXY underfoot shadowed nameplate
       const nameColor = isFocused || enemy.def.isBoss ? '#fde047' : enemy.isElite ? '#fb923c' : '#f8fafc';
@@ -4245,6 +4328,7 @@ export class GameEngine {
 
         const pHpRatioHero = Math.max(0, this.player.hp / Math.max(1, this.player.maxHp));
         drawMhxyMiniBar(playerX, Math.max(122, hTop - 8), pHpRatioHero, pHpRatioHero > 0.35 ? '#4ade80' : '#f59e0b');
+        this.drawStatusBadges(ctx, playerX, Math.max(137, hTop + 7), b.playerStatuses);
         const heroTitle = getTitleByLevel(this.player.level, this.player.rings.length, this.player.douluoTitle);
         drawMhxyNameplate(playerX, playerGroundY + 16, `[${heroTitle}] ${this.player.name}`, '#a7f3d0');
       },

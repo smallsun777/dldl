@@ -71,6 +71,13 @@ export const ITEMS: ItemDef[] = [
     category: 'field',
     description: '重塑经脉！重置所有已分配的自由属性点，方便调整流派。',
   },
+  {
+    id: 'ring_crystal',
+    name: '神赐灵晶',
+    price: 180,
+    category: 'forge',
+    description: '在【角色 → 魂环淬炼】中提升已有魂环年限（黄→紫→黑→十万年红环），晋升红环可觉醒第二魂技！',
+  },
 ];
 
 export function getItemById(id: string): ItemDef | undefined {

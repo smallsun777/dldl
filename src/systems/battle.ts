@@ -9,6 +9,7 @@ import { getHiddenWeaponById } from '../data/hiddenWeapons';
 import { getMartialSoulById } from '../data/martialSouls';
 import { createOwnedPet, getPetDefForBeast } from '../data/pets';
 import { getSoulBeastById } from '../data/soulBeasts';
+import { getSoulBoneById } from '../data/soulBones';
 import {
   ActiveDomainState,
   BattleBeastInstance,
@@ -148,7 +149,8 @@ export function createBattleBeast(
   const yearFactor = 1 + Math.min(0.45, Math.log10(Math.max(10, years)) * 0.08);
   const eliteHpMult = isElite && !def.isBoss && !def.isHuman ? 1.2 : 1.0;
   const eliteAtkMult = isElite && !def.isBoss && !def.isHuman ? 1.12 : 1.0;
-  const maxHp = Math.round((def.baseStats.hp + lvOffset * 20) * yearFactor * eliteHpMult);
+  const roleHpMult = def.isBoss ? 1.5 : def.isHuman ? 1.4 : 1.22;
+  const maxHp = Math.round((def.baseStats.hp + lvOffset * 26) * yearFactor * eliteHpMult * roleHpMult);
   return {
     def,
     level,
@@ -156,8 +158,8 @@ export function createBattleBeast(
     color: getRingColor(years),
     hp: maxHp,
     maxHp,
-    atk: Math.round((def.baseStats.atk + lvOffset * 2.9) * yearFactor * eliteAtkMult),
-    defStat: Math.round(def.baseStats.def + lvOffset * 1.6),
+    atk: Math.round((def.baseStats.atk + lvOffset * 3.1) * yearFactor * eliteAtkMult * 1.06),
+    defStat: Math.round((def.baseStats.def + lvOffset * 2.1) * 1.25),
     spd: Math.round(def.baseStats.spd + lvOffset * 1.4),
     crit: def.baseStats.crit + (isElite ? 0.04 : 0),
     statuses: [],
@@ -490,10 +492,12 @@ function checkAllEnemiesDefeated(battle: BattleState): boolean {
 }
 
 export interface AvailableSkillEntry {
-  kind: 'possess' | 'innate' | 'ring';
+  kind: 'possess' | 'innate' | 'ring' | 'bone';
   ringIndex?: RingIndex;
   ringColor?: RingColor;
   beastId?: string;
+  boneName?: string;
+  isDualRedSkill?: boolean;
   skill: SoulSkill;
   affinityMatched?: boolean;
   linkageTier?: LinkageTier;
@@ -589,6 +593,37 @@ export function getPlayerBattleSkills(
       effectiveMpCost,
       isResonanceReady: resonanceReady,
     });
+    if (ring.bonusSkill) {
+      const bCost = possessActive
+        ? Math.max(6, Math.round(ring.bonusSkill.mpCost * mpDiscountMult))
+        : ring.bonusSkill.mpCost;
+      list.push({
+        kind: 'ring',
+        ringIndex: ring.ringIndex,
+        ringColor: ring.color,
+        beastId: ring.beastId,
+        isDualRedSkill: true,
+        skill: ring.bonusSkill,
+        affinityMatched: true,
+        linkageTier: 'deep',
+        linkageBadge: '十万年双技',
+        linkageSummary: ring.bonusSkill.description,
+        effectiveMpCost: bCost,
+        isResonanceReady: resonanceReady,
+      });
+    }
+  }
+
+  for (const boneId of Object.values(player.equippedBones ?? {})) {
+    const bone = getSoulBoneById(boneId);
+    if (!bone?.activeSkill) continue;
+    list.push({
+      kind: 'bone',
+      boneName: bone.name,
+      skill: bone.activeSkill,
+      effectiveMpCost: bone.activeSkill.mpCost,
+      linkageSummary: `魂骨主动技 · ${bone.name}`,
+    });
   }
 
   return list;
@@ -659,9 +694,10 @@ function computeDamage(
 ): { dmg: number; isCrit: boolean } {
   const isCrit = Math.random() < critRate;
   const variance = 0.92 + Math.random() * 0.16;
-  const raw = (atk * multiplier - def * 0.45) * variance;
+  const mitigation = 100 / (100 + Math.max(0, def) * 1.15);
+  const raw = atk * multiplier * mitigation * 1.12 * variance;
   const baseDmg = Math.max(4, raw);
-  const dmg = Math.max(4, Math.round(isCrit ? baseDmg * 1.5 : baseDmg));
+  const dmg = Math.max(4, Math.round(isCrit ? baseDmg * 1.38 : baseDmg));
   return { dmg, isCrit };
 }
 
@@ -1178,6 +1214,16 @@ export function performPlayerSkill(
       isResonanceBurst: false,
       elapsed: 0,
       duration: 0.8,
+    };
+  } else if (entry.kind === 'bone') {
+    battle.soulResonance = Math.min(3, battle.soulResonance + 1);
+    battle.cutIn = {
+      label: `★ 魂骨技 · ${entry.boneName ?? '魂骨'}`,
+      skillName: skill.name,
+      accentColor: '#34d399',
+      isResonanceBurst: false,
+      elapsed: 0,
+      duration: 0.92,
     };
   }
 

@@ -143,7 +143,7 @@ export function getMentalBonuses(player: PlayerState): MentalBonuses {
     realm: getMentalRealm(mentalPower),
     ringLimitMult: 1 + Math.min(2.2, mentalPower / 320),
     absorbBonus: Math.min(0.22, mentalPower / 1800),
-    skillPowerMult: 1 + Math.min(0.55, mentalPower / 1500),
+    skillPowerMult: 1 + Math.min(0.28, mentalPower / 2600),
     statusChanceBonus: Math.min(0.2, mentalPower / 4000),
   };
 }
@@ -265,12 +265,12 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
   const lvSteps = Math.max(0, player.level - 1);
   const secRings = player.secondaryRings ?? [];
   const primaryYearBonus = player.rings.reduce(
-    (sum, r) => sum + Math.floor(Math.min(100000, r.years) / 140),
+    (sum, r) => sum + Math.round(Math.pow(Math.min(100000, Math.max(10, r.years)), 0.42) * 1.45),
     0
   );
   const secYearBonus = Math.round(
     secRings.reduce(
-      (sum, r) => sum + Math.floor(Math.min(100000, r.years) / 140),
+      (sum, r) => sum + Math.round(Math.pow(Math.min(100000, Math.max(10, r.years)), 0.42) * 1.45),
       0
     ) * 0.75
   );
@@ -279,14 +279,14 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
 
   const rankBonusHp = player.rings.length * 32 + secRings.length * 24;
   const rankBonusMp = player.rings.length * 16 + secRings.length * 12;
-  const rankBonusAtk = player.rings.length * 6 + secRings.length * 5;
+  const rankBonusAtk = player.rings.length * 4 + secRings.length * 3;
   const rankBonusDef = player.rings.length * 4 + secRings.length * 3;
   const rankBonusSpd = player.rings.length * 2 + Math.round(secRings.length * 1.5);
 
   player.maxHp = Math.round(
     ((soul.baseStats.hp + lvSteps * soul.growthPerLevel.hp) * twinMult +
       rankBonusHp +
-      ringYearBonus * 3 +
+      ringYearBonus * 2.4 +
       permHp +
       bones.hp +
       gear.hp +
@@ -304,7 +304,7 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
   player.baseAtk = Math.round(
     ((soul.baseStats.atk + lvSteps * soul.growthPerLevel.atk) * twinMult +
       rankBonusAtk +
-      ringYearBonus * 0.55 +
+      ringYearBonus * 0.28 +
       permAtk +
       bones.atk +
       gear.atk +
@@ -314,7 +314,7 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
   player.baseDef = Math.round(
     ((soul.baseStats.def + lvSteps * soul.growthPerLevel.def) * twinMult +
       rankBonusDef +
-      ringYearBonus * 0.35 +
+      ringYearBonus * 0.26 +
       bones.def +
       gear.def +
       allocDef) *
@@ -521,31 +521,35 @@ export function buildPendingRingDrop(
       : ringIndex;
   const baseSafeLimit = getRingLimit(capacityIndex);
   const safeLimit = getEffectiveRingLimit(player, capacityIndex);
-  const yearScale = 1 + Math.min(0.85, Math.log10(Math.max(10, years)) * 0.16);
+  const yearScale = 1 + Math.min(0.45, Math.log10(Math.max(10, years)) * 0.09);
 
-  const scaledSkill: SoulSkill = {
-    ...rolledSkill,
-    mpCost: Math.max(
-      8,
-      Math.round(rolledSkill.mpCost * (1 - evalResult.mpDiscount))
-    ),
+  const scaleOneSkill = (sk: SoulSkill): SoulSkill => ({
+    ...sk,
+    mpCost: Math.max(8, Math.round(sk.mpCost * (1 - evalResult.mpDiscount))),
     powerMultiplier:
-      rolledSkill.target === 'self'
+      sk.target === 'self'
         ? 0
-        : Math.round(
-            rolledSkill.powerMultiplier * yearScale * evalResult.powerMult * 100
-          ) / 100,
+        : Math.round(sk.powerMultiplier * yearScale * evalResult.powerMult * 100) / 100,
     effectValue:
-      Math.round(
-        rolledSkill.effectValue * (1 + (yearScale - 1) * 0.45) * 100
-      ) / 100,
+      Math.round(sk.effectValue * (1 + (yearScale - 1) * 0.45) * 100) / 100,
     effectChance: Math.min(
       1,
-      Math.round(
-        (rolledSkill.effectChance + evalResult.bonusEffectChance) * 100
-      ) / 100
+      Math.round((sk.effectChance + evalResult.bonusEffectChance) * 100) / 100
     ),
-  };
+  });
+
+  const scaledSkill = scaleOneSkill(rolledSkill);
+  const ringCol = getRingColor(years);
+  let bonusSkill: SoulSkill | undefined;
+  if (ringCol === 'red') {
+    const secondRolled = rollSoulExclusiveRingSkill(
+      targetSoulId,
+      beast,
+      baseSkill,
+      [...learnedTags, rolledSkill.linkageTag ?? '']
+    );
+    bonusSkill = scaleOneSkill(secondRolled);
+  }
 
   return {
     ringIndex,
@@ -554,8 +558,9 @@ export function buildPendingRingDrop(
     beastId: beast.id,
     beastName: beast.name,
     years,
-    color: getRingColor(years),
+    color: ringCol,
     skill: scaledSkill,
+    bonusSkill,
     affinityMatched,
     safeLimit,
     baseSafeLimit,
@@ -602,12 +607,14 @@ export function attemptRingAbsorption(
       years: drop.years,
       color: drop.color,
       skill: drop.skill,
+      bonusSkill: drop.bonusSkill,
       affinityMatched: drop.affinityMatched,
       linkageTier: drop.linkageTier,
       linkageName: drop.linkageName,
       linkageDesc: drop.linkageDesc,
     };
 
+    const dualNote = drop.bonusSkill ? ` + 红环双技「${drop.bonusSkill.name}」` : '';
     if (drop.targetSoulSlot === 2 && player.secondarySoulId) {
       if (!Array.isArray(player.secondaryRings)) player.secondaryRings = [];
       player.secondaryRings.push(newRing);
@@ -618,7 +625,7 @@ export function attemptRingAbsorption(
         rate,
         bonusLevel: false,
         ring: newRing,
-        message: `第二武魂吸收成功！凝结第 ${drop.ringIndex} 枚独立魂环「${drop.skill.name}」（全属性提升，+3 自由属性点）！`,
+        message: `第二武魂吸收成功！凝结第 ${drop.ringIndex} 枚独立魂环「${drop.skill.name}」${dualNote}（全属性提升，+3 自由属性点）！`,
       };
     }
 
@@ -642,7 +649,7 @@ export function attemptRingAbsorption(
       rate,
       bonusLevel,
       ring: newRing,
-      message: `魂环融合成功！你晋升为 ${player.level} 级【${title}】，习得第 ${drop.ringIndex} 魂技「${drop.skill.name}」！${
+      message: `魂环融合成功！你晋升为 ${player.level} 级【${title}】，习得第 ${drop.ringIndex} 魂技「${drop.skill.name}」${dualNote}！${
         bonusLevel ? '（因魂环年限极高，魂力顺势再升 1 级！）' : ''
       }`,
     };
@@ -659,5 +666,91 @@ export function attemptRingAbsorption(
     rate,
     bonusLevel: false,
     message: `魂环能量过于狂暴！吸收失败导致经脉受震，魂环消散，你重伤退回了清风村……`,
+  };
+}
+
+export interface RingRefineResult {
+  ok: boolean;
+  evolved: boolean;
+  unlockedDualSkill: boolean;
+  message: string;
+}
+
+export function refineSoulRing(
+  player: PlayerState,
+  slot: 1 | 2,
+  ringIndex: number
+): RingRefineResult {
+  const list = slot === 2 && player.secondarySoulId ? player.secondaryRings : player.rings;
+  const ring = list.find((r) => r.ringIndex === ringIndex);
+  if (!ring) {
+    return { ok: false, evolved: false, unlockedDualSkill: false, message: '未找到指定魂环。' };
+  }
+  if (ring.years >= 100000) {
+    return { ok: false, evolved: false, unlockedDualSkill: false, message: '该魂环已达十万年红环巅峰！' };
+  }
+  if ((player.items['ring_crystal'] ?? 0) < 1) {
+    return { ok: false, evolved: false, unlockedDualSkill: false, message: '【神赐灵晶】不足！（可在药铺购买或试炼塔获取）' };
+  }
+  if (player.coins < 120) {
+    return { ok: false, evolved: false, unlockedDualSkill: false, message: '魂币不足（需要 120 魂币）。' };
+  }
+
+  player.items['ring_crystal'] -= 1;
+  player.coins -= 120;
+
+  const prevColor = ring.color;
+  const addYears = ring.years < 1000 ? 350 : ring.years < 10000 ? 2200 : 18000;
+  ring.years = Math.min(100000, ring.years + addYears);
+  ring.color = getRingColor(ring.years);
+  const evolved = ring.color !== prevColor;
+
+  if (ring.skill.target === 'enemy') {
+    ring.skill = {
+      ...ring.skill,
+      powerMultiplier: Math.round(ring.skill.powerMultiplier * 1.05 * 100) / 100,
+    };
+  }
+
+  let unlockedDualSkill = false;
+  if (ring.years >= 100000 && !ring.bonusSkill) {
+    const soulId = slot === 2 && player.secondarySoulId ? player.secondarySoulId : player.martialSoulId;
+    const baseSkill = getSoulSkillById(ring.beastId) ?? ring.skill;
+    const learnedTags = list
+      .map((r) => r.skill.linkageTag ?? '')
+      .filter(Boolean);
+    const second = rollSoulExclusiveRingSkill(
+      soulId,
+      {
+        id: ring.beastId,
+        name: ring.beastName,
+        spriteId: 'beast_wolf',
+        zone: 'star_dou_forest',
+        levelRange: [1, 99],
+        yearRange: [100000, 100000],
+        baseStats: { hp: 100, atk: 10, def: 10, spd: 10, crit: 0.1 },
+        expReward: 0,
+        coinReward: 0,
+        skillId: baseSkill.id,
+        soulType: '强攻系',
+        description: '',
+      },
+      baseSkill,
+      learnedTags
+    );
+    ring.bonusSkill = second;
+    unlockedDualSkill = true;
+  }
+
+  recalcStats(player, false);
+  const dualTxt = unlockedDualSkill && ring.bonusSkill
+    ? `，★觉醒十万年第二魂技【${ring.bonusSkill.name}】！`
+    : '';
+  const evolveTxt = evolved ? ` ✦ 蜕变为【${getRingColorLabel(ring.color)}】！` : '';
+  return {
+    ok: true,
+    evolved,
+    unlockedDualSkill,
+    message: `第 ${ring.ringIndex} 魂环淬炼成功！年限 +${addYears} → ${ring.years} 年（魂技威力 +5%）${evolveTxt}${dualTxt}`,
   };
 }

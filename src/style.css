@@ -2447,3 +2447,91 @@ kbd {
 .mh-log-line.break { color: #fde047; font-weight: 700; }
 .mh-log-line.poison { color: #86efac; }
 .mh-log-line.heal { color: #7dd3fc; }
+
+/* === v12.0: Battle Speed, Soul Bone Skills, Red-Ring Dual Skills & Ring Refinement === */
+.mh-rail-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.mh-speed-btn {
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  background: rgba(15, 23, 42, 0.72);
+  color: #fde68a;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 9.5px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.mh-speed-btn.on {
+  background: linear-gradient(180deg, #f59e0b, #b45309);
+  border-color: #fef08a;
+  color: #fffbeb;
+}
+
+.bone-skill-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 700;
+  border-radius: 3px;
+  background: rgba(16, 185, 129, 0.25);
+  border: 1px solid #34d399;
+  color: #a7f3d0;
+}
+
+.red-dual-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 700;
+  border-radius: 3px;
+  background: rgba(220, 38, 38, 0.32);
+  border: 1px solid #f87171;
+  color: #fecaca;
+}
+
+.red-dual-box {
+  margin-top: 6px;
+  border-color: rgba(248, 113, 113, 0.75);
+  background: rgba(69, 10, 10, 0.45);
+}
+
+.bone-active-line {
+  font-size: 10px;
+  color: #6ee7b7;
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+.ring-refine-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  margin-bottom: 5px;
+}
+
+.ring-refine-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ring-refine-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11px;
+  color: #f8fafc;
+}
