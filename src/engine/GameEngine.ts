@@ -31,6 +31,7 @@ import {
   getCompanionSpriteImage,
   getHeroSpriteImage,
   getNpcSpriteImage,
+  getOverworldMapImage,
 } from '../graphics/assets';
 import {
   renderBattleCutIn,
@@ -301,9 +302,12 @@ export class GameEngine {
     const level =
       def.levelRange[0] +
       Math.floor(Math.random() * (def.levelRange[1] - def.levelRange[0] + 1));
-    const years =
+    const rawYears =
       def.yearRange[0] +
       Math.floor(Math.random() * (def.yearRange[1] - def.yearRange[0] + 1));
+    const isBoss = fixedBoss || Boolean(def.isBoss);
+    const isElite = !isBoss && Math.random() < 0.18;
+    const years = isElite ? Math.round(rawYears * 1.35) : rawYears;
     return {
       uid: `${mapId}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
       beastId: def.id,
@@ -314,7 +318,8 @@ export class GameEngine {
       y,
       homeX: x,
       homeY: y,
-      isBoss: fixedBoss || Boolean(def.isBoss),
+      isBoss,
+      isElite,
       moveCooldown: 0.7 + Math.random() * 1.4,
       respawnTimer: 0,
     };
@@ -526,8 +531,10 @@ export class GameEngine {
       this.onUiUpdate();
       return;
     }
+    this.player.story.forgedOnce = true;
+    const qs = syncAutoQuestProgress(this.player);
     sfx.playRingAbsorb();
-    this.showBanner(res.message);
+    this.showBanner(qs.advanced && qs.message ? `${res.message} · ${qs.message}` : res.message);
     saveGame(this.player);
     this.onUiUpdate();
   }
@@ -540,8 +547,13 @@ export class GameEngine {
       return;
     }
     this.player.equippedDomainId = domainId;
+    const qs = syncAutoQuestProgress(this.player);
     sfx.playUiClick();
-    this.showBanner(`已装备武魂领域【${def.name}】！战斗中可在魂技菜单展开。`);
+    this.showBanner(
+      qs.advanced && qs.message
+        ? qs.message
+        : `已装备武魂领域【${def.name}】！战斗中可在魂技菜单展开。`
+    );
     saveGame(this.player);
     this.onUiUpdate();
   }
@@ -761,11 +773,17 @@ export class GameEngine {
     this.player.coins -= def.price;
     const gear = createOwnedGear(def.id, 0);
     this.player.ownedGear.push(gear);
+    this.player.story.forgedOnce = true;
+    const qsGear = syncAutoQuestProgress(this.player);
     if (!this.player.equippedGear[gear.slot]) {
       equipGearItem(this.player, gear.uid);
     }
     sfx.playRingAbsorb();
-    this.showBanner(`锻造成功！获得【${gear.name}】！`);
+    this.showBanner(
+      qsGear.advanced && qsGear.message
+        ? `锻造成功！【${gear.name}】 · ${qsGear.message}`
+        : `锻造成功！获得【${gear.name}】！`
+    );
     saveGame(this.player);
     this.onUiUpdate();
   }
@@ -1303,6 +1321,10 @@ export class GameEngine {
           this.player.openedChests.push(obj.id);
           gainExp(this.player, 35);
           extra = '（参悟石碑铭文，魂力经验 +35！）';
+          if (obj.id === 'deep_monolith') {
+            this.player.story.petPactDone = true;
+            syncAutoQuestProgress(this.player);
+          }
           saveGame(this.player);
         }
         this.openDialogue(obj.label, [obj.text + extra]);
@@ -1396,7 +1418,13 @@ export class GameEngine {
         for (const [itemId, cnt] of Object.entries(reward.items)) {
           this.player.items[itemId] = (this.player.items[itemId] ?? 0) + cnt;
         }
-        this.showBanner(reward.msg);
+        if (obj.id === 'village_chest_1') {
+          this.player.story.exploredRearMountain = true;
+        }
+        const qsChest = syncAutoQuestProgress(this.player);
+        this.showBanner(
+          qsChest.advanced && qsChest.message ? `${reward.msg} ${qsChest.message}` : reward.msg
+        );
         saveGame(this.player);
         this.onUiUpdate();
       } else if (obj.kind === 'herb') {
@@ -1467,6 +1495,14 @@ export class GameEngine {
       this.mode = 'shop';
       this.onUiUpdate();
     } else if (npc.role === 'forge_master') {
+      if (npc.id === 'village_forge' && !this.player.story.forgedOnce) {
+        this.player.story.forgedOnce = true;
+        const qs = syncAutoQuestProgress(this.player);
+        if (qs.advanced && qs.message) {
+          this.showBanner(qs.message);
+        }
+        saveGame(this.player);
+      }
       this.openPetsForgeModal();
     } else if (npc.role === 'tower_keeper') {
       this.openTowerModal();
@@ -1484,10 +1520,11 @@ export class GameEngine {
           npc.spriteId
         );
       } else if (this.player.story.step === 'q2_elder_letter') {
-        this.player.story.step = 'q3_enroll_notting';
+        this.player.story.step = 'q2b_village_forge';
         this.player.coins += 60;
         this.player.items['hp_potion'] = (this.player.items['hp_potion'] ?? 0) + 1;
         gainExp(this.player, 35);
+        syncAutoQuestProgress(this.player);
         sfx.playLevelUp();
         saveGame(this.player);
         const soul = getMartialSoulById(this.player.martialSoulId);
@@ -1547,9 +1584,10 @@ export class GameEngine {
     } else if (npc.role === 'master_yu') {
       if (this.player.story.step === 'q3_enroll_notting') {
         this.player.story.step =
-          this.player.rings.length >= 1 ? 'q5_academy_duel' : 'q4_first_ring';
+          this.player.rings.length >= 1 ? 'q4b_hall_register' : 'q3b_outer_scout';
         this.player.items['exp_pill'] = (this.player.items['exp_pill'] ?? 0) + 1;
         gainExp(this.player, 60);
+        syncAutoQuestProgress(this.player);
         sfx.playHeal();
         saveGame(this.player);
         this.openDialogue(
@@ -1624,8 +1662,11 @@ export class GameEngine {
     } else if (npc.role === 'hall_deacon') {
       if (this.player.rings.length >= 1 && !this.player.story.claimedSubsidy) {
         this.player.story.claimedSubsidy = true;
+        this.player.story.hallRegistered = true;
         this.player.coins += 80;
         this.player.items['hp_potion'] = (this.player.items['hp_potion'] ?? 0) + 1;
+        const qsHall = syncAutoQuestProgress(this.player);
+        if (qsHall.advanced && qsHall.message) this.showBanner(qsHall.message);
         sfx.playHeal();
         saveGame(this.player);
       }
@@ -1732,8 +1773,9 @@ export class GameEngine {
     } else if (npc.role === 'sea_god_priest') {
       if (this.player.story.step === 'q16_epilogue_king') {
         this.player.story.step =
-          this.player.rings.length >= 7 ? 'q18_ring9_douluo' : 'q17_ring7_saint';
+          this.player.rings.length >= 7 ? 'q18_ring9_douluo' : 'q16b_seagod_shark';
         this.player.items['god_exp_pill'] = (this.player.items['god_exp_pill'] ?? 0) + 1;
+        syncAutoQuestProgress(this.player);
         sfx.playRingAbsorb();
         saveGame(this.player);
         this.onUiUpdate();
@@ -1844,6 +1886,8 @@ export class GameEngine {
     this.player.hp = this.player.maxHp;
     this.player.mp = this.player.maxMp;
     this.player.stats.meditateCount += 1;
+    this.player.story.exploredRearMountain = true;
+    syncAutoQuestProgress(this.player);
 
     if (isAtBottleneck(this.player)) {
       const idx = getNeededRingIndex(this.player);
@@ -1964,7 +2008,10 @@ export class GameEngine {
       roaming.level,
       roaming.years,
       undefined,
-      this.player
+      this.player,
+      undefined,
+      undefined,
+      Boolean(roaming.isElite)
     );
     this.mode = 'battle';
     this.clearMovement();
@@ -2139,9 +2186,15 @@ export class GameEngine {
       const target = list.find((rb) => rb.uid === this.battle?.roamingUid);
       if (target) target.respawnTimer = 14;
       const pet = this.battle.capturedPet;
+      this.player.story.petPactDone = true;
+      const qsPet = syncAutoQuestProgress(this.player);
       this.battle = null;
       this.mode = 'explore';
-      this.showBanner(`🎉 收服成功！获得 ${pet.quality}级魂灵【${pet.name}】（悟性 ${pet.aptitude}）！`);
+      this.showBanner(
+        `🎉 收服成功！获得 ${pet.quality}级魂灵【${pet.name}】（悟性 ${pet.aptitude}）！${
+          qsPet.advanced && qsPet.message ? ` ${qsPet.message}` : ''
+        }`
+      );
       saveGame(this.player);
       this.onUiUpdate();
       return;
@@ -2287,20 +2340,23 @@ export class GameEngine {
     const bountyUpdate = recordBattleVictoryForBounties(
       this.player,
       b.beast.def,
-      b.beast.years
+      b.beast.years,
+      Boolean(b.beast.isElite)
     );
 
-    const baseExp = isHuman
+    const baseExpRaw = isHuman
       ? b.beast.def.expReward
       : Math.round(
           (b.beast.def.expReward + b.beast.level * 5) *
             (1 + Math.min(0.45, Math.log10(Math.max(10, b.beast.years)) * 0.1))
         );
+    const eliteMult = b.beast.isElite ? 1.45 : 1.0;
+    const baseExp = Math.round(baseExpRaw * eliteMult);
     const firstKillBonus = bountyUpdate.isFirstKill
       ? Math.round(baseExp * 0.5)
       : 0;
     const expGain = baseExp + firstKillBonus;
-    const coinGain = b.beast.def.coinReward;
+    const coinGain = Math.round(b.beast.def.coinReward * eliteMult);
     this.player.coins += coinGain;
 
     let bonusDropText = '';
@@ -2395,7 +2451,10 @@ export class GameEngine {
           );
           return;
         }
+      } else if (oppId === 'duel_liulong') {
+        this.player.story.nottingArenaWon = true;
       } else if (oppId === 'duel_dugubo') {
+        this.player.story.duguTrialWon = true;
         this.player.story.iceFireRefined = true;
         if (this.player.story.step === 'q12_ice_fire_dugu') {
           this.player.story.step = 'q13_ring4_black';
@@ -2489,9 +2548,11 @@ export class GameEngine {
       }
 
       const lateCompNote = this.checkAndNotifyNewCompanions();
+      const qsWin = syncAutoQuestProgress(this.player);
       this.mode = 'explore';
       this.showBanner(
-        `切磋获胜！经验 +${expGain}，魂币 +${coinGain}${arenaBonusText}${tourBonusText}${bountyAlert}${compNote}${lateCompNote}`
+        (qsWin.advanced && qsWin.message ? `${qsWin.message} ` : '') +
+          `切磋获胜！经验 +${expGain}，魂币 +${coinGain}${arenaBonusText}${tourBonusText}${bountyAlert}${compNote}${lateCompNote}`
       );
       saveGame(this.player);
       this.onUiUpdate();
@@ -2505,7 +2566,11 @@ export class GameEngine {
       this.player.story.starDouBossDefeated = true;
     }
 
-    const droppedBone = rollSoulBoneDrop(this.player, b.beast.def);
+    let droppedBone = rollSoulBoneDrop(this.player, b.beast.def);
+    if (!droppedBone && b.beast.isElite) {
+      // Elite wild beasts enjoy 2x soul bone roll chance
+      droppedBone = rollSoulBoneDrop(this.player, b.beast.def);
+    }
     const boneText = droppedBone ? ` 💎掉落魂骨【${droppedBone.name}】！` : '';
 
     const neededPrimary = getNeededRingIndex(this.player);
@@ -2778,13 +2843,24 @@ export class GameEngine {
     ctx.fillStyle = '#0e141f';
     ctx.fillRect(0, 0, VIEWPORT_W, VIEWPORT_H);
 
-    // Exquisite cached painterly scroll map + live animated terrain props
-    const baseCanvas = getMapBaseCanvas(map);
-    const sx = Math.max(0, Math.floor(camX));
-    const sy = Math.max(0, Math.floor(camY));
-    const sw = Math.min(VIEWPORT_W, baseCanvas.width - sx);
-    const sh = Math.min(VIEWPORT_H, baseCanvas.height - sy);
-    ctx.drawImage(baseCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    // Full-bleed 天书奇谈-style 2.5D hand-painted scenic overworld map (fallback to procedural scroll while loading)
+    const mapImg = getOverworldMapImage(map.id);
+    const mapPxW = map.width * TILE_SIZE;
+    const mapPxH = map.height * TILE_SIZE;
+    if (mapImg) {
+      const srcX = (camX / mapPxW) * mapImg.naturalWidth;
+      const srcY = (camY / mapPxH) * mapImg.naturalHeight;
+      const srcW = (VIEWPORT_W / mapPxW) * mapImg.naturalWidth;
+      const srcH = (VIEWPORT_H / mapPxH) * mapImg.naturalHeight;
+      ctx.drawImage(mapImg, srcX, srcY, srcW, srcH, 0, 0, VIEWPORT_W, VIEWPORT_H);
+    } else {
+      const baseCanvas = getMapBaseCanvas(map);
+      const sx = Math.max(0, Math.floor(camX));
+      const sy = Math.max(0, Math.floor(camY));
+      const sw = Math.min(VIEWPORT_W, baseCanvas.width - sx);
+      const sh = Math.min(VIEWPORT_H, baseCanvas.height - sy);
+      ctx.drawImage(baseCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    }
 
     ctx.save();
     ctx.translate(-Math.floor(camX), -Math.floor(camY));
@@ -2796,21 +2872,35 @@ export class GameEngine {
       VIEWPORT_W,
       VIEWPORT_H,
       this.animTime,
-      new Set(this.player.openedChests)
+      new Set(this.player.openedChests),
+      Boolean(mapImg)
     );
     ctx.restore();
 
-    // Draw glowing auto-path breadcrumbs
+    // Draw glowing auto-path breadcrumbs + pulsing golden destination ring
     if (this.autoPath.length > 0) {
       ctx.save();
       for (let i = 0; i < this.autoPath.length; i++) {
         const pt = this.autoPath[i];
         const bx = pt.x * TILE_SIZE - camX + TILE_SIZE / 2;
         const by = pt.y * TILE_SIZE - camY + TILE_SIZE / 2;
-        ctx.fillStyle = i === this.autoPath.length - 1 ? '#fef08a' : 'rgba(250, 204, 21, 0.78)';
-        ctx.beginPath();
-        ctx.arc(bx, by, i === this.autoPath.length - 1 ? 6 : 4, 0, Math.PI * 2);
-        ctx.fill();
+        if (i === this.autoPath.length - 1) {
+          const pulse = 1 + Math.sin(this.animTime * 6) * 0.22;
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.ellipse(bx, by + 4, 14 * pulse, 7 * pulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(bx, by, 5, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.78)';
+          ctx.beginPath();
+          ctx.arc(bx, by, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
@@ -2883,11 +2973,19 @@ export class GameEngine {
       const ringCol = getRingHexColor(rb.color);
 
       ctx.save();
-      ctx.fillStyle = ringCol;
-      ctx.globalAlpha = rb.isBoss ? 0.45 : 0.3;
+      ctx.fillStyle = rb.isElite ? '#fde047' : ringCol;
+      ctx.globalAlpha = rb.isBoss ? 0.5 : rb.isElite ? 0.45 : 0.3;
       ctx.beginPath();
-      ctx.ellipse(sx + TILE_SIZE / 2, sy + TILE_SIZE - 3, rb.isBoss ? 22 : 17, 6, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx + TILE_SIZE / 2, sy + TILE_SIZE - 3, rb.isBoss ? 24 : rb.isElite ? 20 : 17, 6.5, 0, 0, Math.PI * 2);
       ctx.fill();
+      if (rb.isElite) {
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.75 + Math.sin(this.animTime * 5) * 0.2;
+        ctx.beginPath();
+        ctx.ellipse(sx + TILE_SIZE / 2, sy + TILE_SIZE - 3, 22, 8, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
 
       const def = getSoulBeastById(rb.beastId);
@@ -2899,12 +2997,11 @@ export class GameEngine {
       if (beastImg) {
         const { dw, dh } = this.fitImageBox(
           beastImg,
-          rb.isBoss ? 78 : 64,
-          rb.isBoss ? 68 : 56
+          rb.isBoss ? 78 : rb.isElite ? 70 : 64,
+          rb.isBoss ? 68 : rb.isElite ? 60 : 56
         );
         ctx.save();
-        if (def.spriteId === 'beast_leopard') ctx.filter = 'hue-rotate(38deg) saturate(1.25)';
-        else if (def.spriteId === 'beast_vine') ctx.filter = 'hue-rotate(-32deg) brightness(0.95)';
+        if (def.spriteId === 'beast_vine') ctx.filter = 'hue-rotate(-32deg) brightness(0.95)';
         ctx.drawImage(
           beastImg,
           Math.round(sx + (TILE_SIZE - dw) / 2),
@@ -2931,9 +3028,9 @@ export class GameEngine {
         ctx,
         sx + TILE_SIZE / 2,
         beastTopY,
-        `${rb.isBoss ? '👑 ' : ''}${def.name}·${rb.years}年`,
-        ringCol,
-        ringCol
+        `${rb.isBoss ? '👑 ' : rb.isElite ? '✨精英·' : ''}${def.name}·${rb.years}年`,
+        rb.isElite ? '#fde047' : ringCol,
+        rb.isElite ? '#f59e0b' : ringCol
       );
     }
 

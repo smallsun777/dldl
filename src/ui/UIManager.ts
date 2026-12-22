@@ -17,7 +17,7 @@ import { ITEMS, getItemById } from '../data/items';
 import { MAPS } from '../data/maps';
 import { getMartialSoulById } from '../data/martialSouls';
 import { getPetDefById } from '../data/pets';
-import { BOUNTY_QUESTS } from '../data/quests';
+import { BOUNTY_QUESTS, MAIN_QUEST_ORDER, MAIN_QUESTS } from '../data/quests';
 import { ARENA_TIERS, getSoulBeastById, SOUL_BEASTS } from '../data/soulBeasts';
 import {
   getSoulBoneById,
@@ -76,6 +76,7 @@ export class UIManager {
   private charTab: 'stats' | 'bones' | 'domains' = 'stats';
   private petsForgeTab: 'pets' | 'forge' | 'weapons' = 'pets';
   private arenaTab: 'ladder' | 'tournament' = 'ladder';
+  private questTab: 'story' | 'bounty' | 'bestiary' = 'story';
   private lastMode = '';
 
   constructor(root: HTMLElement, engine: GameEngine) {
@@ -91,7 +92,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">6.0 · 绘卷山河篇</span>
+              <span class="brand-sub">7.0 · 天书绘卷篇</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -537,7 +538,7 @@ export class UIManager {
 
       this.overlayEl.innerHTML = `
         <div class="modal-card title-card wide-title">
-          <div class="title-emblem">✦ 斗罗魂师录 · 绘卷山河篇 ✦</div>
+          <div class="title-emblem">✦ 斗罗魂师录 · 天书绘卷篇 ✦</div>
           <p class="title-desc">Lv.1~99 封号飞升 · 双生武魂独立配环 · 海神岛 · 武魂真身 · 写实绘卷</p>
           <div class="avatar-grid">${avatarCards}</div>
           <div class="field-row">
@@ -1407,65 +1408,145 @@ export class UIManager {
       const questSummary = getQuestProgressSummary(p);
       const wildBeasts = SOUL_BEASTS.filter((b) => !b.isHuman);
       const discoveredCount = p.defeatedSpecies.length;
+      const curIdx = Math.max(0, MAIN_QUEST_ORDER.indexOf(p.story.step));
 
-      const bountyHtml = BOUNTY_QUESTS.map((b) => {
-        const st = getBountyProgress(p, b);
-        const itemText = b.itemReward
-          ? ` · ${getItemById(b.itemReward.id)?.name ?? ''}×${b.itemReward.count}`
-          : '';
-        return `
-          <div class="bounty-row ${st.claimable ? 'ready' : ''}">
-            <div class="bounty-main">
-              <div class="bounty-title">
-                <span class="bounty-tag ${b.repeatable ? 'rep' : 'mile'}">${b.repeatable ? '循环' : '里程碑'}</span>
-                ${b.title}
-                <span class="bounty-prog">(${st.current}/${st.target})</span>
+      const qTabs = `
+        <div class="tab-bar">
+          <button class="tab-btn ${this.questTab === 'story' ? 'active' : ''}" data-qtab="story">📖 七卷主线 (${curIdx + 1}/${MAIN_QUEST_ORDER.length})</button>
+          <button class="tab-btn ${this.questTab === 'bounty' ? 'active' : ''}" data-qtab="bounty">📋 悬赏委托 (${countClaimableBounties(p)})</button>
+          <button class="tab-btn ${this.questTab === 'bestiary' ? 'active' : ''}" data-qtab="bestiary">🐉 魂兽图鉴 (${discoveredCount}/${wildBeasts.length})</button>
+        </div>
+      `;
+
+      let qBody = '';
+      if (this.questTab === 'story') {
+        const volNames: Record<number, string> = {
+          1: '卷一 · 圣魂启程与诺丁风云',
+          2: '卷二 · 史莱克怪物与索托斗魂',
+          3: '卷三 · 星斗森林与人面魔蛛',
+          4: '卷四 · 毒斗罗与冰火两仪眼',
+          5: '卷五 · 全大陆魂师学院精英赛',
+          6: '卷六 · 星斗风云与森林之王',
+          7: '卷七 · 海神九考与封号成神',
+        };
+        let lastVol = 0;
+        const timelineHtml = MAIN_QUEST_ORDER.map((id, i) => {
+          const def = MAIN_QUESTS[id];
+          const done = i < curIdx || (id === 'q19_title_douluo_legend' && p.rings.length >= 9);
+          const active = i === curIdx && !done;
+          const volHeader =
+            def.volume !== lastVol
+              ? `<div class="story-vol-head">${volNames[def.volume] ?? `卷${def.volume}`}</div>`
+              : '';
+          lastVol = def.volume;
+          return `${volHeader}
+            <div class="story-row ${done ? 'done' : active ? 'active' : 'locked'}">
+              <div class="story-row-top">
+                <span class="story-badge">${done ? '✓' : active ? '★' : '🔒'} ${def.chapter}</span>
+                <strong>${def.title}</strong>
               </div>
-              <div class="bounty-desc">${b.description}</div>
-              <div class="bounty-reward">奖励：+${b.expReward} 经验 · +${b.coinReward} 魂币${itemText}</div>
-            </div>
-            <div class="bounty-act">
               ${
-                st.completedOnce
-                  ? '<span class="bounty-done">已领奖</span>'
-                  : st.claimable
-                    ? `<button class="btn-claim-bounty" data-bounty="${b.id}">领奖</button>`
-                    : '<span class="bounty-pending">进行中</span>'
+                active
+                  ? `<div class="story-row-desc">${def.novelSummary}</div><div class="story-row-reward">目标：${def.objective}<br/>奖励：${def.rewardSummary}</div>`
+                  : done
+                    ? `<div class="story-row-desc">${def.novelSummary}</div>`
+                    : ''
               }
             </div>
-          </div>
-        `;
-      }).join('');
+          `;
+        }).join('');
 
-      const bestiaryHtml = wildBeasts
-        .map((b) => {
-          const killed = p.defeatedSpecies.includes(b.id);
-          return `<span class="bestiary-chip ${killed ? 'killed' : ''}" title="${b.description}">${
-            killed ? `✓ ${b.name}` : `? ${b.name}`
-          }</span>`;
-        })
-        .join('');
+        qBody = `
+          <div class="quest-board-current">
+            <div class="story-cur-head">
+              <strong>★ ${quest.chapter} · ${quest.title}</strong>
+              ${quest.targetMap ? `<button id="btn-quest-nav-modal" class="btn-mini-gold">🧭 寻路</button>` : ''}
+            </div>
+            <div class="qb-sub">${questSummary} · ${quest.objective}</div>
+            <div class="story-novel-quote">${quest.novelSummary}</div>
+          </div>
+          <div class="story-timeline">${timelineHtml}</div>
+        `;
+      } else if (this.questTab === 'bounty') {
+        const bountyHtml = BOUNTY_QUESTS.map((b) => {
+          const st = getBountyProgress(p, b);
+          const itemText = b.itemReward
+            ? ` · ${getItemById(b.itemReward.id)?.name ?? ''}×${b.itemReward.count}`
+            : '';
+          return `
+            <div class="bounty-row ${st.claimable ? 'ready' : ''}">
+              <div class="bounty-main">
+                <div class="bounty-title">
+                  <span class="bounty-tag ${b.repeatable ? 'rep' : 'mile'}">${b.repeatable ? '循环' : '里程碑'}</span>
+                  ${b.title}
+                  <span class="bounty-prog">(${st.current}/${st.target})</span>
+                </div>
+                <div class="bounty-desc">${b.description}</div>
+                <div class="bounty-reward">奖励：+${b.expReward} 经验 · +${b.coinReward} 魂币${itemText}</div>
+              </div>
+              <div class="bounty-act">
+                ${
+                  st.completedOnce
+                    ? '<span class="bounty-done">已领奖</span>'
+                    : st.claimable
+                      ? `<button class="btn-claim-bounty" data-bounty="${b.id}">领奖</button>`
+                      : '<span class="bounty-pending">进行中</span>'
+                }
+              </div>
+            </div>
+          `;
+        }).join('');
+        qBody = `
+          <div class="qb-section-title">悬赏委托（打怪 / 精英 / 切磋 / 爬塔得经验${isAtBottleneck(p) ? ' · 瓶颈期经验暂不累计' : ''}）</div>
+          <div class="bounty-list" style="max-height: 248px;">${bountyHtml}</div>
+        `;
+      } else {
+        const zones: Array<{ key: string; label: string }> = [
+          { key: 'forest_outer', label: '猎魂森林·外围（10种）' },
+          { key: 'forest_deep', label: '猎魂森林·深处（10种）' },
+          { key: 'star_dou_forest', label: '星斗大森林（12种）' },
+          { key: 'ice_fire_valley', label: '冰火两仪眼（5种）' },
+          { key: 'sea_god_island', label: '海神岛（8种）' },
+        ];
+        qBody = `<div class="story-timeline" style="max-height: 270px;">${zones
+          .map((z) => {
+            const list = wildBeasts.filter((wb) => wb.zone === z.key);
+            const chips = list
+              .map((b) => {
+                const killed = p.defeatedSpecies.includes(b.id);
+                return `<span class="bestiary-chip ${killed ? 'killed' : ''} ${b.isBoss ? 'boss-chip' : ''}" title="${b.description} · ${b.yearRange[0]}~${b.yearRange[1]}年">${
+                  killed ? '✓ ' : '? '
+                }${b.isBoss ? '👑' : ''}${b.name}</span>`;
+              })
+              .join('');
+            return `<div class="story-vol-head">${z.label}</div><div class="bestiary-grid" style="margin-bottom:6px;">${chips}</div>`;
+          })
+          .join('')}</div>`;
+      }
 
       this.overlayEl.innerHTML = `
         <div class="modal-card quests-modal">
           <div class="shop-header">
-            <span>📜 魂师悬赏板 & 首杀图鉴</span>
-            <span class="coins-pill">图鉴 ${discoveredCount}/${wildBeasts.length}</span>
+            <span>📜 斗罗七卷史诗 · 悬赏与图鉴</span>
+            <span class="coins-pill">主线 ${curIdx + 1}/37 · 图鉴 ${discoveredCount}/${wildBeasts.length}</span>
           </div>
-          <div class="quest-board-current">
-            <div><strong>当前主线（${quest.chapter}）：${quest.title}</strong></div>
-            <div class="qb-sub">${questSummary}</div>
-          </div>
-          <div class="qb-section-title">悬赏委托（打怪 / 切磋 / 爬塔得经验${isAtBottleneck(p) ? ' · 瓶颈期经验暂不累计' : ''}）</div>
-          <div class="bounty-list">${bountyHtml}</div>
-          <div class="qb-section-title">魂兽首杀图鉴（共 ${wildBeasts.length} 种，每种首杀 +50% 经验）</div>
-          <div class="bestiary-grid">${bestiaryHtml}</div>
+          ${qTabs}
+          ${qBody}
           <div class="modal-actions">
             <button id="btn-close-quests" class="btn-secondary">关闭 [Esc]</button>
           </div>
         </div>
       `;
 
+      this.overlayEl.querySelectorAll('[data-qtab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.questTab = (btn as HTMLElement).dataset.qtab as 'story' | 'bounty' | 'bestiary';
+          this.renderOverlay();
+        });
+      });
+      this.overlayEl.querySelector('#btn-quest-nav-modal')?.addEventListener('click', () => {
+        this.engine.autoNavigateToQuest();
+      });
       this.overlayEl.querySelectorAll('.btn-claim-bounty').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.engine.claimBounty((btn as HTMLElement).dataset.bounty!);

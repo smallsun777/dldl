@@ -132,12 +132,15 @@ export interface BattleState {
 export function createBattleBeast(
   beastId: string,
   level: number,
-  years: number
+  years: number,
+  isElite = false
 ): BattleBeastInstance {
   const def = getSoulBeastById(beastId);
   const lvOffset = Math.max(0, level - def.levelRange[0]);
   const yearFactor = 1 + Math.min(0.45, Math.log10(Math.max(10, years)) * 0.08);
-  const maxHp = Math.round((def.baseStats.hp + lvOffset * 20) * yearFactor);
+  const eliteHpMult = isElite && !def.isBoss && !def.isHuman ? 1.2 : 1.0;
+  const eliteAtkMult = isElite && !def.isBoss && !def.isHuman ? 1.12 : 1.0;
+  const maxHp = Math.round((def.baseStats.hp + lvOffset * 20) * yearFactor * eliteHpMult);
   return {
     def,
     level,
@@ -145,12 +148,13 @@ export function createBattleBeast(
     color: getRingColor(years),
     hp: maxHp,
     maxHp,
-    atk: Math.round((def.baseStats.atk + lvOffset * 2.9) * yearFactor),
+    atk: Math.round((def.baseStats.atk + lvOffset * 2.9) * yearFactor * eliteAtkMult),
     defStat: Math.round(def.baseStats.def + lvOffset * 1.6),
     spd: Math.round(def.baseStats.spd + lvOffset * 1.4),
-    crit: def.baseStats.crit,
+    crit: def.baseStats.crit + (isElite ? 0.04 : 0),
     statuses: [],
     cooldownTurn: 0,
+    isElite: Boolean(isElite && !def.isBoss && !def.isHuman),
   };
 }
 
@@ -168,9 +172,10 @@ export function createBattleState(
     defMult?: number;
     hpMult?: number;
     modifierLabel?: string;
-  }
+  },
+  isElite = false
 ): BattleState {
-  const beast = createBattleBeast(beastId, level, years);
+  const beast = createBattleBeast(beastId, level, years, isElite);
   if (tournamentOpts) {
     if (tournamentOpts.hpMult) {
       beast.maxHp = Math.round(beast.maxHp * tournamentOpts.hpMult);

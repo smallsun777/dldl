@@ -108,7 +108,14 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
       ...(parsed.stats ?? {}),
     },
     story: parsed.story
-      ? { ...createInitialStory(), ...parsed.story }
+      ? {
+          ...createInitialStory(),
+          ...parsed.story,
+          outerScoutKills:
+            typeof parsed.story.outerScoutKills === 'number'
+              ? parsed.story.outerScoutKills
+              : 0,
+        }
       : {
           ...createInitialStory(),
           step: inferLegacyStep(parsed),

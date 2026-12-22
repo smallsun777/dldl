@@ -1189,7 +1189,8 @@ export function renderDynamicMapProps(
   viewW: number,
   viewH: number,
   time: number,
-  openedChests: Set<string>
+  openedChests: Set<string>,
+  isPaintedBackdrop = false
 ): void {
   const S = MAP_TILE_SIZE;
   const startX = Math.max(0, Math.floor(camX / S) - 1);
@@ -1206,6 +1207,7 @@ export function renderDynamicMapProps(
       const cy = py + S / 2;
 
       if (tile === 'water') {
+        if (isPaintedBackdrop) continue;
         // Gentle drifting wave sheen
         const wave = Math.sin(time * 2.1 + x * 0.9 + y * 0.6);
         if (wave > 0.25) {
@@ -1218,9 +1220,9 @@ export function renderDynamicMapProps(
         }
       } else if (tile === 'ice_spring' || tile === 'fire_spring') {
         // Sparse gentle floating wisps instead of per-tile dot grids
-        if ((x * 5 + y * 7) % 5 === 0) {
+        if ((x * 5 + y * 7) % (isPaintedBackdrop ? 7 : 5) === 0) {
           const drift = Math.sin(time * 2.2 + x * 1.1 + y * 0.7) * 6;
-          const pulse = 0.22 + 0.16 * Math.sin(time * 2.6 + x + y);
+          const pulse = (isPaintedBackdrop ? 0.16 : 0.22) + 0.14 * Math.sin(time * 2.6 + x + y);
           ctx.fillStyle =
             tile === 'ice_spring'
               ? `rgba(224, 242, 254, ${pulse})`
@@ -1339,6 +1341,7 @@ export function renderDynamicMapProps(
           ctx.fill();
         }
       } else if (tile === 'wall') {
+        if (isPaintedBackdrop) continue;
         const south = getTileSafe(map, x, y + 1);
         const west = getTileSafe(map, x - 1, y);
         const east = getTileSafe(map, x + 1, y);
@@ -1359,6 +1362,32 @@ export function renderDynamicMapProps(
         }
       }
     }
+  }
+
+  // On painted 2.5D backdrops, draw subtle glowing marker halos on interactive mats/signs/monoliths
+  if (isPaintedBackdrop) {
+    ctx.save();
+    for (const obj of map.interactables) {
+      if (obj.kind !== 'meditate' && obj.kind !== 'monolith' && obj.kind !== 'sign' && obj.kind !== 'ice_fire_spring') {
+        continue;
+      }
+      const ox = obj.x * S + S / 2;
+      const oy = obj.y * S + S / 2;
+      if (ox < camX - 40 || ox > camX + viewW + 40 || oy < camY - 40 || oy > camY + viewH + 40) continue;
+      const pulse = 0.4 + 0.25 * Math.sin(time * 3 + obj.x);
+      const col =
+        obj.kind === 'meditate'
+          ? `rgba(250, 204, 21, ${pulse})`
+          : obj.kind === 'ice_fire_spring'
+            ? `rgba(56, 189, 248, ${pulse})`
+            : `rgba(167, 243, 208, ${pulse})`;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(ox, oy + 6, 15, 7.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // Crisp floating destination signpills for portal clusters

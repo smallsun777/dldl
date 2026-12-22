@@ -18,6 +18,17 @@ const BG_KEYS: BattleBgKey[] = [
   'bg_seagod',
 ];
 
+const MAP_IDS = [
+  'village',
+  'forest_outer',
+  'forest_deep',
+  'notting_city',
+  'soto_city',
+  'star_dou_forest',
+  'ice_fire_valley',
+  'sea_god_island',
+] as const;
+
 const HERO_IDS: AvatarId[] = [
   'swordsman',
   'flame_boy',
@@ -63,7 +74,7 @@ const NPC_SPRITE_ALIAS: Record<string, string> = {
 
 const BEAST_IMAGE_MAP: Record<string, string> = {
   beast_wolf: './assets/donghua/beasts/beast_wolf.png',
-  beast_leopard: './assets/donghua/beasts/beast_wolf.png',
+  beast_leopard: './assets/donghua/beasts/beast_cat.png',
   beast_guzhu: './assets/donghua/beasts/beast_guzhu.png',
   beast_vine: './assets/donghua/beasts/beast_guzhu.png',
   beast_turtle: './assets/donghua/beasts/beast_guzhu.png',
@@ -74,6 +85,14 @@ const BEAST_IMAGE_MAP: Record<string, string> = {
   beast_baboon: './assets/donghua/beasts/beast_titan.png',
   beast_titan: './assets/donghua/beasts/beast_titan.png',
   beast_whale: './assets/donghua/beasts/beast_whale.png',
+  beast_scorpion: './assets/donghua/beasts/beast_scorpion.png',
+  beast_phoenix: './assets/donghua/beasts/beast_phoenix.png',
+  beast_dragon: './assets/donghua/beasts/beast_dragon.png',
+  beast_bear: './assets/donghua/beasts/beast_bear.png',
+  beast_cat: './assets/donghua/beasts/beast_cat.png',
+  beast_orca: './assets/donghua/beasts/beast_orca.png',
+  beast_frog: './assets/donghua/beasts/beast_frog.png',
+  beast_cerberus: './assets/donghua/beasts/beast_cerberus.png',
 };
 
 const imageCache = new Map<string, HTMLImageElement>();
@@ -99,6 +118,14 @@ function getReadyImage(url: string): HTMLImageElement | null {
 
 export function getBattleBgUrl(key: BattleBgKey): string {
   return `./assets/bg/${key}.png`;
+}
+
+export function getOverworldMapUrl(mapId: string): string {
+  return `./assets/maps/map_${mapId}.jpg`;
+}
+
+export function getOverworldMapImage(mapId: string): HTMLImageElement | null {
+  return getReadyImage(getOverworldMapUrl(mapId));
 }
 
 export function getHeroSpriteUrl(avatarId: AvatarId | string): string {
@@ -179,6 +206,9 @@ export function preloadGameAssets(): void {
   preloaded = true;
   for (const key of BG_KEYS) {
     loadAndCache(getBattleBgUrl(key));
+  }
+  for (const mapId of MAP_IDS) {
+    loadAndCache(getOverworldMapUrl(mapId));
   }
   for (const id of HERO_IDS) {
     loadAndCache(getHeroSpriteUrl(id));

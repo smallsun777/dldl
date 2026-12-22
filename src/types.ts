@@ -21,20 +21,38 @@ export type MapId =
 export type MainQuestStepId =
   | 'q1_awaken'
   | 'q2_elder_letter'
+  | 'q2b_village_forge'
+  | 'q2c_rear_treasure'
   | 'q3_enroll_notting'
+  | 'q3b_outer_scout'
   | 'q4_first_ring'
+  | 'q4b_hall_register'
   | 'q5_academy_duel'
+  | 'q5b_notting_arena'
+  | 'q5c_pet_pact'
   | 'q6_deep_crisis'
   | 'q7_graduation'
   | 'q8_arrive_soto'
   | 'q9_zhao_trial'
+  | 'q9b_tower_first'
   | 'q10_soto_arena'
+  | 'q10b_soto_weapons'
+  | 'q10c_stardou_snake'
   | 'q11_star_dou_ring3'
+  | 'q11b_stardou_lake'
+  | 'q11c_dugu_abduct'
   | 'q12_ice_fire_dugu'
+  | 'q12b_icefire_beasts'
+  | 'q12c_tour_elephant'
+  | 'q12d_tour_elements'
   | 'q13_ring4_black'
+  | 'q13b_tour_kamikaze'
   | 'q14_golden_gen'
+  | 'q14b_stardou_crisis'
   | 'q15_ring5_king'
+  | 'q15b_tower_deep'
   | 'q16_epilogue_king'
+  | 'q16b_seagod_shark'
   | 'q17_ring7_saint'
   | 'q18_ring9_douluo'
   | 'q19_title_douluo_legend';
@@ -52,6 +70,17 @@ export interface StoryState {
   goldenGenDefeated: boolean;
   bosaixiDefeated: boolean;
   seaGodTwinGranted?: boolean;
+  forgedOnce?: boolean;
+  exploredRearMountain?: boolean;
+  outerScoutKills?: number;
+  hallRegistered?: boolean;
+  nottingArenaWon?: boolean;
+  petPactDone?: boolean;
+  stardouSnakeDefeated?: boolean;
+  duguTrialWon?: boolean;
+  iceFireBeastCleared?: boolean;
+  chiwangDefeated?: boolean;
+  seaSharkDefeated?: boolean;
 }
 
 export type Direction = 'down' | 'up' | 'left' | 'right';
@@ -628,6 +657,7 @@ export interface RoamingBeast {
   homeX: number;
   homeY: number;
   isBoss: boolean;
+  isElite?: boolean;
   moveCooldown: number;
   respawnTimer: number;
 }
@@ -645,6 +675,7 @@ export interface BattleBeastInstance {
   crit: number;
   statuses: StatusEffect[];
   cooldownTurn: number;
+  isElite?: boolean;
 }
 
 export interface PendingRingDrop {
