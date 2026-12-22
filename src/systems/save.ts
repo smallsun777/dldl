@@ -45,8 +45,8 @@ export function createInitialPlayer(
       stat_reset_scroll: 0,
     },
     mapId: 'village',
-    tileX: 17,
-    tileY: 14,
+    tileX: 16,
+    tileY: 13,
     facing: 'up',
     stats: {
       beastsDefeated: 0,

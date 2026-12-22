@@ -295,7 +295,8 @@ export type StatusEffectType =
   | 'bind'
   | 'shield'
   | 'possess'
-  | 'guard';
+  | 'guard'
+  | 'vulnerable';
 
 export interface StatusEffect {
   type: StatusEffectType;
@@ -338,6 +339,7 @@ export interface SoulSkill {
   vfxType: VfxType;
   description: string;
   linkageTag?: string;
+  isAoe?: boolean;
 }
 
 export interface MartialSoulDef {
@@ -505,6 +507,7 @@ export interface HiddenWeaponDef {
     valueMult: number;
   };
   description: string;
+  isAoe?: boolean;
 }
 
 export interface DomainDef {
@@ -550,6 +553,7 @@ export interface TournamentMatchDef {
   firstClearItems: Array<{ id: string; count: number }>;
   firstClearHiddenWeapon?: { id: string; count: number };
   requireMatchId?: string;
+  escortIds?: string[];
 }
 
 export type TileType =
@@ -676,6 +680,8 @@ export interface BattleBeastInstance {
   statuses: StatusEffect[];
   cooldownTurn: number;
   isElite?: boolean;
+  lunge?: number;
+  flashTimer?: number;
 }
 
 export interface PendingRingDrop {

@@ -62,9 +62,14 @@ import {
   BattleState,
   canUseFusionSkill,
   chooseAutoBattleAction,
+  createBattleBeast,
   createBattleState,
+  cycleBattleTarget,
+  getBattleTurnOrder,
+  getFocusedEnemy,
   getPlayerBattleSkills,
   isEnemyTelegraphingHeavy,
+  isEnemyUnitTelegraphing,
   performCompanionTurn,
   performDomainExpansion,
   performEnemyTurn,
@@ -74,6 +79,7 @@ import {
   performPlayerGuard,
   performPlayerItem,
   performPlayerSkill,
+  selectBattleTarget,
   summonPartyIntoBattle,
 } from '../systems/battle';
 import { findPath, GridPoint } from '../systems/pathfinding';
@@ -112,6 +118,7 @@ import {
 import {
   AllocatedStats,
   AvatarId,
+  BattleBeastInstance,
   Direction,
   GameMapDef,
   GameMode,
@@ -186,6 +193,10 @@ export class GameEngine {
   private dpadDir: Direction | null = null;
   private autoPath: GridPoint[] = [];
   private pendingArrivalInteract: { x: number; y: number } | null = null;
+  private hoverTile: { x: number; y: number } | null = null;
+  private hoverEntityLabel: string | null = null;
+  private minimapRect: { x: number; y: number; w: number; h: number } | null = null;
+  private enemyClickRects: Array<{ index: number; x: number; y: number; w: number; h: number }> = [];
   private onUiUpdate: () => void;
 
   constructor(onUiUpdate: () => void) {
@@ -416,12 +427,73 @@ export class GameEngine {
     return false;
   }
 
+  private buildTournamentEscorts(matchId: string): BattleBeastInstance[] {
+    const match = getTournamentMatchById(matchId);
+    if (!match?.escortIds?.length) return [];
+    const leadDef = getSoulBeastById(match.opponentId);
+    const baseLv = Math.max(1, leadDef.levelRange[0] - 2);
+    const escorts: BattleBeastInstance[] = [];
+    for (const eid of match.escortIds) {
+      const eDef = getSoulBeastById(eid);
+      const inst = createBattleBeast(eid, baseLv, eDef.yearRange[0], false);
+      inst.maxHp = Math.max(60, Math.round(inst.maxHp * 0.7 * (match.enemyHpMult ?? 1)));
+      inst.hp = inst.maxHp;
+      inst.atk = Math.max(10, Math.round(inst.atk * 0.82 * (match.enemyAtkMult ?? 1)));
+      escorts.push(inst);
+    }
+    return escorts;
+  }
+
+  private buildWildExtraEnemies(roaming: RoamingBeast): BattleBeastInstance[] {
+    if (roaming.isBoss) return [];
+    const list = this.roamingBeasts[this.player.mapId] ?? [];
+    if (roaming.isElite) {
+      const candidates = list.filter(
+        (rb) => rb.uid !== roaming.uid && !rb.isBoss && !getSoulBeastById(rb.beastId).isHuman
+      );
+      const escort =
+        candidates[Math.floor(Math.random() * candidates.length)] ?? roaming;
+      const inst = createBattleBeast(
+        escort.beastId,
+        Math.max(1, roaming.level - 2),
+        Math.max(10, Math.round(roaming.years * 0.72)),
+        false
+      );
+      inst.maxHp = Math.max(40, Math.round(inst.maxHp * 0.78));
+      inst.hp = inst.maxHp;
+      return [inst];
+    }
+    if (Math.random() < 0.4) {
+      const inst = createBattleBeast(
+        roaming.beastId,
+        Math.max(1, roaming.level - 1),
+        Math.max(10, Math.round(roaming.years * 0.8)),
+        false
+      );
+      inst.maxHp = Math.max(35, Math.round(inst.maxHp * 0.76));
+      inst.hp = inst.maxHp;
+      return [inst];
+    }
+    return [];
+  }
+
+  public cycleBattleTargetAction(): void {
+    if (!this.battle || this.mode !== 'battle') return;
+    if (cycleBattleTarget(this.battle)) {
+      sfx.playUiClick();
+      this.onUiUpdate();
+    }
+  }
+
   public confirmBattlePrep(withSquad: boolean): void {
     const prep = this.pendingBattlePrep;
     if (!prep) return;
     this.pendingBattlePrep = null;
     sfx.playEncounter();
     this.dialogue = null;
+    const escorts = prep.tournamentOpts?.matchId
+      ? this.buildTournamentEscorts(prep.tournamentOpts.matchId)
+      : [];
     this.battle = createBattleState(
       prep.roamingUid,
       prep.beastId,
@@ -430,7 +502,9 @@ export class GameEngine {
       prep.towerFloor,
       this.player,
       withSquad,
-      prep.tournamentOpts
+      prep.tournamentOpts,
+      false,
+      escorts
     );
     this.mode = 'battle';
     this.clearMovement();
@@ -593,6 +667,7 @@ export class GameEngine {
     }
     sfx.playEncounter();
     this.dialogue = null;
+    const escorts = this.buildTournamentEscorts(match.id);
     this.battle = createBattleState(
       `tour_${match.id}`,
       def.id,
@@ -601,7 +676,9 @@ export class GameEngine {
       undefined,
       this.player,
       undefined,
-      tourOpts
+      tourOpts,
+      false,
+      escorts
     );
     this.mode = 'battle';
     this.clearMovement();
@@ -823,14 +900,14 @@ export class GameEngine {
       return;
     }
     const spawnCoords: Record<MapId, { x: number; y: number }> = {
-      village: { x: 17, y: 14 },
-      forest_outer: { x: 2, y: 14 },
-      forest_deep: { x: 20, y: 27 },
-      notting_city: { x: 20, y: 14 },
-      soto_city: { x: 21, y: 15 },
+      village: { x: 16, y: 13 },
+      forest_outer: { x: 2, y: 15 },
+      forest_deep: { x: 20, y: 28 },
+      notting_city: { x: 20, y: 20 },
+      soto_city: { x: 20, y: 18 },
       star_dou_forest: { x: 2, y: 16 },
       ice_fire_valley: { x: 33, y: 13 },
-      sea_god_island: { x: 2, y: 16 },
+      sea_god_island: { x: 4, y: 18 },
     };
     const pt = spawnCoords[mapId];
     this.player.mapId = mapId;
@@ -964,9 +1041,106 @@ export class GameEngine {
     return { camX, camY };
   }
 
+  public clearCanvasHover(): void {
+    this.hoverTile = null;
+    this.hoverEntityLabel = null;
+  }
+
+  public handleCanvasMove(canvasX: number, canvasY: number): 'pointer' | 'default' {
+    if (this.mode === 'battle' && this.battle) {
+      for (let i = this.enemyClickRects.length - 1; i >= 0; i--) {
+        const r = this.enemyClickRects[i];
+        if (
+          canvasX >= r.x &&
+          canvasX <= r.x + r.w &&
+          canvasY >= r.y &&
+          canvasY <= r.y + r.h
+        ) {
+          return 'pointer';
+        }
+      }
+      return 'default';
+    }
+    if (this.mode !== 'explore') {
+      this.hoverTile = null;
+      this.hoverEntityLabel = null;
+      return 'default';
+    }
+    if (this.minimapRect) {
+      const m = this.minimapRect;
+      if (canvasX >= m.x && canvasX <= m.x + m.w && canvasY >= m.y && canvasY <= m.y + m.h) {
+        this.hoverTile = null;
+        this.hoverEntityLabel = '点击小地图快速寻路';
+        return 'pointer';
+      }
+    }
+    const map = MAPS[this.player.mapId];
+    const { camX, camY } = this.getCamera(map);
+    const tx = Math.floor((canvasX + camX) / TILE_SIZE);
+    const ty = Math.floor((canvasY + camY) / TILE_SIZE);
+    if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) {
+      this.hoverTile = null;
+      this.hoverEntityLabel = null;
+      return 'default';
+    }
+    this.hoverTile = { x: tx, y: ty };
+    const npc = map.npcs.find((n) => n.x === tx && n.y === ty);
+    if (npc) {
+      this.hoverEntityLabel = `对话：${npc.name}`;
+      return 'pointer';
+    }
+    const prop = map.interactables.find((o) => o.x === tx && o.y === ty);
+    if (prop) {
+      this.hoverEntityLabel = `互动：${prop.label}`;
+      return 'pointer';
+    }
+    const portal = map.portals.find((p) => p.x === tx && p.y === ty);
+    if (portal) {
+      this.hoverEntityLabel = `传送：${portal.label}`;
+      return 'pointer';
+    }
+    const beast = this.roamingBeasts[this.player.mapId].find(
+      (rb) => rb.respawnTimer <= 0 && Math.abs(rb.x - tx) <= 0.65 && Math.abs(rb.y - ty) <= 0.65
+    );
+    if (beast) {
+      const bDef = getSoulBeastById(beast.beastId);
+      this.hoverEntityLabel = `迎战：${bDef.name} (${beast.years}年)`;
+      return 'pointer';
+    }
+    this.hoverEntityLabel = null;
+    return isTileWalkable(map.tiles[ty][tx]) ? 'default' : 'default';
+  }
+
   public handleCanvasClick(canvasX: number, canvasY: number): void {
+    if (this.mode === 'battle' && this.battle) {
+      for (let i = this.enemyClickRects.length - 1; i >= 0; i--) {
+        const r = this.enemyClickRects[i];
+        if (
+          canvasX >= r.x &&
+          canvasX <= r.x + r.w &&
+          canvasY >= r.y &&
+          canvasY <= r.y + r.h
+        ) {
+          if (selectBattleTarget(this.battle, r.index)) {
+            sfx.playUiClick();
+            this.onUiUpdate();
+          }
+          return;
+        }
+      }
+      return;
+    }
     if (this.mode !== 'explore') return;
     const map = MAPS[this.player.mapId];
+    if (this.minimapRect) {
+      const m = this.minimapRect;
+      if (canvasX >= m.x && canvasX <= m.x + m.w && canvasY >= m.y && canvasY <= m.y + m.h) {
+        const tx = Math.max(0, Math.min(map.width - 1, Math.floor(((canvasX - m.x) / m.w) * map.width)));
+        const ty = Math.max(0, Math.min(map.height - 1, Math.floor(((canvasY - m.y) / m.h) * map.height)));
+        this.setAutoMoveTarget(tx, ty, false);
+        return;
+      }
+    }
     const { camX, camY } = this.getCamera(map);
     const tx = Math.floor((canvasX + camX) / TILE_SIZE);
     const ty = Math.floor((canvasY + camY) / TILE_SIZE);
@@ -1083,6 +1257,10 @@ export class GameEngine {
     for (const c of b.companions) {
       if (c.lunge > 0) c.lunge = Math.max(0, c.lunge - 90 * dt);
       if (c.flashTimer > 0) c.flashTimer = Math.max(0, c.flashTimer - dt);
+    }
+    for (const e of b.enemies) {
+      if ((e.lunge ?? 0) > 0) e.lunge = Math.max(0, (e.lunge ?? 0) - 90 * dt);
+      if ((e.flashTimer ?? 0) > 0) e.flashTimer = Math.max(0, (e.flashTimer ?? 0) - dt);
     }
   }
 
@@ -2002,6 +2180,7 @@ export class GameEngine {
       return;
     }
     sfx.playEncounter();
+    const extraEnemies = this.buildWildExtraEnemies(roaming);
     this.battle = createBattleState(
       roaming.uid,
       roaming.beastId,
@@ -2011,7 +2190,8 @@ export class GameEngine {
       this.player,
       undefined,
       undefined,
-      Boolean(roaming.isElite)
+      Boolean(roaming.isElite),
+      extraEnemies
     );
     this.mode = 'battle';
     this.clearMovement();
@@ -2327,36 +2507,48 @@ export class GameEngine {
       return;
     }
 
-    const isHuman = Boolean(b.beast.def.isHuman);
+    const leadEnemy = b.enemies[0] ?? b.beast;
+    const isHuman = Boolean(leadEnemy.def.isHuman);
     if (!isHuman) {
       const list = this.roamingBeasts[this.player.mapId];
       const target = list.find((rb) => rb.uid === b.roamingUid);
       if (target) {
         target.respawnTimer = target.isBoss ? 25 : 14;
       }
-      this.player.stats.beastsDefeated += 1;
+      this.player.stats.beastsDefeated += b.enemies.length;
     }
 
-    const bountyUpdate = recordBattleVictoryForBounties(
-      this.player,
-      b.beast.def,
-      b.beast.years,
-      Boolean(b.beast.isElite)
-    );
+    let isAnyFirstKill = false;
+    const newlyClaimableSet = new Set<string>();
+    for (const defeated of b.enemies) {
+      const bu = recordBattleVictoryForBounties(
+        this.player,
+        defeated.def,
+        defeated.years,
+        Boolean(defeated.isElite)
+      );
+      if (bu.isFirstKill) isAnyFirstKill = true;
+      for (const bid of bu.newlyClaimable) newlyClaimableSet.add(bid);
+    }
+    const bountyUpdate = {
+      isFirstKill: isAnyFirstKill,
+      newlyClaimable: Array.from(newlyClaimableSet),
+    };
 
     const baseExpRaw = isHuman
-      ? b.beast.def.expReward
+      ? leadEnemy.def.expReward
       : Math.round(
-          (b.beast.def.expReward + b.beast.level * 5) *
-            (1 + Math.min(0.45, Math.log10(Math.max(10, b.beast.years)) * 0.1))
+          (leadEnemy.def.expReward + leadEnemy.level * 5) *
+            (1 + Math.min(0.45, Math.log10(Math.max(10, leadEnemy.years)) * 0.1))
         );
-    const eliteMult = b.beast.isElite ? 1.45 : 1.0;
-    const baseExp = Math.round(baseExpRaw * eliteMult);
+    const eliteMult = leadEnemy.isElite ? 1.45 : 1.0;
+    const packMult = 1 + Math.max(0, b.enemies.length - 1) * 0.35;
+    const baseExp = Math.round(baseExpRaw * eliteMult * packMult);
     const firstKillBonus = bountyUpdate.isFirstKill
       ? Math.round(baseExp * 0.5)
       : 0;
     const expGain = baseExp + firstKillBonus;
-    const coinGain = Math.round(b.beast.def.coinReward * eliteMult);
+    const coinGain = Math.round(leadEnemy.def.coinReward * eliteMult * packMult);
     this.player.coins += coinGain;
 
     let bonusDropText = '';
@@ -2388,7 +2580,7 @@ export class GameEngine {
       this.player.hp = this.player.maxHp;
       this.player.mp = this.player.maxMp;
 
-      const oppId = b.beast.def.id;
+      const oppId = leadEnemy.def.id;
       if (oppId === 'duel_xiaochenyu') {
         const firstExamWin = this.player.story.step === 'q5_academy_duel';
         this.player.story.duelWon = true;
@@ -2559,17 +2751,17 @@ export class GameEngine {
       return;
     }
 
-    if (b.beast.def.id === 'qiannian_guihu') {
+    if (leadEnemy.def.id === 'qiannian_guihu') {
       this.player.story.bossDefeated = true;
     }
-    if (b.beast.def.id === 'anjin_xiong') {
+    if (leadEnemy.def.id === 'anjin_xiong') {
       this.player.story.starDouBossDefeated = true;
     }
 
-    let droppedBone = rollSoulBoneDrop(this.player, b.beast.def);
-    if (!droppedBone && b.beast.isElite) {
+    let droppedBone = rollSoulBoneDrop(this.player, leadEnemy.def);
+    if (!droppedBone && leadEnemy.isElite) {
       // Elite wild beasts enjoy 2x soul bone roll chance
-      droppedBone = rollSoulBoneDrop(this.player, b.beast.def);
+      droppedBone = rollSoulBoneDrop(this.player, leadEnemy.def);
     }
     const boneText = droppedBone ? ` 💎掉落魂骨【${droppedBone.name}】！` : '';
 
@@ -2578,8 +2770,8 @@ export class GameEngine {
     if (neededPrimary !== null) {
       this.pendingDrop = buildPendingRingDrop(
         this.player,
-        b.beast.def,
-        b.beast.years,
+        leadEnemy.def,
+        leadEnemy.years,
         neededPrimary,
         1,
         neededSecondary !== null
@@ -2594,12 +2786,12 @@ export class GameEngine {
       return;
     } else if (
       neededSecondary !== null &&
-      (b.beast.years >= 1000 || b.beast.def.isBoss)
+      (leadEnemy.years >= 1000 || leadEnemy.def.isBoss)
     ) {
       this.pendingDrop = buildPendingRingDrop(
         this.player,
-        b.beast.def,
-        b.beast.years,
+        leadEnemy.def,
+        leadEnemy.years,
         neededSecondary,
         2,
         false
@@ -2607,7 +2799,7 @@ export class GameEngine {
       this.battle = null;
       this.mode = 'absorb';
       this.showBanner(
-        `★ 第二武魂可吸收此枚 ${b.beast.years} 年魂环（${droppedBone ? `并获魂骨【${droppedBone.name}】` : '独立魂环位'}）！`
+        `★ 第二武魂可吸收此枚 ${leadEnemy.years} 年魂环（${droppedBone ? `并获魂骨【${droppedBone.name}】` : '独立魂环位'}）！`
       );
       saveGame(this.player);
       this.onUiUpdate();
@@ -2646,8 +2838,8 @@ export class GameEngine {
     } else {
       this.mode = 'explore';
       this.player.mapId = 'village';
-      this.player.tileX = 17;
-      this.player.tileY = 14;
+      this.player.tileX = 16;
+      this.player.tileY = 13;
       this.player.facing = 'down';
       this.snapVisualPosition();
       this.showBanner('不敌重伤，被好心魂师救回清风村并恢复了状态！');
@@ -2905,10 +3097,35 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Draw NPCs (Douluo donghua full-body image when available, fallback to slender canvas)
+    // Hover ring + interaction tooltip pill on overworld tiles/entities
+    if (this.hoverTile && this.hoverEntityLabel) {
+      const hx = Math.floor(this.hoverTile.x * TILE_SIZE - camX);
+      const hy = Math.floor(this.hoverTile.y * TILE_SIZE - camY);
+      const hPulse = 1 + Math.sin(this.animTime * 7) * 0.12;
+      ctx.save();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.4;
+      ctx.shadowColor = '#facc15';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.ellipse(hx + TILE_SIZE / 2, hy + TILE_SIZE - 4, 21 * hPulse, 8 * hPulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      this.drawNameplatePill(
+        ctx,
+        hx + TILE_SIZE / 2,
+        Math.max(48, hy - 54),
+        this.hoverEntityLabel,
+        '#fef08a',
+        '#f59e0b'
+      );
+    }
+
+    // Draw NPCs (Douluo donghua full-body image with subtle breathing bob)
     for (const npc of map.npcs) {
       const sx = Math.floor(npc.x * TILE_SIZE - camX);
       const sy = Math.floor(npc.y * TILE_SIZE - camY);
+      const npcBob = Math.sin(this.animTime * 2.2 + npc.x) * 1.4;
 
       ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
       ctx.beginPath();
@@ -2922,14 +3139,14 @@ export class GameEngine {
         ctx.drawImage(
           npcImg,
           Math.round(sx + (TILE_SIZE - dw) / 2),
-          Math.round(sy + TILE_SIZE - dh - 2),
+          Math.round(sy + TILE_SIZE - dh - 2 + npcBob),
           dw,
           dh
         );
-        headTopY = Math.round(sy + TILE_SIZE - dh - 4);
+        headTopY = Math.round(sy + TILE_SIZE - dh - 4 + npcBob);
       } else {
         const sprite = getCharacterSprite(npc.spriteId, 'down', 0);
-        ctx.drawImage(sprite, sx, sy - 15, 40, 54);
+        ctx.drawImage(sprite, sx, sy - 15 + npcBob, 40, 54);
       }
 
       const isTarget = isNpcQuestTarget(this.player, npc.id);
@@ -3145,53 +3362,115 @@ export class GameEngine {
   }
 
   private renderMinimap(ctx: CanvasRenderingContext2D, map: GameMapDef): void {
-    const scale = 3;
-    const mw = map.width * scale;
-    const mh = map.height * scale;
+    const mw = 156;
+    const mh = Math.max(96, Math.round((map.height / map.width) * mw));
     const mx = VIEWPORT_W - mw - 14;
     const my = 14;
+    this.minimapRect = { x: mx, y: my, w: mw, h: mh };
 
     ctx.save();
-    ctx.fillStyle = 'rgba(18, 16, 28, 0.86)';
+    ctx.fillStyle = 'rgba(18, 16, 28, 0.9)';
     ctx.beginPath();
-    ctx.roundRect(mx - 5, my - 5, mw + 10, mh + 10, 6);
+    ctx.roundRect(mx - 5, my - 5, mw + 10, mh + 24, 7);
     ctx.fill();
     ctx.strokeStyle = '#d4a84f';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    for (let y = 0; y < map.height; y++) {
-      for (let x = 0; x < map.width; x++) {
-        const t = map.tiles[y][x];
-        if (t === 'tree' || t === 'wall' || t === 'ruin_pillar') {
-          ctx.fillStyle = '#1f2937';
-        } else if (t === 'water' || t === 'ice_spring') {
-          ctx.fillStyle = '#0ea5e9';
-        } else if (t === 'fire_spring') {
-          ctx.fillStyle = '#ef4444';
-        } else if (t === 'portal') {
-          ctx.fillStyle = '#38bdf8';
-        } else if (t === 'path' || t === 'stone' || t === 'bridge') {
-          ctx.fillStyle = '#cbd5e1';
-        } else {
-          ctx.fillStyle = '#3b7a4f';
+    const mapImg = getOverworldMapImage(map.id);
+    if (mapImg) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(mx, my, mw, mh, 4);
+      ctx.clip();
+      ctx.drawImage(mapImg, mx, my, mw, mh);
+      ctx.fillStyle = 'rgba(8, 10, 18, 0.14)';
+      ctx.fillRect(mx, my, mw, mh);
+      ctx.restore();
+    } else {
+      const sx = mw / map.width;
+      const sy = mh / map.height;
+      for (let y = 0; y < map.height; y++) {
+        for (let x = 0; x < map.width; x++) {
+          const t = map.tiles[y][x];
+          if (t === 'tree' || t === 'wall' || t === 'ruin_pillar') ctx.fillStyle = '#1f2937';
+          else if (t === 'water' || t === 'ice_spring') ctx.fillStyle = '#0ea5e9';
+          else if (t === 'fire_spring') ctx.fillStyle = '#ef4444';
+          else if (t === 'portal') ctx.fillStyle = '#38bdf8';
+          else if (t === 'path' || t === 'stone' || t === 'bridge') ctx.fillStyle = '#cbd5e1';
+          else ctx.fillStyle = '#3b7a4f';
+          ctx.fillRect(mx + x * sx, my + y * sy, Math.ceil(sx), Math.ceil(sy));
         }
-        ctx.fillRect(mx + x * scale, my + y * scale, scale, scale);
       }
     }
 
-    for (const npc of map.npcs) {
-      ctx.fillStyle = isNpcQuestTarget(this.player, npc.id) ? '#facc15' : '#4ade80';
-      ctx.fillRect(mx + npc.x * scale - 1, my + npc.y * scale - 1, 5, 5);
+    const { camX, camY } = this.getCamera(map);
+    const mapPxW = map.width * TILE_SIZE;
+    const mapPxH = map.height * TILE_SIZE;
+    const vx = mx + (camX / mapPxW) * mw;
+    const vy = my + (camY / mapPxH) * mh;
+    const vw = Math.min(mw, (VIEWPORT_W / mapPxW) * mw);
+    const vh = Math.min(mh, (VIEWPORT_H / mapPxH) * mh);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(vx, vy, vw, vh);
+
+    const toMx = (tx: number) => mx + ((tx + 0.5) / map.width) * mw;
+    const toMy = (ty: number) => my + ((ty + 0.5) / map.height) * mh;
+
+    // Portals (cyan diamonds)
+    for (const p of map.portals) {
+      const px = toMx(p.x);
+      const py = toMy(p.y);
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.moveTo(px, py - 3.5);
+      ctx.lineTo(px + 3.5, py);
+      ctx.lineTo(px, py + 3.5);
+      ctx.lineTo(px - 3.5, py);
+      ctx.closePath();
+      ctx.fill();
     }
 
+    // Boss & Elite beasts
+    for (const rb of this.roamingBeasts[this.player.mapId] ?? []) {
+      if (rb.respawnTimer > 0) continue;
+      if (!rb.isBoss && !rb.isElite) continue;
+      ctx.fillStyle = rb.isBoss ? '#ef4444' : '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(toMx(rb.x), toMy(rb.y), rb.isBoss ? 3.8 : 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // NPCs (gold if quest target, emerald otherwise)
+    for (const npc of map.npcs) {
+      const isQ = isNpcQuestTarget(this.player, npc.id);
+      ctx.fillStyle = isQ ? '#fde047' : '#4ade80';
+      ctx.beginPath();
+      ctx.arc(toMx(npc.x), toMy(npc.y), isQ ? 3.6 : 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+
+    // Player pulsing marker
+    const pulse = 1 + Math.sin(this.animTime * 6) * 0.2;
+    const plx = toMx(this.visualX);
+    const ply = toMy(this.visualY);
     ctx.fillStyle = '#fef08a';
     ctx.beginPath();
-    ctx.arc(mx + this.player.tileX * scale + 1.5, my + this.player.tileY * scale + 1.5, 4, 0, Math.PI * 2);
+    ctx.arc(plx, ply, 4 * pulse, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#78350f';
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.4;
     ctx.stroke();
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('点击小地图寻路', mx + mw / 2, my + mh + 10);
     ctx.restore();
   }
 
@@ -3304,15 +3583,29 @@ export class GameEngine {
       ctx.restore();
     }
 
+    const focused = getFocusedEnemy(b);
     const hasParty = b.companions.length > 0;
     const playerX = hasParty
       ? Math.round(294 + b.playerLunge * S)
       : Math.round((84 + b.playerLunge) * S);
     const playerGroundY = hasParty ? 442 : 434;
-    const enemyX = hasParty
-      ? Math.round(594 - b.enemyLunge * S)
-      : Math.round((234 - b.enemyLunge) * S);
-    const enemyGroundY = b.beast.def.isHuman ? 434 : 418;
+    const enemyCount = Math.max(1, b.enemies.length);
+    const enemySlots =
+      enemyCount === 1
+        ? [{ cx: hasParty ? 594 : Math.round(234 * S), gy: focused.def.isHuman ? 434 : 418, scale: 1.0 }]
+        : enemyCount === 2
+          ? [
+              { cx: hasParty ? 534 : 520, gy: 438, scale: 0.86 },
+              { cx: hasParty ? 668 : 660, gy: 416, scale: 0.78 },
+            ]
+          : [
+              { cx: hasParty ? 514 : 498, gy: 440, scale: 0.78 },
+              { cx: hasParty ? 616 : 604, gy: 414, scale: 0.72 },
+              { cx: hasParty ? 710 : 702, gy: 434, scale: 0.76 },
+            ];
+    const focusedSlot = enemySlots[b.targetEnemyIndex] ?? enemySlots[0];
+    const enemyX = Math.round(focusedSlot.cx - (focused.lunge ?? 0) * S);
+    const enemyGroundY = focusedSlot.gy;
 
     // Companion formation slots behind hero (drawn before hero so depth reads cleanly)
     const compSlots = [
@@ -3370,13 +3663,10 @@ export class GameEngine {
       ctx.restore();
     });
 
-    // Ground shadows
+    // Ground shadow under hero
     ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
     ctx.beginPath();
     ctx.ellipse(playerX, playerGroundY, hasParty ? 64 : 76, 16, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(enemyX, enemyGroundY, 88, 20, 0, 0, Math.PI * 2);
     ctx.fill();
 
     const activeSoulId = getActiveMartialSoulId(this.player);
@@ -3504,94 +3794,254 @@ export class GameEngine {
       }
     }
 
-    // Enemy Soul Rings
-    if (b.beast.def.isHuman && b.beast.def.fixedRings) {
-      b.beast.def.fixedRings.forEach((ringColor, idx) => {
-        const orbitY = 388 - idx * 22 + Math.sin(this.animTime * 4 + idx) * 4;
-        const hex = getRingHexColor(ringColor);
+    // Multi-enemy formation (sorted back-to-front by ground Y)
+    this.enemyClickRects = [];
+    const renderEntries = b.enemies
+      .map((enemy, idx) => ({
+        enemy,
+        idx,
+        slot: enemySlots[idx] ?? enemySlots[enemySlots.length - 1],
+      }))
+      .sort((a, c) => a.slot.gy - c.slot.gy);
+
+    for (const { enemy, idx, slot } of renderEntries) {
+      if (enemy.hp <= 0) continue;
+      const ex = Math.round(slot.cx - (enemy.lunge ?? 0) * S);
+      const egy = slot.gy;
+      const isFocused = idx === b.targetEnemyIndex;
+      const isTele = isEnemyUnitTelegraphing(enemy);
+      const isVuln = enemy.statuses.some((st) => st.type === 'vulnerable' && st.turns > 0);
+      const eRingHex = getRingHexColor(enemy.color);
+
+      // Enemy shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(ex, egy, Math.round(84 * slot.scale), Math.round(18 * slot.scale), 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Break-Vulnerable pulsing aura ring
+      if (isVuln) {
         ctx.save();
-        ctx.strokeStyle = hex;
-        ctx.shadowColor = hex;
-        ctx.shadowBlur = 12;
-        ctx.lineWidth = 3.5;
-        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = '#e879f9';
+        ctx.shadowColor = '#f0abfc';
+        ctx.shadowBlur = 16;
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = 0.72 + Math.sin(this.animTime * 9) * 0.25;
         ctx.beginPath();
-        ctx.ellipse(enemyX, orbitY, 78, 16, 0, 0, Math.PI * 2);
+        ctx.ellipse(ex, egy, Math.round(92 * slot.scale), Math.round(22 * slot.scale), 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
-      });
-    } else {
-      const hex = getRingHexColor(b.beast.color);
+      }
+
+      // Enemy Soul Rings
+      if (enemy.def.isHuman && enemy.def.fixedRings) {
+        const rStep = enemy.def.fixedRings.length > 5 ? 14 : 20;
+        enemy.def.fixedRings.forEach((ringColor, rIdx) => {
+          const orbitY = egy - 42 - rIdx * rStep * slot.scale + Math.sin(this.animTime * 4 + rIdx + idx) * 3.5;
+          const hex = getRingHexColor(ringColor);
+          ctx.save();
+          ctx.strokeStyle = hex;
+          ctx.shadowColor = hex;
+          ctx.shadowBlur = 10;
+          ctx.lineWidth = 3;
+          ctx.globalAlpha = 0.88;
+          ctx.beginPath();
+          ctx.ellipse(ex, orbitY, Math.round(74 * slot.scale), Math.round(15 * slot.scale), 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        });
+      } else {
+        ctx.save();
+        ctx.strokeStyle = eRingHex;
+        ctx.shadowColor = eRingHex;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 3.2;
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath();
+        ctx.ellipse(ex, egy - 14, Math.round(88 * slot.scale), Math.round(18 * slot.scale), 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const beastBob = enemy.def.isHuman
+        ? Math.sin(this.animTime * 2.4 + 1 + idx) * 2.4
+        : Math.sin(this.animTime * 3.2 + idx * 1.1) * 3.2;
+      const eFlash = enemy.flashTimer ?? (isFocused ? b.enemyFlashTimer : 0);
+      let topY = egy - Math.round(190 * slot.scale);
+      let hitW = Math.round(150 * slot.scale);
+      let hitH = Math.round(180 * slot.scale);
       ctx.save();
-      ctx.strokeStyle = hex;
-      ctx.shadowColor = hex;
-      ctx.shadowBlur = 14;
-      ctx.lineWidth = 3.5;
-      ctx.globalAlpha = 0.72;
-      ctx.beginPath();
-      ctx.ellipse(enemyX, 404, 96, 20, 0, 0, Math.PI * 2);
-      ctx.stroke();
+      if (eFlash > 0 && Math.floor(eFlash * 25) % 2 === 1) {
+        ctx.globalAlpha = 0.45;
+      }
+      const enemyImg = enemy.def.isHuman
+        ? getNpcSpriteImage(enemy.def.spriteId)
+        : getBeastSpriteImage(enemy.def.spriteId);
+      if (enemyImg) {
+        const maxW = Math.round((enemy.def.isHuman ? 206 : enemy.def.isBoss ? 286 : 246) * slot.scale);
+        const maxH = Math.round((enemy.def.isHuman ? 242 : enemy.def.isBoss ? 236 : 206) * slot.scale);
+        const { dw, dh } = this.fitImageBox(enemyImg, maxW, maxH);
+        if (enemy.def.spriteId === 'beast_vine') {
+          ctx.filter = 'hue-rotate(-32deg) brightness(0.95)';
+        }
+        ctx.drawImage(
+          enemyImg,
+          Math.round(ex - dw / 2),
+          Math.round(egy - dh + 6 + beastBob),
+          dw,
+          dh
+        );
+        topY = egy - dh;
+        hitW = Math.max(96, dw);
+        hitH = Math.max(120, dh);
+      } else {
+        const beastW = Math.round((enemy.def.isHuman ? 140 : enemy.def.isBoss ? 172 : 152) * slot.scale);
+        const beastH = Math.round((enemy.def.isHuman ? 176 : enemy.def.isBoss ? 162 : 142) * slot.scale);
+        const eSprite = getBattleOpponentSprite(enemy.def.spriteId, enemy.def.isHuman);
+        ctx.drawImage(
+          eSprite,
+          Math.round(ex - beastW / 2),
+          Math.round(egy - beastH + 6 + beastBob),
+          beastW,
+          beastH
+        );
+        topY = egy - beastH;
+        hitW = beastW;
+        hitH = beastH;
+      }
       ctx.restore();
+
+      this.enemyClickRects.push({
+        index: idx,
+        x: Math.round(ex - hitW / 2),
+        y: Math.round(topY - 24),
+        w: hitW,
+        h: hitH + 34,
+      });
+
+      // Per-enemy mini HP bar + name when fighting 2+ enemies
+      const mbY = Math.max(194, topY - 10);
+      if (enemyCount > 1) {
+        const mbW = 86;
+        const mbX = Math.round(ex - mbW / 2);
+        const ratio = Math.max(0, enemy.hp / Math.max(1, enemy.maxHp));
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 16, 26, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(mbX - 5, mbY - 16, mbW + 10, 27, 5);
+        ctx.fill();
+        ctx.strokeStyle = isFocused ? '#fde047' : isTele ? '#f87171' : eRingHex;
+        ctx.lineWidth = isFocused ? 1.8 : 1.1;
+        ctx.stroke();
+        ctx.fillStyle = isFocused ? '#fef08a' : '#e2e8f0';
+        ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(enemy.def.name.split('·')[0].slice(0, 5), ex, mbY - 5);
+        ctx.fillStyle = '#242236';
+        ctx.fillRect(mbX, mbY, mbW, 6);
+        if (ratio > 0) {
+          ctx.fillStyle = isTele ? '#f97316' : ratio > 0.35 ? '#ef4444' : '#b91c1c';
+          ctx.fillRect(mbX, mbY, Math.max(3, Math.round(mbW * ratio)), 6);
+        }
+        ctx.restore();
+      }
+
+      // Focused golden reticle ▼ 集火 (drawn cleanly ABOVE the mini HP pill!)
+      if (enemyCount > 1 && isFocused) {
+        const rBob = Math.sin(this.animTime * 8) * 3;
+        ctx.save();
+        ctx.fillStyle = '#fde047';
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 2.5;
+        ctx.font = 'bold 13px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeText('▼ 集火', ex, mbY - 24 + rBob);
+        ctx.fillText('▼ 集火', ex, mbY - 24 + rBob);
+        ctx.restore();
+      }
+
+      // Telegraphing warning badge directly above enemy (and above ▼ 集火 if focused)
+      if (isTele && !b.cutIn) {
+        const teleY = enemyCount > 1 && isFocused ? mbY - 58 : mbY - 40;
+        ctx.save();
+        ctx.fillStyle = 'rgba(185, 28, 28, 0.92)';
+        ctx.beginPath();
+        ctx.roundRect(ex - 32, Math.max(166, teleY), 64, 18, 5);
+        ctx.fill();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚠ 蓄力', ex, Math.max(175, teleY + 9));
+        ctx.restore();
+      }
     }
 
-    const beastBob = b.beast.def.isHuman
-      ? Math.sin(this.animTime * 2.4 + 1) * 2.5
-      : Math.sin(this.animTime * 3.2) * 3.5;
-    ctx.save();
-    if (b.enemyFlashTimer > 0 && Math.floor(b.enemyFlashTimer * 25) % 2 === 1) {
-      ctx.globalAlpha = 0.48;
-    }
-    const enemyImg = b.beast.def.isHuman
-      ? getNpcSpriteImage(b.beast.def.spriteId)
-      : getBeastSpriteImage(b.beast.def.spriteId);
-    if (enemyImg) {
-      const maxW = b.beast.def.isHuman ? 210 : b.beast.def.isBoss ? 290 : 255;
-      const maxH = b.beast.def.isHuman ? 246 : b.beast.def.isBoss ? 242 : 212;
-      const { dw, dh } = this.fitImageBox(enemyImg, maxW, maxH);
-      if (b.beast.def.spriteId === 'beast_leopard') {
-        ctx.filter = 'hue-rotate(38deg) saturate(1.25)';
-      } else if (b.beast.def.spriteId === 'beast_vine') {
-        ctx.filter = 'hue-rotate(-32deg) brightness(0.95)';
+    // Top Speed Turn-Order Ribbon (行动顺序 — sits cleanly right of player plate & below enemy plate)
+    if (!b.cutIn) {
+      const order = getBattleTurnOrder(this.player, b).slice(0, 6);
+      const rx = 382;
+      const ry = 108;
+      const rw = 402;
+      const rh = 24;
+      ctx.save();
+      ctx.fillStyle = 'rgba(16, 15, 28, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(rx, ry, rw, rh, 6);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(212, 168, 79, 0.65)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('行动顺序', rx + 7, ry + rh / 2);
+      let cx = rx + 54;
+      for (let i = 0; i < order.length; i++) {
+        const entry = order[i];
+        const tag = `${entry.name.slice(0, 3)}${entry.kind === 'enemy' && entry.isFocused ? '★' : ''}`;
+        ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+        const tw = Math.min(54, Math.ceil(ctx.measureText(tag).width) + 10);
+        if (cx + tw > rx + rw - 5) break;
+        ctx.fillStyle =
+          entry.kind === 'player'
+            ? 'rgba(202, 138, 4, 0.4)'
+            : entry.kind === 'companion'
+              ? 'rgba(16, 185, 129, 0.3)'
+              : 'rgba(185, 28, 28, 0.32)';
+        ctx.beginPath();
+        ctx.roundRect(cx, ry + 3, tw, 18, 4);
+        ctx.fill();
+        ctx.strokeStyle = entry.color;
+        ctx.lineWidth = entry.isFocused ? 1.5 : 0.8;
+        ctx.stroke();
+        ctx.fillStyle = entry.color;
+        ctx.textAlign = 'center';
+        ctx.fillText(tag, cx + tw / 2, ry + rh / 2, tw - 4);
+        ctx.textAlign = 'left';
+        cx += tw + 4;
       }
-      ctx.drawImage(
-        enemyImg,
-        Math.round(enemyX - dw / 2),
-        Math.round(enemyGroundY - dh + 6 + beastBob),
-        dw,
-        dh
-      );
-    } else {
-      const beastW = b.beast.def.isHuman ? 144 : b.beast.def.isBoss ? 176 : 156;
-      const beastH = b.beast.def.isHuman ? 180 : b.beast.def.isBoss ? 165 : 146;
-      const eSprite = getBattleOpponentSprite(
-        b.beast.def.spriteId,
-        b.beast.def.isHuman
-      );
-      ctx.drawImage(
-        eSprite,
-        Math.round(enemyX - beastW / 2),
-        Math.round(enemyGroundY - beastH + 6 + beastBob),
-        beastW,
-        beastH
-      );
+      ctx.restore();
     }
-    ctx.restore();
 
     if (isEnemyTelegraphingHeavy(b) && b.turn === 'player' && !b.cutIn) {
       const warnPulse = 0.78 + Math.sin(this.animTime * 8) * 0.22;
       ctx.save();
-      ctx.fillStyle = `rgba(185, 28, 28, ${warnPulse * 0.9})`;
+      ctx.fillStyle = `rgba(185, 28, 28, ${warnPulse * 0.92})`;
       ctx.beginPath();
-      ctx.roundRect(435, 114, 345, 34, 8);
+      ctx.roundRect(382, 136, 402, 26, 7);
       ctx.fill();
       ctx.strokeStyle = '#fde047';
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.fillStyle = '#fef08a';
-      ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
+      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('⚠ 敌方蓄力重击！建议选择防御', 607, 131);
+      ctx.fillText('⚠ 敌方蓄力重击！控制技 / 暗器 / 真身可 ⚡破招打断', 583, 149, 390);
       ctx.restore();
     }
 
@@ -3607,32 +4057,35 @@ export class GameEngine {
     }
     ctx.restore();
 
-    // Top-right Enemy Classical Plate
+    // Top-right Enemy Classical Plate (reflects focused enemy + status pills + alive count)
+    const aliveEnemyCount = b.enemies.filter((e) => e.hp > 0).length;
     ctx.save();
     ctx.fillStyle = 'rgba(20, 17, 30, 0.88)';
     ctx.beginPath();
     ctx.roundRect(430, 16, 354, 86, 10);
     ctx.fill();
-    ctx.strokeStyle = getRingHexColor(b.beast.color);
+    ctx.strokeStyle = getRingHexColor(focused.color);
     ctx.lineWidth = 2;
     ctx.stroke();
 
     ctx.fillStyle = '#fef3c7';
-    ctx.font = 'bold 18px "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`${b.beast.def.name} · Lv.${b.beast.level}`, 446, 42);
-    ctx.fillStyle = getRingHexColor(b.beast.color);
-    ctx.font = 'bold 15px "Microsoft YaHei", sans-serif';
+    ctx.font = 'bold 16px "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
+    ctx.fillText(`${focused.def.name} · Lv.${focused.level}`, 446, 42, 182);
+    ctx.fillStyle = getRingHexColor(focused.color);
+    ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'right';
+    const shortTag = focused.def.isHuman
+      ? (focused.def.martialSoulName ?? '魂师').split('·')[0]
+      : `${focused.years}年`;
     ctx.fillText(
-      b.beast.def.isHuman
-        ? b.beast.def.martialSoulName ?? '魂师'
-        : `${b.beast.years}年`,
+      `${enemyCount > 1 ? `敌 ${aliveEnemyCount}/${enemyCount} · ` : ''}${shortTag}`,
       768,
-      42
+      42,
+      132
     );
     ctx.textAlign = 'left';
 
-    const hpRatio = Math.max(0, b.beast.hp / b.beast.maxHp);
+    const hpRatio = Math.max(0, focused.hp / Math.max(1, focused.maxHp));
     ctx.fillStyle = '#292238';
     ctx.beginPath();
     ctx.roundRect(446, 56, 322, 14, 7);
@@ -3644,8 +4097,24 @@ export class GameEngine {
       ctx.fill();
     }
     ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 13px monospace';
-    ctx.fillText(`生命 HP  ${b.beast.hp} / ${b.beast.maxHp}`, 446, 89);
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText(`生命 HP  ${focused.hp} / ${focused.maxHp}`, 446, 89);
+    const statusMap: Record<string, string> = {
+      bind: '定身',
+      poison: '剧毒',
+      burn: '灼烧',
+      vulnerable: '易伤+35%',
+    };
+    const stLabels = focused.statuses
+      .filter((s) => s.turns > 0 && statusMap[s.type])
+      .map((s) => statusMap[s.type]);
+    if (stLabels.length > 0) {
+      ctx.fillStyle = '#f0abfc';
+      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(stLabels.join(' '), 768, 89);
+      ctx.textAlign = 'left';
+    }
     ctx.restore();
 
     // Top-left Player Classical Plate (+ Fusion Gauge only when fighting in a squad)

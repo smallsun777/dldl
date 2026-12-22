@@ -24,13 +24,14 @@ export const HIDDEN_WEAPONS: HiddenWeaponDef[] = [
     armorPen: 0.2,
     vfxType: 'poison',
     accentColor: '#4ade80',
+    isAoe: true,
     statusEffect: {
       type: 'poison',
       turns: 3,
       chance: 0.95,
       valueMult: 0.36,
     },
-    description: '0 魂力掷出爆裂毒雾！几乎必中剧毒（3 回合持续掉血），克制高血量魂兽霸主。',
+    description: '[群体] 0 魂力掷出爆裂毒雾！横扫敌方全体并几乎必中剧毒（3 回合）。',
   },
   {
     id: 'hw_zhuge_crossbow',
@@ -45,7 +46,8 @@ export const HIDDEN_WEAPONS: HiddenWeaponDef[] = [
     bonusCrit: 0.1,
     vfxType: 'pierce',
     accentColor: '#facc15',
-    description: '唐门经典机括！0 魂力连射 4 道破甲弩矢，无视 30% 防御，连击爆发惊人！',
+    isAoe: true,
+    description: '[群体] 唐门经典机括！0 魂力齐射 4 道破甲弩矢覆盖敌阵，连击爆发惊人！',
   },
   {
     id: 'hw_soul_chaser',
@@ -104,13 +106,14 @@ export const HIDDEN_WEAPONS: HiddenWeaponDef[] = [
     executeBonus: 0.45,
     vfxType: 'fire',
     accentColor: '#fde047',
+    isAoe: true,
     statusEffect: {
       type: 'burn',
       turns: 3,
       chance: 1.0,
       valueMult: 0.55,
     },
-    description: '机括暗器至高绝唱！三段莲花怒爆，无视 65% 防御，必附烈焰灼烧，封号斗罗亦须避其锋芒！',
+    description: '[群体] 机括暗器至高绝唱！三段莲花怒爆横扫全体，破甲 65% 并必附烈焰灼烧！',
   },
 ];
 

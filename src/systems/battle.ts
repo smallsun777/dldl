@@ -98,6 +98,8 @@ const RING_CN_NAMES = [
 
 export interface BattleState {
   beast: BattleBeastInstance;
+  enemies: BattleBeastInstance[];
+  targetEnemyIndex: number;
   roamingUid: string;
   towerFloor?: number;
   capturedPet?: OwnedPet;
@@ -155,6 +157,8 @@ export function createBattleBeast(
     statuses: [],
     cooldownTurn: 0,
     isElite: Boolean(isElite && !def.isBoss && !def.isHuman),
+    lunge: 0,
+    flashTimer: 0,
   };
 }
 
@@ -173,7 +177,8 @@ export function createBattleState(
     hpMult?: number;
     modifierLabel?: string;
   },
-  isElite = false
+  isElite = false,
+  extraEnemies: BattleBeastInstance[] = []
 ): BattleState {
   const beast = createBattleBeast(beastId, level, years, isElite);
   if (tournamentOpts) {
@@ -188,6 +193,7 @@ export function createBattleState(
       beast.defStat = Math.round(beast.defStat * tournamentOpts.defMult);
     }
   }
+  const enemies: BattleBeastInstance[] = [beast, ...extraEnemies];
   const companions: BattleCompanionInstance[] = [];
   const useParty =
     includeParty !== undefined ? includeParty : Boolean(player?.partyEnabled);
@@ -219,9 +225,15 @@ export function createBattleState(
         )
       : null;
   const logs = beast.def.isHuman
-    ? [`${beast.def.name}（${beast.def.martialSoulName ?? '魂师'} · Lv.${beast.level}）请求切磋！`]
+    ? [
+        enemies.length > 1
+          ? `遭遇【${enemies.map((e) => e.def.name).join('、')}】（${enemies.length} 人战队）！`
+          : `${beast.def.name}（${beast.def.martialSoulName ?? '魂师'} · Lv.${beast.level}）请求切磋！`,
+      ]
     : [
-        `${towerFloor ? `【试炼塔第 ${towerFloor} 层】` : ''}遭遇 ${beast.years} 年【${beast.def.name}】（Lv.${beast.level}）！`,
+        enemies.length > 1
+          ? `遭遇魂兽群：${enemies.map((e) => `${e.def.name}(${e.years}年)`).join('、')}！`
+          : `${towerFloor ? `【试炼塔第 ${towerFloor} 层】` : ''}遭遇 ${beast.years} 年【${beast.def.name}】（Lv.${beast.level}）！`,
       ];
   if (companions.length > 0) {
     logs.push(
@@ -235,6 +247,8 @@ export function createBattleState(
   }
   return {
     beast,
+    enemies,
+    targetEnemyIndex: 0,
     roamingUid,
     towerFloor,
     playerStatuses: [],
@@ -333,8 +347,138 @@ export function summonPartyIntoBattle(
   return true;
 }
 
+export function getAliveEnemies(battle: BattleState): BattleBeastInstance[] {
+  return battle.enemies.filter((e) => e.hp > 0);
+}
+
+export function getFocusedEnemy(battle: BattleState): BattleBeastInstance {
+  const cur = battle.enemies[battle.targetEnemyIndex];
+  if (cur && cur.hp > 0) {
+    battle.beast = cur;
+    return cur;
+  }
+  const nextIdx = battle.enemies.findIndex((e) => e.hp > 0);
+  if (nextIdx >= 0) {
+    battle.targetEnemyIndex = nextIdx;
+    battle.beast = battle.enemies[nextIdx];
+    return battle.enemies[nextIdx];
+  }
+  return battle.beast;
+}
+
+export function selectBattleTarget(battle: BattleState, index: number): boolean {
+  const e = battle.enemies[index];
+  if (!e || e.hp <= 0) return false;
+  battle.targetEnemyIndex = index;
+  battle.beast = e;
+  return true;
+}
+
+export function cycleBattleTarget(battle: BattleState): boolean {
+  const n = battle.enemies.length;
+  if (n <= 1) return false;
+  for (let step = 1; step <= n; step++) {
+    const idx = (battle.targetEnemyIndex + step) % n;
+    if (battle.enemies[idx].hp > 0) {
+      battle.targetEnemyIndex = idx;
+      battle.beast = battle.enemies[idx];
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isEnemyUnitTelegraphing(enemy: BattleBeastInstance): boolean {
+  return enemy.hp > 0 && enemy.cooldownTurn % 3 === 2;
+}
+
 export function isEnemyTelegraphingHeavy(battle: BattleState): boolean {
-  return battle.beast.cooldownTurn % 3 === 2;
+  return battle.enemies.some(isEnemyUnitTelegraphing);
+}
+
+export interface TurnOrderEntry {
+  id: string;
+  name: string;
+  kind: 'player' | 'companion' | 'enemy';
+  spd: number;
+  color: string;
+  isFocused?: boolean;
+}
+
+export function getBattleTurnOrder(
+  player: PlayerState,
+  battle: BattleState
+): TurnOrderEntry[] {
+  const list: TurnOrderEntry[] = [
+    {
+      id: 'player',
+      name: player.name,
+      kind: 'player',
+      spd: player.baseSpd,
+      color: '#fde047',
+    },
+  ];
+  for (const c of battle.companions) {
+    if (c.hp <= 0) continue;
+    list.push({
+      id: `c_${c.def.id}`,
+      name: c.def.name,
+      kind: 'companion',
+      spd: c.spd,
+      color: c.def.color,
+    });
+  }
+  battle.enemies.forEach((e, idx) => {
+    if (e.hp <= 0) return;
+    list.push({
+      id: `e_${idx}`,
+      name: e.def.name.split('·')[0].slice(0, 4),
+      kind: 'enemy',
+      spd: e.spd,
+      color: isEnemyUnitTelegraphing(e) ? '#f87171' : '#cbd5e1',
+      isFocused: idx === battle.targetEnemyIndex,
+    });
+  });
+  return list.sort((a, b) => b.spd - a.spd);
+}
+
+function getVulnMult(enemy: BattleBeastInstance): number {
+  const v = hasStatus(enemy.statuses, 'vulnerable');
+  return v ? 1 + v.value : 1.0;
+}
+
+function tryBreakInterrupt(
+  player: PlayerState,
+  battle: BattleState,
+  target: BattleBeastInstance,
+  sourceLabel: string
+): boolean {
+  if (!isEnemyUnitTelegraphing(target) || target.hp <= 0) return false;
+  target.cooldownTurn = 0;
+  upsertStatus(target.statuses, { type: 'bind', turns: 1, value: 0 });
+  upsertStatus(target.statuses, { type: 'vulnerable', turns: 2, value: 0.35 });
+  player.mp = Math.min(player.maxMp, player.mp + 12);
+  battle.soulResonance = Math.min(3, battle.soulResonance + 1);
+  battle.screenFlashTimer = 0.22;
+  battle.shakeTimer = Math.max(battle.shakeTimer, 0.3);
+  const eIdx = Math.max(0, battle.enemies.indexOf(target));
+  addFloating(battle, '⚡破招打断! 易伤+35%', 188 - eIdx * 10, 74 + eIdx * 12, '#fde047');
+  pushLog(
+    battle,
+    `⚡【破招成功！】你以【${sourceLabel}】打断了 ${target.def.name} 的蓄力重击！目标定身并进入【破招易伤 +35%】，回复 12 MP 与 1 层共鸣！`
+  );
+  return true;
+}
+
+function checkAllEnemiesDefeated(battle: BattleState): boolean {
+  const alive = getAliveEnemies(battle);
+  if (alive.length === 0) {
+    battle.outcome = 'win';
+    battle.turn = 'over';
+    return true;
+  }
+  getFocusedEnemy(battle);
+  return false;
 }
 
 export interface AvailableSkillEntry {
@@ -554,14 +698,16 @@ export function performPlayerBasicAttack(
   const atkName = soul?.basicAttackName ?? '普通攻击';
   const bones = getEquippedBoneTotals(player);
   const atk = getEffectivePlayerAtk(player, battle);
+  const target = getFocusedEnemy(battle);
   const { dmg, isCrit } = computeDamage(
     atk,
     getEffectiveEnemyDef(battle),
-    bones.damageMult,
+    bones.damageMult * getVulnMult(target),
     getEffectivePlayerCrit(player, battle)
   );
 
-  battle.beast.hp = Math.max(0, battle.beast.hp - dmg);
+  target.hp = Math.max(0, target.hp - dmg);
+  target.flashTimer = 0.25;
   player.mp = Math.min(player.maxMp, player.mp + 8);
   battle.soulResonance = Math.min(3, battle.soulResonance + 1);
   addFusionEnergy(battle, 18);
@@ -595,13 +741,10 @@ export function performPlayerBasicAttack(
   }
   pushLog(
     battle,
-    `你使用【${atkName}】，造成 ${dmg} 点伤害并回复 8 魂力（共鸣 ${battle.soulResonance}/3）${stealNote}。`
+    `你使用【${atkName}】攻击 ${target.def.name}，造成 ${dmg} 点伤害并回复 8 魂力（共鸣 ${battle.soulResonance}/3）${stealNote}。`
   );
 
-  if (battle.beast.hp <= 0) {
-    battle.outcome = 'win';
-    battle.turn = 'over';
-  } else {
+  if (!checkAllEnemiesDefeated(battle)) {
     performPetAssist(player, battle);
   }
 }
@@ -622,19 +765,24 @@ export function performPetAssist(player: PlayerState, battle: BattleState): void
     addFloating(battle, `+${mpHeal}MP`, 50, 95, '#38bdf8');
     pushLog(battle, `魂灵【${pet.name}】施展${pet.skillName}，为主人回复 ${mpHeal} 魂力！`);
   } else {
-    const { dmg } = computeDamage(pet.atk * 1.15, battle.beast.defStat * 0.6, 1.0, 0.12);
-    battle.beast.hp = Math.max(0, battle.beast.hp - dmg);
+    const target = getFocusedEnemy(battle);
+    const { dmg } = computeDamage(
+      pet.atk * 1.15,
+      target.defStat * 0.6,
+      1.0 * getVulnMult(target),
+      0.12
+    );
+    target.hp = Math.max(0, target.hp - dmg);
+    target.flashTimer = 0.2;
     addFloating(battle, `宠-${dmg}`, 220, 96, pet.color);
     let extra = '';
-    if (pet.role === 'control' && Math.random() < 0.28 && battle.beast.hp > 0) {
-      upsertStatus(battle.beast.statuses, { type: 'bind', turns: 1, value: 0 });
+    if (pet.role === 'control' && Math.random() < 0.28 && target.hp > 0) {
+      upsertStatus(target.statuses, { type: 'bind', turns: 1, value: 0 });
+      tryBreakInterrupt(player, battle, target, pet.name);
       extra = '（目标被定身！）';
     }
-    pushLog(battle, `魂灵【${pet.name}】协同【${pet.skillName}】造成 ${dmg} 伤害${extra}`);
-    if (battle.beast.hp <= 0) {
-      battle.outcome = 'win';
-      battle.turn = 'over';
-    }
+    pushLog(battle, `魂灵【${pet.name}】协同【${pet.skillName}】攻击 ${target.def.name}，造成 ${dmg} 伤害${extra}`);
+    checkAllEnemiesDefeated(battle);
   }
 }
 
@@ -651,7 +799,11 @@ export function attemptCapturePet(
   if (battle.beast.def.id === 'titian_juyuan') {
     return { ok: false, captured: false, message: '泰坦巨猿意志过于恐怖，无法契约收服！' };
   }
-  const hpPct = battle.beast.hp / Math.max(1, battle.beast.maxHp);
+  if (getAliveEnemies(battle).length > 1) {
+    return { ok: false, captured: false, message: '请先击败多余敌方，剩 1 只魂兽时才可契约收服！' };
+  }
+  const target = getFocusedEnemy(battle);
+  const hpPct = target.hp / Math.max(1, target.maxHp);
   if (hpPct > 0.6) {
     pushLog(battle, '目标生命高于 60%，先削弱它再尝试收服魂灵！');
     return { ok: false, captured: false, message: '需将魂兽生命削弱至 60% 以下！' };
@@ -697,8 +849,15 @@ export function chooseAutoBattleAction(
   if (canUseFusionSkill(battle)) {
     return { type: 'fusion' };
   }
-  if (isEnemyTelegraphingHeavy(battle) && player.hp < player.maxHp * 0.6) {
-    return { type: 'guard' };
+  if (isEnemyTelegraphingHeavy(battle)) {
+    const breakSkill = getPlayerBattleSkills(player, battle).find(
+      (s) =>
+        s.skill.target === 'enemy' &&
+        (s.skill.effectType === 'bind' || s.skill.effectType === 'poison') &&
+        player.mp >= (s.effectiveMpCost ?? s.skill.mpCost)
+    );
+    if (breakSkill) return { type: 'skill', entry: breakSkill };
+    if (player.hp < player.maxHp * 0.6) return { type: 'guard' };
   }
   const skills = getPlayerBattleSkills(player, battle);
   const needsHeal = player.hp < player.maxHp * 0.52;
@@ -1046,7 +1205,10 @@ export function performPlayerSkill(
         10,
         Math.round(getEffectivePlayerAtk(player, battle) * 1.15)
       );
-      battle.beast.hp = Math.max(0, battle.beast.hp - shockDmg);
+      for (const tgt of getAliveEnemies(battle)) {
+        tgt.hp = Math.max(0, tgt.hp - shockDmg);
+        tgt.flashTimer = 0.28;
+      }
       addFloating(battle, `真身震波-${shockDmg}`, 216, 78, '#fde047');
     } else {
       addFloating(battle, `+${healVal} 护盾${shieldVal}`, 54, 78, '#4ade80');
@@ -1061,10 +1223,7 @@ export function performPlayerSkill(
       battle,
       `${isResonanceBurst && evalRes ? `★引爆【${evalRes.resonanceTitle}】！` : ''}施展【${skill.name}】，恢复 ${healVal} 生命并获得 ${shieldVal} 点护盾！`
     );
-    if (battle.beast.hp <= 0) {
-      battle.outcome = 'win';
-      battle.turn = 'over';
-    }
+    checkAllEnemiesDefeated(battle);
     return true;
   }
 
@@ -1076,7 +1235,6 @@ export function performPlayerSkill(
 
   const possessActive = Boolean(hasStatus(battle.playerStatuses, 'possess'));
   const armorPen = evalRes ? evalRes.armorPen : 0;
-  const effDef = getEffectiveEnemyDef(battle, armorPen);
   let furyBonus = 1.0;
   if (evalRes?.mechanic === 'tiger_fury') {
     const missingRatio = Math.max(0, 1 - player.hp / Math.max(1, player.maxHp));
@@ -1088,25 +1246,53 @@ export function performPlayerSkill(
   const twinBurstMult = isResonanceBurst && player.secondarySoulId ? 1.15 : 1.0;
   const resonanceMult = isResonanceBurst ? 1.35 * twinBurstMult : 1.0;
 
-  for (let i = 0; i < hits; i++) {
-    const critChance = getEffectivePlayerCrit(
-      player,
-      battle,
-      (skill.vfxType === 'shadow' ? 0.1 : 0) +
-        (evalRes ? evalRes.bonusCrit : 0) +
-        (isResonanceBurst ? 0.15 : 0)
+  const primaryTarget = getFocusedEnemy(battle);
+  const isAoeHit = Boolean(skill.isAoe || isResonanceBurst);
+  const targets = isAoeHit ? getAliveEnemies(battle) : [primaryTarget];
+
+  for (let tIdx = 0; tIdx < targets.length; tIdx++) {
+    const tgt = targets[tIdx];
+    const tDef = Math.round(
+      tgt.defStat * (1 - Math.min(0.85, (battle.activeDomain?.def.enemyDefDebuff ?? 0) + armorPen))
     );
-    const { dmg, isCrit } = computeDamage(
-      atk,
-      effDef,
-      skill.powerMultiplier * bones.damageMult * furyBonus * resonanceMult,
-      critChance
-    );
-    totalDmg += dmg;
-    if (isCrit) anyCrit = true;
+    const splashScale = tIdx === 0 ? 1.0 : 0.85;
+    let tgtDmg = 0;
+    for (let i = 0; i < hits; i++) {
+      const critChance = getEffectivePlayerCrit(
+        player,
+        battle,
+        (skill.vfxType === 'shadow' ? 0.1 : 0) +
+          (evalRes ? evalRes.bonusCrit : 0) +
+          (isResonanceBurst ? 0.15 : 0)
+      );
+      const { dmg, isCrit } = computeDamage(
+        atk,
+        tDef,
+        skill.powerMultiplier *
+          bones.damageMult *
+          furyBonus *
+          resonanceMult *
+          splashScale *
+          getVulnMult(tgt),
+        critChance
+      );
+      tgtDmg += dmg;
+      if (isCrit) anyCrit = true;
+    }
+    tgt.hp = Math.max(0, tgt.hp - tgtDmg);
+    tgt.flashTimer = 0.3;
+    totalDmg += tgtDmg;
+    if (
+      tgt.hp > 0 &&
+      (skill.effectType === 'bind' || skill.effectType === 'poison' || isResonanceBurst)
+    ) {
+      tryBreakInterrupt(player, battle, tgt, skill.name);
+    }
+    if (tIdx > 0) {
+      addFloating(battle, `-${tgtDmg}`, 248, 86 + tIdx * 16, '#fda4af');
+    }
   }
 
-  battle.beast.hp = Math.max(0, battle.beast.hp - totalDmg);
   battle.playerLunge = isResonanceBurst ? 28 : 22;
   battle.enemyFlashTimer = 0.3;
   battle.shakeTimer = isResonanceBurst ? 0.35 : 0.25;
@@ -1116,7 +1302,7 @@ export function performPlayerSkill(
   }
   addFloating(
     battle,
-    `${hits > 1 ? `${hits}连击 ` : ''}${anyCrit ? '暴击!' : ''}-${totalDmg}`,
+    `${isAoeHit && targets.length > 1 ? '群体 ' : ''}${hits > 1 ? `${hits}连击 ` : ''}${anyCrit ? '暴击!' : ''}-${totalDmg}`,
     210,
     104,
     anyCrit ? '#facc15' : '#fb7185'
@@ -1133,35 +1319,52 @@ export function performPlayerSkill(
     1,
     skill.effectChance + (evalRes ? evalRes.bonusEffectChance : 0)
   );
-  if (battle.beast.hp > 0 && effChance > 0 && Math.random() < effChance) {
-    if (skill.effectType === 'bind') {
-      upsertStatus(battle.beast.statuses, {
-        type: 'bind',
-        turns: skill.effectTurns,
-        value: 0,
-      });
-      statusNote = '，目标被【缠绕定身】！';
-      if (skill.effectValue > 0) {
-        upsertStatus(battle.beast.statuses, {
-          type: 'poison',
-          turns: 2,
-          value: Math.max(4, Math.round(atk * skill.effectValue)),
+  if (effChance > 0) {
+    let appliedBind = false;
+    let appliedBindPoison = false;
+    let appliedPoison = false;
+    let appliedBurn = false;
+    for (const tgt of targets) {
+      if (tgt.hp <= 0 || Math.random() >= effChance) continue;
+      if (skill.effectType === 'bind') {
+        upsertStatus(tgt.statuses, {
+          type: 'bind',
+          turns: skill.effectTurns,
+          value: 0,
         });
-        statusNote = '，目标被【束缚并中毒】！';
+        if (skill.effectValue > 0) {
+          upsertStatus(tgt.statuses, {
+            type: 'poison',
+            turns: 2,
+            value: Math.max(4, Math.round(atk * skill.effectValue)),
+          });
+          appliedBindPoison = true;
+        } else {
+          appliedBind = true;
+        }
+      } else if (skill.effectType === 'poison') {
+        upsertStatus(tgt.statuses, {
+          type: 'poison',
+          turns: skill.effectTurns,
+          value: Math.max(5, Math.round(atk * skill.effectValue)),
+        });
+        appliedPoison = true;
+      } else if (skill.effectType === 'burn') {
+        upsertStatus(tgt.statuses, {
+          type: 'burn',
+          turns: skill.effectTurns,
+          value: Math.max(6, Math.round(atk * skill.effectValue)),
+        });
+        appliedBurn = true;
       }
-    } else if (skill.effectType === 'poison') {
-      upsertStatus(battle.beast.statuses, {
-        type: 'poison',
-        turns: skill.effectTurns,
-        value: Math.max(5, Math.round(atk * skill.effectValue)),
-      });
+    }
+    if (appliedBindPoison) {
+      statusNote = '，目标被【束缚并中毒】！';
+    } else if (appliedBind) {
+      statusNote = '，目标被【缠绕定身】！';
+    } else if (appliedPoison) {
       statusNote = '，目标进入【中毒】状态！';
-    } else if (skill.effectType === 'burn') {
-      upsertStatus(battle.beast.statuses, {
-        type: 'burn',
-        turns: skill.effectTurns,
-        value: Math.max(6, Math.round(atk * skill.effectValue)),
-      });
+    } else if (appliedBurn) {
       statusNote = '，目标陷入【灼烧】！';
     }
   }
@@ -1191,10 +1394,7 @@ export function performPlayerSkill(
     `${headPrefix}施展${entry.ringIndex ? `第${entry.ringIndex}魂技` : ''}【${skill.name}】，造成 ${totalDmg} 伤害${statusNote}${linkageNote}`
   );
 
-  if (battle.beast.hp <= 0) {
-    battle.outcome = 'win';
-    battle.turn = 'over';
-  } else {
+  if (!checkAllEnemiesDefeated(battle)) {
     performPetAssist(player, battle);
   }
   return true;
@@ -1245,26 +1445,49 @@ export function performHiddenWeapon(
   addFusionEnergy(battle, 20);
 
   const atk = getEffectivePlayerAtk(player, battle);
-  const effDef = getEffectiveEnemyDef(battle, def.armorPen);
-  const isExecute =
-    Boolean(def.executeBonus) && battle.beast.hp / Math.max(1, battle.beast.maxHp) <= 0.4;
-  const mult = def.powerMultiplier * (isExecute ? 1 + (def.executeBonus ?? 0) : 1);
+  const hwTargets = def.isAoe ? getAliveEnemies(battle) : [getFocusedEnemy(battle)];
+  const isExecute = hwTargets.some(
+    (t) => Boolean(def.executeBonus) && t.hp / Math.max(1, t.maxHp) <= 0.4
+  );
   const hits = def.hitCount ?? 1;
   let totalDmg = 0;
   let anyCrit = false;
-
-  for (let i = 0; i < hits; i++) {
-    const { dmg, isCrit } = computeDamage(
-      atk,
-      effDef,
-      mult,
-      getEffectivePlayerCrit(player, battle, def.bonusCrit ?? 0)
+  for (let tIdx = 0; tIdx < hwTargets.length; tIdx++) {
+    const tgt = hwTargets[tIdx];
+    const tDef = Math.round(
+      tgt.defStat * (1 - Math.min(0.85, (battle.activeDomain?.def.enemyDefDebuff ?? 0) + def.armorPen))
     );
-    totalDmg += dmg;
-    if (isCrit) anyCrit = true;
+    const tExec = Boolean(def.executeBonus) && tgt.hp / Math.max(1, tgt.maxHp) <= 0.4;
+    const tMult =
+      def.powerMultiplier *
+      (tExec ? 1 + (def.executeBonus ?? 0) : 1) *
+      (tIdx === 0 ? 1.0 : 0.85) *
+      getVulnMult(tgt);
+    let tgtDmg = 0;
+    for (let i = 0; i < hits; i++) {
+      const { dmg, isCrit } = computeDamage(
+        atk,
+        tDef,
+        tMult,
+        getEffectivePlayerCrit(player, battle, def.bonusCrit ?? 0)
+      );
+      tgtDmg += dmg;
+      if (isCrit) anyCrit = true;
+    }
+    tgt.hp = Math.max(0, tgt.hp - tgtDmg);
+    tgt.flashTimer = 0.34;
+    totalDmg += tgtDmg;
+    if (tgt.hp > 0) {
+      tryBreakInterrupt(player, battle, tgt, def.name);
+      if (def.statusEffect && Math.random() < def.statusEffect.chance) {
+        upsertStatus(tgt.statuses, {
+          type: def.statusEffect.type,
+          turns: def.statusEffect.turns,
+          value: Math.max(6, Math.round(atk * def.statusEffect.valueMult)),
+        });
+      }
+    }
   }
-
-  battle.beast.hp = Math.max(0, battle.beast.hp - totalDmg);
   battle.playerLunge = 20;
   battle.enemyFlashTimer = 0.34;
   battle.shakeTimer = def.rank === '绝世神兵' ? 0.38 : 0.24;
@@ -1272,7 +1495,7 @@ export function performHiddenWeapon(
     battle.screenFlashTimer = 0.2;
   }
   battle.cutIn = {
-    label: `唐门暗器 · ${def.rank}`,
+    label: `唐门暗器 · ${def.rank}${def.isAoe ? ' · 群体' : ''}`,
     skillName: def.name,
     accentColor: def.accentColor,
     isResonanceBurst: def.rank === '绝世神兵' || def.rank === '天器',
@@ -1290,36 +1513,26 @@ export function performHiddenWeapon(
   spawnVfxParticles(battle, def.vfxType, 236, 108);
   addFloating(
     battle,
-    `${isExecute ? '斩杀!' : ''}${hits > 1 ? `${hits}连 ` : ''}${anyCrit ? '暴!' : ''}-${totalDmg}`,
+    `${def.isAoe && hwTargets.length > 1 ? '群体 ' : ''}${isExecute ? '斩杀!' : ''}${hits > 1 ? `${hits}连 ` : ''}${anyCrit ? '暴!' : ''}-${totalDmg}`,
     200,
     100,
     def.accentColor
   );
 
-  let extra = '';
-  if (battle.beast.hp > 0 && def.statusEffect && Math.random() < def.statusEffect.chance) {
-    upsertStatus(battle.beast.statuses, {
-      type: def.statusEffect.type,
-      turns: def.statusEffect.turns,
-      value: Math.max(6, Math.round(atk * def.statusEffect.valueMult)),
-    });
-    extra =
-      def.statusEffect.type === 'poison'
-        ? '，目标【剧毒侵体】'
-        : def.statusEffect.type === 'burn'
-          ? '，目标【烈焰灼烧】'
-          : '，目标【定身】';
-  }
+  const extra = def.statusEffect
+    ? def.statusEffect.type === 'poison'
+      ? '，附带【剧毒】'
+      : def.statusEffect.type === 'burn'
+        ? '，附带【灼烧】'
+        : '，附带【定身】'
+    : '';
 
   pushLog(
     battle,
-    `你甩出唐门暗器【${def.name}】（0 MP，破甲 ${Math.round(def.armorPen * 100)}%），造成 ${totalDmg} 伤害${isExecute ? '【残血斩杀！】' : ''}${extra}！`
+    `你甩出唐门暗器【${def.name}】（0 MP，破甲 ${Math.round(def.armorPen * 100)}%${def.isAoe ? '，群体' : ''}），总计造成 ${totalDmg} 伤害${isExecute ? '【残血斩杀！】' : ''}${extra}！`
   );
 
-  if (battle.beast.hp <= 0) {
-    battle.outcome = 'win';
-    battle.turn = 'over';
-  } else {
+  if (!checkAllEnemiesDefeated(battle)) {
     performPetAssist(player, battle);
   }
   return true;
@@ -1375,16 +1588,21 @@ export function performDomainExpansion(
     notes.push(`获得 ${sVal} 点领域护盾`);
   }
   if (def.openingShockMult) {
-    const { dmg } = computeDamage(
-      getEffectivePlayerAtk(player, battle),
-      getEffectiveEnemyDef(battle),
-      def.openingShockMult,
-      getEffectivePlayerCrit(player, battle, 0.1)
-    );
-    battle.beast.hp = Math.max(0, battle.beast.hp - dmg);
+    let shockSum = 0;
+    for (const tgt of getAliveEnemies(battle)) {
+      const { dmg } = computeDamage(
+        getEffectivePlayerAtk(player, battle),
+        Math.round(tgt.defStat * (1 - (battle.activeDomain?.def.enemyDefDebuff ?? 0))),
+        def.openingShockMult * getVulnMult(tgt),
+        getEffectivePlayerCrit(player, battle, 0.1)
+      );
+      tgt.hp = Math.max(0, tgt.hp - dmg);
+      tgt.flashTimer = 0.3;
+      shockSum += dmg;
+    }
     battle.enemyFlashTimer = 0.3;
-    addFloating(battle, `领域震波-${dmg}`, 200, 88, def.accentColor);
-    notes.push(`开场冲击造成 ${dmg} 伤害`);
+    addFloating(battle, `领域震波-${shockSum}`, 200, 88, def.accentColor);
+    notes.push(`开场冲击总计造成 ${shockSum} 伤害`);
   }
 
   pushLog(
@@ -1394,10 +1612,7 @@ export function performDomainExpansion(
     }！`
   );
 
-  if (battle.beast.hp <= 0) {
-    battle.outcome = 'win';
-    battle.turn = 'over';
-  }
+  checkAllEnemiesDefeated(battle);
   return true;
 }
 
@@ -1465,6 +1680,7 @@ export function performCompanionTurn(
   }
 
   const useSkill = !skill.isSupport && comp.turnCount % 2 === 0;
+  const target = getFocusedEnemy(battle);
   if (useSkill) {
     const hits = skill.hitCount ?? 1;
     let totalDmg = 0;
@@ -1472,14 +1688,15 @@ export function performCompanionTurn(
     for (let i = 0; i < hits; i++) {
       const { dmg, isCrit } = computeDamage(
         comp.atk,
-        battle.beast.defStat * 0.85,
-        skill.powerMultiplier,
+        target.defStat * 0.85,
+        skill.powerMultiplier * getVulnMult(target),
         comp.crit
       );
       totalDmg += dmg;
       if (isCrit) anyCrit = true;
     }
-    battle.beast.hp = Math.max(0, battle.beast.hp - totalDmg);
+    target.hp = Math.max(0, target.hp - totalDmg);
+    target.flashTimer = 0.22;
     battle.enemyFlashTimer = 0.22;
     battle.shakeTimer = 0.18;
     spawnVfxParticles(battle, skill.vfxType, 236, 108);
@@ -1500,7 +1717,7 @@ export function performCompanionTurn(
     );
 
     let extra = '';
-    if (battle.beast.hp > 0 && skill.effectType === 'shield') {
+    if (target.hp > 0 && skill.effectType === 'shield') {
       const shieldVal = Math.round(player.maxHp * skill.effectValue);
       upsertStatus(battle.playerStatuses, {
         type: 'shield',
@@ -1509,25 +1726,27 @@ export function performCompanionTurn(
       });
       extra = `，主角获 ${shieldVal} 护盾`;
     } else if (
-      battle.beast.hp > 0 &&
+      target.hp > 0 &&
       skill.effectChance > 0 &&
       Math.random() < skill.effectChance
     ) {
       if (skill.effectType === 'poison') {
-        upsertStatus(battle.beast.statuses, {
+        upsertStatus(target.statuses, {
           type: 'poison',
           turns: skill.effectTurns,
           value: Math.max(6, Math.round(comp.atk * skill.effectValue)),
         });
+        tryBreakInterrupt(player, battle, target, `${comp.def.name}·${skill.name}`);
         extra = '（目标中毒！）';
       } else if (skill.effectType === 'bind') {
-        upsertStatus(battle.beast.statuses, {
+        upsertStatus(target.statuses, {
           type: 'bind',
           turns: skill.effectTurns,
           value: 0,
         });
+        tryBreakInterrupt(player, battle, target, `${comp.def.name}·${skill.name}`);
         if (skill.effectValue > 0) {
-          upsertStatus(battle.beast.statuses, {
+          upsertStatus(target.statuses, {
             type: 'burn',
             turns: 2,
             value: Math.max(6, Math.round(comp.atk * skill.effectValue)),
@@ -1540,22 +1759,20 @@ export function performCompanionTurn(
     }
     pushLog(
       battle,
-      `队友【${comp.def.name}】施展【${skill.name}】，造成 ${totalDmg} 伤害${extra}！`
+      `队友【${comp.def.name}】施展【${skill.name}】攻击 ${target.def.name}，造成 ${totalDmg} 伤害${extra}！`
     );
-    if (battle.beast.hp <= 0) {
-      battle.outcome = 'win';
-      battle.turn = 'over';
-    }
+    checkAllEnemiesDefeated(battle);
     return 'skill';
   }
 
   const { dmg, isCrit } = computeDamage(
     comp.atk,
-    battle.beast.defStat * 0.9,
-    0.95,
+    target.defStat * 0.9,
+    0.95 * getVulnMult(target),
     comp.crit
   );
-  battle.beast.hp = Math.max(0, battle.beast.hp - dmg);
+  target.hp = Math.max(0, target.hp - dmg);
+  target.flashTimer = 0.16;
   battle.enemyFlashTimer = 0.16;
   spawnVfxParticles(battle, 'slash', 236, 108);
   addFloating(
@@ -1565,11 +1782,8 @@ export function performCompanionTurn(
     108 + compIdx * 14,
     isCrit ? '#fde047' : comp.def.color
   );
-  pushLog(battle, `队友【${comp.def.name}】使用${comp.def.basicAttackName}，造成 ${dmg} 伤害。`);
-  if (battle.beast.hp <= 0) {
-    battle.outcome = 'win';
-    battle.turn = 'over';
-  }
+  pushLog(battle, `队友【${comp.def.name}】使用${comp.def.basicAttackName}攻击 ${target.def.name}，造成 ${dmg} 伤害。`);
+  checkAllEnemiesDefeated(battle);
   return 'basic';
 }
 
@@ -1659,56 +1873,71 @@ export function performFusionSkill(
   const playerAtk = getEffectivePlayerAtk(player, battle);
   const compAtkSum = aliveComps.reduce((sum, c) => sum + c.atk, 0);
   const combinedAtk = playerAtk + compAtkSum * 0.45;
-  const effDef = Math.round(battle.beast.defStat * (1 - (def.armorPen ?? 0)));
   const hits = def.hitCount ?? 1;
   let totalDmg = 0;
   let anyCrit = false;
 
-  for (let i = 0; i < hits; i++) {
-    const { dmg, isCrit } = computeDamage(
-      combinedAtk,
-      effDef,
-      def.powerMultiplier,
-      player.critRate + (def.bonusCrit ?? 0.15)
-    );
-    totalDmg += dmg;
-    if (isCrit) anyCrit = true;
+  const fTargets = getAliveEnemies(battle);
+  for (let tIdx = 0; tIdx < fTargets.length; tIdx++) {
+    const tgt = fTargets[tIdx];
+    const tDef = Math.round(tgt.defStat * (1 - (def.armorPen ?? 0)));
+    let tgtDmg = 0;
+    for (let i = 0; i < hits; i++) {
+      const { dmg, isCrit } = computeDamage(
+        combinedAtk,
+        tDef,
+        def.powerMultiplier * (tIdx === 0 ? 1.0 : 0.85) * getVulnMult(tgt),
+        player.critRate + (def.bonusCrit ?? 0.15)
+      );
+      tgtDmg += dmg;
+      if (isCrit) anyCrit = true;
+    }
+    tgt.hp = Math.max(0, tgt.hp - tgtDmg);
+    tgt.flashTimer = 0.42;
+    totalDmg += tgtDmg;
+    if (tgt.hp > 0) {
+      tryBreakInterrupt(player, battle, tgt, def.name);
+      if (def.statusEffect && Math.random() < def.statusEffect.chance) {
+        upsertStatus(tgt.statuses, {
+          type: def.statusEffect.type,
+          turns: def.statusEffect.turns,
+          value: Math.max(8, Math.round(combinedAtk * def.statusEffect.valueMult)),
+        });
+      }
+    }
   }
-
-  battle.beast.hp = Math.max(0, battle.beast.hp - totalDmg);
   addFloating(
     battle,
-    `★融合技${hits > 1 ? ` ${hits}连` : ''}${anyCrit ? '暴!' : ''}-${totalDmg}`,
+    `★融合技${fTargets.length > 1 ? '群体' : ''}${hits > 1 ? ` ${hits}连` : ''}${anyCrit ? '暴!' : ''}-${totalDmg}`,
     194,
     102,
     '#fde047'
   );
 
   const notes: string[] = [];
-  if (battle.beast.hp > 0 && def.detonateDot) {
-    const hasDot = battle.beast.statuses.some(
-      (s) => s.type === 'poison' || s.type === 'burn'
-    );
-    if (hasDot) {
-      const boom = Math.max(12, Math.round(totalDmg * 0.45));
-      battle.beast.hp = Math.max(0, battle.beast.hp - boom);
-      addFloating(battle, `引爆-${boom}`, 206, 86, '#4ade80');
-      notes.push(`引爆异常追加 ${boom}`);
+  if (def.detonateDot) {
+    let boomSum = 0;
+    for (const tgt of fTargets) {
+      if (tgt.hp <= 0) continue;
+      const hasDot = tgt.statuses.some((s) => s.type === 'poison' || s.type === 'burn');
+      if (hasDot) {
+        const boom = Math.max(12, Math.round((totalDmg / Math.max(1, fTargets.length)) * 0.45));
+        tgt.hp = Math.max(0, tgt.hp - boom);
+        boomSum += boom;
+      }
+    }
+    if (boomSum > 0) {
+      addFloating(battle, `引爆-${boomSum}`, 206, 86, '#4ade80');
+      notes.push(`引爆异常追加 ${boomSum}`);
     }
   }
-
-  if (battle.beast.hp > 0 && def.statusEffect && Math.random() < def.statusEffect.chance) {
-    upsertStatus(battle.beast.statuses, {
-      type: def.statusEffect.type,
-      turns: def.statusEffect.turns,
-      value: Math.max(8, Math.round(combinedAtk * def.statusEffect.valueMult)),
-    });
+  if (def.statusEffect) {
     notes.push(
       def.statusEffect.type === 'bind'
-        ? '目标被【强制禁锢】'
+        ? '几率【强制禁锢】'
         : def.statusEffect.type === 'poison'
-          ? '目标【剧毒侵体】'
-          : '目标【烈焰灼烧】'
+          ? '几率【剧毒侵体】'
+          : '几率【烈焰灼烧】'
     );
   }
 
@@ -1738,10 +1967,7 @@ export function performFusionSkill(
     }！`
   );
 
-  if (battle.beast.hp <= 0) {
-    battle.outcome = 'win';
-    battle.turn = 'over';
-  }
+  checkAllEnemiesDefeated(battle);
   return true;
 }
 
@@ -1754,21 +1980,23 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
   }
   battle.playerStatuses = battle.playerStatuses.filter((s) => s.turns > 0);
 
-  // Tick active domain DoT & regeneration & turn countdown
+  // Tick active domain DoT & regeneration & turn countdown across ALL alive enemies
   if (battle.activeDomain) {
     const d = battle.activeDomain.def;
-    if (d.dotPct > 0 && battle.beast.hp > 0) {
-      const dotDmg = Math.max(
-        8,
-        Math.min(Math.round(getEffectivePlayerAtk(player, battle) * 1.15), Math.round(battle.beast.maxHp * d.dotPct))
-      );
-      battle.beast.hp = Math.max(0, battle.beast.hp - dotDmg);
-      addFloating(battle, `-${dotDmg} 域`, 220, 126, d.accentColor);
-      pushLog(battle, `【${d.name}】压制侵蚀，${battle.beast.def.name}受到 ${dotDmg} 点领域伤害！`);
-      if (battle.beast.hp <= 0) {
-        battle.outcome = 'win';
-        battle.turn = 'over';
-        return;
+    if (d.dotPct > 0) {
+      let domSum = 0;
+      for (const tgt of getAliveEnemies(battle)) {
+        const dotDmg = Math.max(
+          8,
+          Math.min(Math.round(getEffectivePlayerAtk(player, battle) * 1.15), Math.round(tgt.maxHp * d.dotPct))
+        );
+        tgt.hp = Math.max(0, tgt.hp - dotDmg);
+        domSum += dotDmg;
+      }
+      if (domSum > 0) {
+        addFloating(battle, `-${domSum} 域`, 220, 126, d.accentColor);
+        pushLog(battle, `【${d.name}】压制侵蚀敌阵，造成总计 ${domSum} 点领域伤害！`);
+        if (checkAllEnemiesDefeated(battle)) return;
       }
     }
     if (d.hpRegenPct > 0) {
@@ -1786,180 +2014,125 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
     }
   }
 
-  // Tick beast DoT (poison/burn)
-  for (const s of battle.beast.statuses) {
-    if (s.type === 'poison' || s.type === 'burn') {
-      battle.beast.hp = Math.max(0, battle.beast.hp - s.value);
-      addFloating(
-        battle,
-        `-${s.value} ${s.type === 'poison' ? '毒' : '灼'}`,
-        222,
-        114,
-        s.type === 'poison' ? '#4ade80' : '#f97316'
-      );
-      pushLog(
-        battle,
-        `${battle.beast.def.name}受到${s.type === 'poison' ? '毒素' : '灼烧'}伤害 ${s.value} 点。`
-      );
+  // Tick DoT across ALL alive enemies
+  for (const tgt of getAliveEnemies(battle)) {
+    for (const s of tgt.statuses) {
+      if (s.type === 'poison' || s.type === 'burn') {
+        tgt.hp = Math.max(0, tgt.hp - s.value);
+        addFloating(
+          battle,
+          `-${s.value} ${s.type === 'poison' ? '毒' : '灼'}`,
+          222,
+          114,
+          s.type === 'poison' ? '#4ade80' : '#f97316'
+        );
+        pushLog(
+          battle,
+          `${tgt.def.name}受到${s.type === 'poison' ? '毒素' : '灼烧'}伤害 ${s.value} 点。`
+        );
+      }
     }
   }
+  if (checkAllEnemiesDefeated(battle)) return;
 
-  if (battle.beast.hp <= 0) {
-    battle.outcome = 'win';
-    battle.turn = 'over';
-    return;
-  }
-
-  // Check bind
-  const bound = hasStatus(battle.beast.statuses, 'bind');
-  for (const s of battle.beast.statuses) {
-    s.turns -= 1;
-  }
-  battle.beast.statuses = battle.beast.statuses.filter((s) => s.turns > 0);
-
-  if (bound) {
-    addFloating(battle, '定身无法行动', 206, 126, '#c084fc');
-    pushLog(battle, `${battle.beast.def.name}被控制定身，本回合无法攻击！`);
-    battle.turn = 'player';
-    return;
-  }
-
-  // Beast attack (uses strong AOE beast skill every 3rd turn)
-  battle.beast.cooldownTurn += 1;
-  const useHeavy = battle.beast.cooldownTurn % 3 === 0;
   const guard = hasStatus(battle.playerStatuses, 'guard');
   const aliveComps = battle.companions.filter((c) => c.hp > 0);
   const pDef = getEffectivePlayerDef(player, battle);
+  const actingEnemies = getAliveEnemies(battle);
+  const packScale = actingEnemies.length >= 2 ? 0.78 : 1.0;
 
-  const damagePlayer = (mult: number, noteTag?: string): number => {
-    const enemyAtkDebuff = battle.activeDomain?.def.enemyAtkDebuff ?? 0;
-    const effEnemyAtk = Math.round(battle.beast.atk * (1 - enemyAtkDebuff));
-    const { dmg, isCrit } = computeDamage(
-      effEnemyAtk,
-      pDef,
-      mult,
-      battle.beast.crit
-    );
-    let remainingDmg = dmg;
-    if (guard) {
-      remainingDmg = Math.max(1, Math.round(remainingDmg * (1 - guard.value)));
+  for (const actor of actingEnemies) {
+    if (player.hp <= 0) break;
+    const bound = hasStatus(actor.statuses, 'bind');
+    for (const s of actor.statuses) {
+      s.turns -= 1;
     }
-    const shield = hasStatus(battle.playerStatuses, 'shield');
-    if (shield && shield.value > 0) {
-      const absorbed = Math.min(shield.value, remainingDmg);
-      shield.value -= absorbed;
-      remainingDmg -= absorbed;
-      if (shield.value <= 0) {
-        battle.playerStatuses = battle.playerStatuses.filter((s) => s.type !== 'shield');
+    actor.statuses = actor.statuses.filter((s) => s.turns > 0);
+
+    if (bound) {
+      addFloating(battle, `${actor.def.name.slice(0, 3)}定身`, 206, 126, '#c084fc');
+      pushLog(battle, `${actor.def.name}被控制定身，本回合无法攻击！`);
+      continue;
+    }
+
+    actor.cooldownTurn += 1;
+    const useHeavy = actor.cooldownTurn % 3 === 0;
+    const damagePlayer = (mult: number, noteTag?: string): number => {
+      const enemyAtkDebuff = battle.activeDomain?.def.enemyAtkDebuff ?? 0;
+      const effEnemyAtk = Math.round(actor.atk * (1 - enemyAtkDebuff));
+      const { dmg, isCrit } = computeDamage(effEnemyAtk, pDef, mult * packScale, actor.crit);
+      let remainingDmg = dmg;
+      if (guard) {
+        remainingDmg = Math.max(1, Math.round(remainingDmg * (1 - guard.value)));
       }
-    }
-    player.hp = Math.max(0, player.hp - remainingDmg);
-    battle.playerFlashTimer = 0.25;
-    addFloating(
-      battle,
-      remainingDmg === 0 ? '护盾抵挡!' : `${guard ? '格挡!' : isCrit ? '痛击!' : ''}-${remainingDmg}`,
-      noteTag ? 76 : 66,
-      78,
-      remainingDmg === 0 ? '#facc15' : guard ? '#7dd3fc' : '#ef4444'
-    );
-    return remainingDmg;
-  };
-
-  const damageCompanion = (comp: BattleCompanionInstance, mult: number): number => {
-    const { dmg } = computeDamage(
-      battle.beast.atk,
-      comp.defStat,
-      mult * (guard ? 0.8 : 1.0),
-      battle.beast.crit * 0.75
-    );
-    comp.hp = Math.max(0, comp.hp - dmg);
-    comp.flashTimer = 0.25;
-    const idx = battle.companions.indexOf(comp);
-    addFloating(
-      battle,
-      comp.hp === 0 ? `${comp.def.name}退场!` : `${comp.def.name}-${dmg}`,
-      idx === 0 ? 32 : 58,
-      idx === 0 ? 114 : 136,
-      '#fb7185'
-    );
-    return dmg;
-  };
-
-  battle.enemyLunge = 18;
-  battle.shakeTimer = 0.2;
-  addFusionEnergy(battle, 12);
-
-  if (useHeavy && aliveComps.length > 0) {
-    // Heavy AOE sweep across hero + alive companions
-    spawnVfxParticles(battle, 'fire', 92, 122);
-    battle.vfxAnims.push({
-      vfxType: 'fire',
-      target: 'player',
-      color: '#ef4444',
-      isBurst: true,
-      elapsed: 0,
-      duration: 0.65,
-    });
-    const pHit = damagePlayer(0.78, 'aoe');
-    const cNotes = aliveComps.map((c) => {
-      const ch = damageCompanion(c, 0.72);
-      return `${c.def.name}-${ch}${c.hp === 0 ? '(退场)' : ''}`;
-    });
-    if (guard) {
-      battle.playerStatuses = battle.playerStatuses.filter((s) => s.type !== 'guard');
-    }
-    pushLog(
-      battle,
-      `${battle.beast.def.name}发动范围重击！你受 ${pHit} 伤害（${cNotes.join('，')}）！`
-    );
-  } else if (!useHeavy && aliveComps.length > 0 && Math.random() < (guard ? 0.1 : 0.3)) {
-    // Single-target hit on a random alive companion
-    const targetComp = aliveComps[Math.floor(Math.random() * aliveComps.length)];
-    const ch = damageCompanion(targetComp, 0.96);
-    spawnVfxParticles(battle, 'slash', 56, 126);
-    pushLog(
-      battle,
-      `${battle.beast.def.name}突袭队友【${targetComp.def.name}】，造成 ${ch} 伤害${
-        targetComp.hp === 0 ? '，队友暂时退场！' : '！'
-      }`
-    );
-  } else {
-    const mult = useHeavy ? 1.32 : 1.0;
-    const remainingDmg = damagePlayer(mult);
-    if (guard) {
-      battle.playerStatuses = battle.playerStatuses.filter((s) => s.type !== 'guard');
-    }
-    spawnVfxParticles(battle, useHeavy ? 'fire' : 'slash', 84, 118);
-    battle.vfxAnims.push({
-      vfxType: useHeavy ? 'fire' : 'slash',
-      target: 'player',
-      color: useHeavy ? '#ef4444' : '#fca5a5',
-      isBurst: useHeavy,
-      elapsed: 0,
-      duration: useHeavy ? 0.65 : 0.38,
-    });
-    const heavyHumanSkills: Record<string, string> = {
-      duel_xiaochenyu: '施展第一魂技【狼爪破空】',
-      duel_liulong: '施展第一魂技【烈焰穿云枪】',
-      duel_lingfeng: '施展第一魂技【疾风狼牙破】',
-      duel_tangsan: '施展双环控制技【蓝银缠绕·破】',
-      duel_zhaowuji: '施展第三魂技【重力挤压·明王怒】',
-      duel_daimubai: '施展第三魂技【白虎金刚变】',
-      duel_dugubo: '施展碧磷蛇皇技【碧磷迷阵】',
-      duel_huliena: '施展黄金一代杀招【妖狐倾城斩】',
-      duel_bosaixi: '施展绝世海神技【无定风波·沧海怒涛】',
+      const shield = hasStatus(battle.playerStatuses, 'shield');
+      if (shield && shield.value > 0) {
+        const absorbed = Math.min(shield.value, remainingDmg);
+        shield.value -= absorbed;
+        remainingDmg -= absorbed;
+        if (shield.value <= 0) {
+          battle.playerStatuses = battle.playerStatuses.filter((s) => s.type !== 'shield');
+        }
+      }
+      player.hp = Math.max(0, player.hp - remainingDmg);
+      battle.playerFlashTimer = 0.25;
+      addFloating(
+        battle,
+        remainingDmg === 0 ? '护盾抵挡!' : `${guard ? '格挡!' : isCrit ? '痛击!' : ''}-${remainingDmg}`,
+        noteTag ? 76 : 66,
+        78,
+        remainingDmg === 0 ? '#facc15' : guard ? '#7dd3fc' : '#ef4444'
+      );
+      return remainingDmg;
     };
-    const moveName = battle.beast.def.isHuman
-      ? useHeavy
-        ? heavyHumanSkills[battle.beast.def.id] ?? '施展魂技猛攻'
-        : '挥拳突袭'
-      : useHeavy
-        ? '狂暴蓄力重击'
-        : '发起攻击';
-    pushLog(
-      battle,
-      `${battle.beast.def.name}${moveName}，对你造成 ${remainingDmg} 点伤害！`
-    );
+
+    const damageCompanion = (comp: BattleCompanionInstance, mult: number): number => {
+      const { dmg } = computeDamage(actor.atk, comp.defStat, mult * packScale * (guard ? 0.8 : 1.0), actor.crit * 0.75);
+      comp.hp = Math.max(0, comp.hp - dmg);
+      comp.flashTimer = 0.25;
+      const idx = battle.companions.indexOf(comp);
+      addFloating(battle, comp.hp === 0 ? `${comp.def.name}退场!` : `${comp.def.name}-${dmg}`, idx === 0 ? 32 : 58, idx === 0 ? 114 : 136, '#fb7185');
+      return dmg;
+    };
+
+    actor.lunge = 18;
+    battle.enemyLunge = 18;
+    battle.shakeTimer = 0.2;
+    addFusionEnergy(battle, 10);
+
+    if (useHeavy && aliveComps.length > 0) {
+      spawnVfxParticles(battle, 'fire', 92, 122);
+      battle.vfxAnims.push({ vfxType: 'fire', target: 'player', color: '#ef4444', isBurst: true, elapsed: 0, duration: 0.65 });
+      const pHit = damagePlayer(0.78, 'aoe');
+      const cNotes = aliveComps.filter((c) => c.hp > 0).map((c) => {
+        const ch = damageCompanion(c, 0.72);
+        return `${c.def.name}-${ch}${c.hp === 0 ? '(退场)' : ''}`;
+      });
+      pushLog(battle, `${actor.def.name}发动范围重击！你受 ${pHit} 伤害（${cNotes.join('，')}）！`);
+    } else if (!useHeavy && aliveComps.some((c) => c.hp > 0) && Math.random() < (guard ? 0.1 : 0.3)) {
+      const valid = aliveComps.filter((c) => c.hp > 0);
+      const targetComp = valid[Math.floor(Math.random() * valid.length)];
+      const ch = damageCompanion(targetComp, 0.96);
+      spawnVfxParticles(battle, 'slash', 56, 126);
+      pushLog(battle, `${actor.def.name}突袭队友【${targetComp.def.name}】，造成 ${ch} 伤害！`);
+    } else {
+      const mult = useHeavy ? 1.32 : 1.0;
+      const remainingDmg = damagePlayer(mult);
+      spawnVfxParticles(battle, useHeavy ? 'fire' : 'slash', 84, 118);
+      battle.vfxAnims.push({
+        vfxType: useHeavy ? 'fire' : 'slash',
+        target: 'player',
+        color: useHeavy ? '#ef4444' : '#fca5a5',
+        isBurst: useHeavy,
+        elapsed: 0,
+        duration: useHeavy ? 0.65 : 0.38,
+      });
+      pushLog(battle, `${actor.def.name}${useHeavy ? '狂暴蓄力重击' : '发起攻击'}，对你造成 ${remainingDmg} 点伤害！`);
+    }
+  }
+
+  if (guard) {
+    battle.playerStatuses = battle.playerStatuses.filter((s) => s.type !== 'guard');
   }
 
   if (player.hp <= 0) {

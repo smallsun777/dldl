@@ -112,7 +112,8 @@ export const SOUL_SKILLS: Record<string, SoulSkill> = {
     effectTurns: 2,
     preferredSoulTypes: ['强攻系'],
     vfxType: 'fire',
-    description: '狂暴火浪席卷战场，造成高额爆发并 80% 概率灼烧 2 回合。',
+    isAoe: true,
+    description: '[群体] 狂暴火浪席卷全场，攻击所有敌方并 80% 概率灼烧 2 回合。',
   },
   shadow_claws: {
     id: 'shadow_claws',
@@ -171,7 +172,8 @@ export const SOUL_SKILLS: Record<string, SoulSkill> = {
     effectTurns: 2,
     preferredSoulTypes: ['强攻系'],
     vfxType: 'fire',
-    description: '引动大地之王的炽热熔岩震击目标并附带烈焰灼烧。',
+    isAoe: true,
+    description: '[群体] 引动大地之王的炽热熔岩震击敌方全体并附带烈焰灼烧。',
   },
   death_web: {
     id: 'death_web',
@@ -199,7 +201,8 @@ export const SOUL_SKILLS: Record<string, SoulSkill> = {
     effectTurns: 3,
     preferredSoulTypes: ['控制系', '辅助系'],
     vfxType: 'poison',
-    description: '粉红娘娘毒雾弥漫，使敌方中毒 3 回合并瓦解战意。',
+    isAoe: true,
+    description: '[群体] 粉红娘娘毒雾弥漫全场，令全体敌方中毒 3 回合并瓦解战意。',
   },
   linjia_aegis: {
     id: 'linjia_aegis',
@@ -227,7 +230,8 @@ export const SOUL_SKILLS: Record<string, SoulSkill> = {
     effectTurns: 2,
     preferredSoulTypes: ['强攻系', '控制系'],
     vfxType: 'fire',
-    description: '冰火双头蛟吐息交织轰炸，极寒与烈焰双重毁灭！',
+    isAoe: true,
+    description: '[群体] 冰火双头蛟吐息横扫敌阵，极寒与烈焰双重毁灭！',
   },
   dark_gold_claw: {
     id: 'dark_gold_claw',
@@ -256,7 +260,8 @@ export const SOUL_SKILLS: Record<string, SoulSkill> = {
     effectTurns: 1,
     preferredSoulTypes: ['强攻系', '控制系'],
     vfxType: 'hammer',
-    description: '十万年泰坦巨猿重力领域镇压一击！毁天灭地并大概率定身！',
+    isAoe: true,
+    description: '[群体] 十万年泰坦巨猿重力领域镇压全体！毁天灭地并大概率定身！',
   },
   // Sea God Island Endgame Skills (6~9 Rings)
   shark_surge: {
@@ -314,7 +319,8 @@ export const SOUL_SKILLS: Record<string, SoulSkill> = {
     effectTurns: 2,
     preferredSoulTypes: ['强攻系', '控制系'],
     vfxType: 'hammer',
-    description: '深海魔鲸王百万年本源雷霆！毁天灭地的终极神技并引燃深海魔焰！',
+    isAoe: true,
+    description: '[群体] 深海魔鲸王百万年本源雷霆！轰击敌方全体并引燃深海魔焰！',
   },
   // v7.0 Iconic Novel Soul Skills (12 new)
   gale_fang: {
@@ -400,7 +406,8 @@ export const SOUL_SKILLS: Record<string, SoulSkill> = {
     effectTurns: 2,
     preferredSoulTypes: ['强攻系'],
     vfxType: 'fire',
-    description: '赤王三头齐啸喷涌地狱赤焰，造成毁灭爆发与强力灼烧。',
+    isAoe: true,
+    description: '[群体] 赤王三头齐啸喷涌地狱赤焰，焚烧全场并附带强力灼烧。',
   },
   emerald_gale: {
     id: 'emerald_gale',
@@ -429,7 +436,8 @@ export const SOUL_SKILLS: Record<string, SoulSkill> = {
     effectTurns: 1,
     preferredSoulTypes: ['控制系', '强攻系'],
     vfxType: 'pierce',
-    description: '极寒暴风雪瞬间冻结目标经脉，高概率定身 1 回合。',
+    isAoe: true,
+    description: '[群体] 极寒暴风雪瞬间冻结敌方全体，高概率定身 1 回合。',
   },
   phoenix_rebirth: {
     id: 'phoenix_rebirth',
@@ -443,7 +451,8 @@ export const SOUL_SKILLS: Record<string, SoulSkill> = {
     effectTurns: 3,
     preferredSoulTypes: ['强攻系'],
     vfxType: 'fire',
-    description: '炽焰火凤凰浴火俯冲，引爆漫天凤火持续灼烧 3 回合！',
+    isAoe: true,
+    description: '[群体] 炽焰火凤凰浴火俯冲，引爆漫天凤火持续灼烧全体 3 回合！',
   },
   ice_empress_sting: {
     id: 'ice_empress_sting',
@@ -485,7 +494,8 @@ export const SOUL_SKILLS: Record<string, SoulSkill> = {
     effectTurns: 1,
     preferredSoulTypes: ['强攻系', '控制系'],
     vfxType: 'shadow',
-    description: '融合邪恶、雷电、黑暗与风霜的邪神虎至强禁术！',
+    isAoe: true,
+    description: '[群体] 融合邪恶、雷电、黑暗与风霜的邪神虎至强群体禁术！',
   },
 };
 

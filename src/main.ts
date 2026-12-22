@@ -32,6 +32,9 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter') {
     engine.handleActionKey();
+  } else if (e.code === 'Tab' && engine.mode === 'battle') {
+    e.preventDefault();
+    engine.cycleBattleTargetAction();
   } else if (e.code === 'Escape') {
     engine.closeModalToExplore();
   }

@@ -40,6 +40,7 @@ import {
 } from '../graphics/sprites';
 import {
   canUseFusionSkill,
+  getFocusedEnemy,
   isEnemyTelegraphingHeavy,
 } from '../systems/battle';
 import {
@@ -92,7 +93,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">7.0 · 天书绘卷篇</span>
+              <span class="brand-sub">8.0 · 山河群战篇</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -148,11 +149,23 @@ export class UIManager {
 
   private bindStaticEvents(): void {
     this.canvas.addEventListener('click', (e) => {
-      if (this.engine.mode !== 'explore') return;
+      if (this.engine.mode !== 'explore' && this.engine.mode !== 'battle') return;
       const rect = this.canvas.getBoundingClientRect();
       const cx = ((e.clientX - rect.left) / rect.width) * VIEWPORT_W;
       const cy = ((e.clientY - rect.top) / rect.height) * VIEWPORT_H;
       this.engine.handleCanvasClick(cx, cy);
+    });
+
+    this.canvas.addEventListener('mousemove', (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      const cx = ((e.clientX - rect.left) / rect.width) * VIEWPORT_W;
+      const cy = ((e.clientY - rect.top) / rect.height) * VIEWPORT_H;
+      this.canvas.style.cursor = this.engine.handleCanvasMove(cx, cy);
+    });
+
+    this.canvas.addEventListener('mouseleave', () => {
+      this.engine.clearCanvasHover();
+      this.canvas.style.cursor = 'default';
     });
 
     this.root.querySelector('#btn-char-top')?.addEventListener('click', () => {
@@ -1731,8 +1744,18 @@ export class UIManager {
       const isPlayerTurn = b.turn === 'player';
       const soul = getMartialSoulById(this.engine.player.martialSoulId);
       const telegraphing = isEnemyTelegraphingHeavy(b);
-      const canCapture = !b.beast.def.isHuman && !b.towerFloor;
+      const focused = getFocusedEnemy(b);
+      const aliveEnemies = b.enemies.filter((e) => e.hp > 0);
+      const canCapture =
+        !focused.def.isHuman && !b.towerFloor && aliveEnemies.length <= 1;
       const isAuto = this.engine.player.autoBattle;
+      const targetBarHtml =
+        b.enemies.length > 1
+          ? `<div class="bat-target-bar">
+              <span>🎯 集火：<strong>${this.escapeHtml(focused.def.name)}</strong>（敌阵 ${aliveEnemies.length}/${b.enemies.length}）</span>
+              <button id="bat-cycle-target" class="bat-cycle-btn" ${!isPlayerTurn || aliveEnemies.length <= 1 ? 'disabled' : ''}>切换 [Tab]</button>
+            </div>`
+          : '';
 
       const resReady = b.soulResonance >= 3 && this.engine.player.rings.length > 0;
       const fusionReady = canUseFusionSkill(b);
@@ -1754,6 +1777,7 @@ export class UIManager {
       let rightPanelHtml = '';
       if (this.battleSubmenu === 'root') {
         rightPanelHtml = `
+          ${targetBarHtml}
           ${fusionBarBtn}
           <div class="battle-btn-grid six">
             <button id="bat-basic" class="bat-btn primary" ${!isPlayerTurn ? 'disabled' : ''}>⚔ ${soul?.basicAttackName ?? '普攻'} <small>+8MP·共鸣+1</small></button>
@@ -1796,10 +1820,13 @@ export class UIManager {
                   entry.kind === 'ring' && entry.isResonanceReady
                     ? '<span class="burst-tag">★真身</span>'
                     : '';
+                const aoeMark = entry.skill.isAoe
+                  ? '<span class="aoe-tag">群体</span>'
+                  : '';
                 return `
                   <button class="bat-skill-btn ${entry.kind === 'ring' && entry.isResonanceReady ? 'resonance-ready' : ''}" data-skill-idx="${i}" title="${this.escapeHtml(entry.linkageSummary ?? entry.skill.description)}" ${!isPlayerTurn || noMp ? 'disabled' : ''}>
                     <span class="skill-dot" style="background:${badgeColor}"></span>
-                    <span class="skill-name">${entry.skill.name} ${tierChip}${burstMark}</span>
+                    <span class="skill-name">${entry.skill.name} ${aoeMark}${tierChip}${burstMark}</span>
                     <span class="skill-cost">${cost} MP</span>
                   </button>
                 `;
@@ -1816,7 +1843,7 @@ export class UIManager {
         )
           .map((w) => {
             const cnt = this.engine.player.hiddenWeapons[w.id] ?? 0;
-            return `<button class="bat-item-btn bat-hw-btn" data-hw="${w.id}" style="border-color:${w.accentColor};color:${w.accentColor};" ${!isPlayerTurn ? 'disabled' : ''}>🎯 ${w.name}（0MP · 破甲${Math.round(w.armorPen * 100)}%） ×${cnt}</button>`;
+            return `<button class="bat-item-btn bat-hw-btn" data-hw="${w.id}" style="border-color:${w.accentColor};color:${w.accentColor};" ${!isPlayerTurn ? 'disabled' : ''}>🎯 ${w.name}${w.isAoe ? ' [群体]' : ''}（0MP · 破甲${Math.round(w.armorPen * 100)}%） ×${cnt}</button>`;
           })
           .join('');
         rightPanelHtml = `
@@ -1846,6 +1873,9 @@ export class UIManager {
         </div>
       `;
 
+      this.overlayEl.querySelector('#bat-cycle-target')?.addEventListener('click', () => {
+        this.engine.cycleBattleTargetAction();
+      });
       this.overlayEl.querySelector('#bat-auto')?.addEventListener('click', () => {
         this.engine.toggleAutoBattle();
       });
