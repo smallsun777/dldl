@@ -683,6 +683,7 @@ export interface BattleBeastInstance {
   isElite?: boolean;
   lunge?: number;
   flashTimer?: number;
+  deathFade?: number;
 }
 
 export interface PendingRingDrop {

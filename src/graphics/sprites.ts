@@ -1477,36 +1477,72 @@ export function drawMartialSoulManifest(
   ctx.scale(effScale, effScale);
   ctx.globalAlpha = isPossessed || clampedSurge > 0.2 ? 0.98 : pulse;
 
-  // Universal animated backdrop: pulsing radial glow + rotating arcane halo + spiraling motes
-  const glowR = 26 + clampedSurge * 10 + Math.sin(time * 4) * 3;
+  // Universal animated backdrop: pulsing radial glow + double counter-rotating mystic rings + 8 motes + surge flare beams
+  const glowR = 28 + clampedSurge * 14 + Math.sin(time * 4) * 3;
   const auraG = ctx.createRadialGradient(0, -2, 2, 0, -2, glowR);
-  auraG.addColorStop(0, `${auraCol}66`);
-  auraG.addColorStop(0.55, `${auraCol}22`);
+  auraG.addColorStop(0, `${auraCol}77`);
+  auraG.addColorStop(0.52, `${auraCol}28`);
   auraG.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = auraG;
   ctx.beginPath();
   ctx.arc(0, -2, glowR, 0, Math.PI * 2);
   ctx.fill();
 
+  if (clampedSurge > 0.15) {
+    ctx.save();
+    ctx.strokeStyle = '#fef08a';
+    ctx.shadowColor = auraCol;
+    ctx.shadowBlur = 14;
+    ctx.globalAlpha = clampedSurge * 0.72;
+    ctx.lineWidth = 1.6;
+    const beamR = 24 + clampedSurge * 16;
+    for (let i = 0; i < 8; i++) {
+      const ba = time * 1.8 + (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ba) * 14, -2 + Math.sin(ba) * 14);
+      ctx.lineTo(Math.cos(ba) * beamR, -2 + Math.sin(ba) * beamR);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = auraCol;
+    ctx.lineWidth = 2.2 * clampedSurge;
+    ctx.beginPath();
+    ctx.arc(0, -2, 22 + clampedSurge * 18, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   ctx.save();
   ctx.rotate(time * 0.95);
   ctx.strokeStyle = auraCol;
-  ctx.globalAlpha = isPossessed ? 0.72 : 0.42;
-  ctx.lineWidth = 1.2;
+  ctx.globalAlpha = isPossessed ? 0.8 : 0.48;
+  ctx.lineWidth = 1.3;
   ctx.setLineDash([5, 4]);
   ctx.beginPath();
-  ctx.arc(0, -2, 21 + Math.sin(time * 3) * 1.5, 0, Math.PI * 2);
+  ctx.arc(0, -2, 22 + Math.sin(time * 3) * 1.5, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
 
-  for (let i = 0; i < 4; i++) {
-    const a = time * 2.8 + (i * Math.PI) / 2;
-    const mx = Math.cos(a) * (17 + Math.sin(time * 2 + i) * 3);
-    const my = -2 + Math.sin(a) * 12;
+  ctx.save();
+  ctx.rotate(-time * 1.4);
+  ctx.strokeStyle = '#fef08a';
+  ctx.globalAlpha = isPossessed ? 0.62 : 0.34;
+  ctx.lineWidth = 0.95;
+  ctx.setLineDash([2, 4]);
+  ctx.beginPath();
+  ctx.arc(0, -2, 16.5 + Math.cos(time * 3.5) * 1.2, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  for (let i = 0; i < 8; i++) {
+    const a = time * (i % 2 === 0 ? 2.6 : -2.1) + (i * Math.PI) / 4;
+    const rad = i % 2 === 0 ? 18 + Math.sin(time * 2 + i) * 3 : 13 + Math.cos(time * 2.4 + i) * 2.5;
+    const mx = Math.cos(a) * rad;
+    const my = -2 + Math.sin(a) * (rad * 0.7);
     ctx.fillStyle = i % 2 === 0 ? '#ffffff' : auraCol;
     ctx.beginPath();
-    ctx.arc(mx, my, 1.35 + clampedSurge * 0.6, 0, Math.PI * 2);
+    ctx.arc(mx, my, (i % 2 === 0 ? 1.4 : 1.05) + clampedSurge * 0.6, 0, Math.PI * 2);
     ctx.fill();
   }
 

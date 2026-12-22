@@ -34,371 +34,492 @@ export function renderBattleVfxAnim(
   ctx: CanvasRenderingContext2D,
   anim: BattleVfxAnim,
   playerPos: VfxPoint,
-  enemyPos: VfxPoint
+  enemyPos: VfxPoint,
+  aoeTargets?: VfxPoint[]
 ): void {
   const t = Math.max(0, Math.min(1, anim.elapsed / Math.max(0.01, anim.duration)));
   const fade = t < 0.72 ? 1 : 1 - (t - 0.72) / 0.28;
-  const pos = anim.target === 'enemy' ? enemyPos : playerPos;
   const burstScale = anim.isBurst ? 1.32 : 1.0;
 
-  ctx.save();
-  ctx.globalAlpha = fade;
+  const targetList: VfxPoint[] =
+    anim.target === 'enemy' && anim.isAoe && aoeTargets && aoeTargets.length > 0
+      ? aoeTargets
+      : [anim.target === 'enemy' ? enemyPos : playerPos];
 
-  switch (anim.vfxType) {
-    case 'slash': {
-      // Three razor-tapered crescent blade arcs across target
-      const slashes = [
-        { ang: -0.58, delay: 0, ox: -16, oy: -28 },
-        { ang: 0.48, delay: 0.14, ox: 12, oy: 6 },
-        { ang: -0.18, delay: 0.26, ox: 0, oy: -10 },
-      ];
-      for (const s of slashes) {
-        const lt = (t - s.delay) / 0.65;
-        if (lt <= 0 || lt >= 1) continue;
-        const p = easeOutCubic(lt);
-        const span = (155 + p * 110) * burstScale;
-        const thick = (1 - lt * 0.7) * 16 * burstScale;
-        ctx.save();
-        ctx.translate(pos.x + s.ox, pos.y + s.oy);
-        ctx.rotate(s.ang);
-        ctx.globalAlpha = (1 - lt) * fade;
-        ctx.shadowColor = anim.isBurst ? '#f59e0b' : anim.color;
-        ctx.shadowBlur = 18;
-        ctx.fillStyle = anim.isBurst ? '#fde047' : anim.color;
+  // Subtle glowing caster energy ring when releasing offensive/burst skill
+  if (anim.target === 'enemy' && t < 0.45) {
+    const ct = t / 0.45;
+    ctx.save();
+    ctx.strokeStyle = anim.color;
+    ctx.globalAlpha = (1 - ct) * 0.55;
+    ctx.lineWidth = anim.isBurst ? 3.5 : 2.2;
+    ctx.beginPath();
+    ctx.ellipse(playerPos.x, playerPos.y + 40, 26 + ct * 56, 10 + ct * 18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  for (let tgtIdx = 0; tgtIdx < targetList.length; tgtIdx++) {
+    const pos = targetList[tgtIdx];
+    const origin = anim.target === 'enemy' ? playerPos : enemyPos;
+    const perScale = burstScale * (targetList.length > 1 ? 0.86 : 1.0);
+    ctx.save();
+    ctx.globalAlpha = fade;
+
+    switch (anim.vfxType) {
+      case 'slash': {
+        // 5 layered crescent sword-arcs + central star flash + metallic sparks
+        const slashes = [
+          { ang: -0.62, delay: 0, ox: -16, oy: -26 },
+          { ang: 0.48, delay: 0.1, ox: 12, oy: 6 },
+          { ang: -0.18, delay: 0.2, ox: 0, oy: -10 },
+          { ang: 0.92, delay: 0.28, ox: -8, oy: 12 },
+          { ang: -1.02, delay: 0.34, ox: 8, oy: -14 },
+        ];
+        for (const s of slashes) {
+          const lt = (t - s.delay) / 0.58;
+          if (lt <= 0 || lt >= 1) continue;
+          const p = easeOutCubic(lt);
+          const span = (130 + p * 98) * perScale;
+          const thick = (1 - lt * 0.65) * 14 * perScale;
+          ctx.save();
+          ctx.translate(pos.x + s.ox, pos.y + s.oy);
+          ctx.rotate(s.ang);
+          ctx.globalAlpha = (1 - lt) * fade;
+          ctx.shadowColor = anim.isBurst ? '#f59e0b' : anim.color;
+          ctx.shadowBlur = 18;
+          ctx.fillStyle = anim.isBurst ? '#fde047' : anim.color;
+          ctx.beginPath();
+          ctx.moveTo(-span * 0.5, 0);
+          ctx.quadraticCurveTo(0, -thick - 16 * p, span * 0.5, 8 * p);
+          ctx.quadraticCurveTo(0, thick * 0.2 - 12 * p, -span * 0.5, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = Math.max(1.2, 2.6 * (1 - lt));
+          ctx.beginPath();
+          ctx.moveTo(-span * 0.45, 0);
+          ctx.quadraticCurveTo(0, -thick * 0.6 - 14 * p, span * 0.45, 6 * p);
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Central cross-star glint
+        if (t > 0.1 && t < 0.58) {
+          const sr = (18 + Math.sin(((t - 0.1) / 0.48) * Math.PI) * 32) * perScale;
+          ctx.strokeStyle = '#ffffff';
+          ctx.shadowColor = anim.color;
+          ctx.shadowBlur = 14;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(pos.x - sr, pos.y);
+          ctx.lineTo(pos.x + sr, pos.y);
+          ctx.moveTo(pos.x, pos.y - sr);
+          ctx.lineTo(pos.x, pos.y + sr);
+          ctx.stroke();
+        }
+        // Expanding ground impact ring
+        const rr = 20 + easeOutCubic(t) * 78 * perScale;
+        ctx.strokeStyle = anim.color;
+        ctx.globalAlpha = (1 - t) * fade * 0.7;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.moveTo(-span * 0.5, 0);
-        ctx.quadraticCurveTo(0, -thick - 16 * p, span * 0.5, 8 * p);
-        ctx.quadraticCurveTo(0, thick * 0.2 - 12 * p, -span * 0.5, 0);
+        ctx.ellipse(pos.x, pos.y + 62, rr, rr * 0.26, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      }
+
+      case 'pierce': {
+        // 5 diagonal streaking spirit lances + dual sonic impact rings
+        const dx = pos.x - origin.x;
+        const dy = pos.y - origin.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        const px = -uy;
+        const py = ux;
+        const ang = Math.atan2(dy, dx);
+        for (let i = 0; i < 5; i++) {
+          const lt = Math.max(0, Math.min(1, (t - i * 0.05) / 0.68));
+          if (lt <= 0) continue;
+          const p = easeOutCubic(lt);
+          const offset = (i - 2) * 14;
+          const headX = origin.x + ux * (dist * p + 24) + px * offset;
+          const headY = origin.y + uy * (dist * p + 24) + py * offset;
+          const tailLen = (i === 2 ? 128 : 96) * perScale;
+          ctx.save();
+          ctx.strokeStyle = i === 2 ? '#ffffff' : anim.color;
+          ctx.shadowColor = anim.color;
+          ctx.shadowBlur = 14;
+          ctx.lineWidth = (i === 2 ? 5.5 : 3.2) * perScale * (1 - lt * 0.45);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(headX - ux * tailLen, headY - uy * tailLen);
+          ctx.lineTo(headX, headY);
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Dual sonic rings at impact
+        for (const delay of [0, 0.16]) {
+          const rt = Math.max(0, (t - delay) / (1 - delay));
+          if (rt <= 0) continue;
+          const ringR = 18 + easeOutCubic(rt) * 76 * perScale;
+          ctx.save();
+          ctx.translate(pos.x, pos.y);
+          ctx.rotate(ang);
+          ctx.strokeStyle = delay === 0 ? '#e0f2fe' : anim.color;
+          ctx.shadowColor = anim.color;
+          ctx.shadowBlur = 12;
+          ctx.lineWidth = 3.6 * (1 - rt);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, ringR * 0.38, ringR, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        break;
+      }
+
+      case 'hammer': {
+        // Giant warhammer + 4 crackling red-gold lightning bolts + double ground shockwave + fissures
+        const impactT = Math.min(1, t / 0.4);
+        const waveT = Math.max(0, (t - 0.3) / 0.7);
+        const hammerY = pos.y - 185 * (1 - impactT * impactT) - 12;
+        const hw = 46 * perScale;
+        const hh = 28 * perScale;
+
+        ctx.save();
+        ctx.translate(pos.x, hammerY);
+        ctx.rotate(-0.4 + impactT * 0.52);
+        ctx.globalAlpha = fade * 0.9;
+        ctx.shadowColor = anim.isBurst ? '#f59e0b' : '#ef4444';
+        ctx.shadowBlur = 24;
+
+        const shaftG = ctx.createLinearGradient(-5, 0, 5, 0);
+        shaftG.addColorStop(0, '#78350f');
+        shaftG.addColorStop(0.5, '#fde68a');
+        shaftG.addColorStop(1, '#78350f');
+        ctx.fillStyle = shaftG;
+        ctx.fillRect(-4.5, -16, 9, 86);
+        ctx.beginPath();
+        ctx.arc(0, 74, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        const headG = ctx.createLinearGradient(-hw, -hh - 26, hw, hh - 26);
+        if (anim.isBurst) {
+          headG.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+          headG.addColorStop(0.45, 'rgba(245, 158, 11, 0.88)');
+          headG.addColorStop(1, 'rgba(180, 83, 9, 0.92)');
+        } else {
+          headG.addColorStop(0, 'rgba(248, 113, 113, 0.92)');
+          headG.addColorStop(0.5, 'rgba(185, 28, 28, 0.88)');
+          headG.addColorStop(1, 'rgba(15, 23, 42, 0.92)');
+        }
+        ctx.fillStyle = headG;
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(-hw * 0.82, -hh - 32);
+        ctx.lineTo(hw * 0.82, -hh - 32);
+        ctx.lineTo(hw, -hh * 0.45 - 32);
+        ctx.lineTo(hw, hh * 0.45 - 32);
+        ctx.lineTo(hw * 0.82, hh - 32);
+        ctx.lineTo(-hw * 0.82, hh - 32);
+        ctx.lineTo(-hw, hh * 0.45 - 32);
+        ctx.lineTo(-hw, -hh * 0.45 - 32);
         ctx.closePath();
         ctx.fill();
-        // Razor white inner core edge
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = Math.max(1.2, 2.8 * (1 - lt));
-        ctx.beginPath();
-        ctx.moveTo(-span * 0.45, 0);
-        ctx.quadraticCurveTo(0, -thick * 0.6 - 14 * p, span * 0.45, 6 * p);
         ctx.stroke();
-        ctx.restore();
-      }
-      break;
-    }
 
-    case 'pierce': {
-      // High-speed penetrating spirit lances along true diagonal origin -> target vector
-      const origin = anim.target === 'enemy' ? playerPos : enemyPos;
-      const dx = pos.x - origin.x;
-      const dy = pos.y - origin.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      const ux = dx / dist;
-      const uy = dy / dist;
-      const px = -uy;
-      const py = ux;
-      const ang = Math.atan2(dy, dx);
-      for (let i = 0; i < 3; i++) {
-        const lt = Math.max(0, Math.min(1, (t - i * 0.08) / 0.68));
-        if (lt <= 0) continue;
-        const p = easeOutCubic(lt);
-        const offset = (i - 1) * 20;
-        const headX = origin.x + ux * (dist * p + 22) + px * offset;
-        const headY = origin.y + uy * (dist * p + 22) + py * offset;
-        const tailLen = 115 * burstScale;
-        ctx.save();
-        ctx.strokeStyle = i === 1 ? '#ffffff' : anim.color;
-        ctx.shadowColor = anim.color;
-        ctx.shadowBlur = 14;
-        ctx.lineWidth = (i === 1 ? 6 : 4) * burstScale * (1 - lt * 0.5);
-        ctx.lineCap = 'round';
+        ctx.fillStyle = '#fffbeb';
         ctx.beginPath();
-        ctx.moveTo(headX - ux * tailLen, headY - uy * tailLen);
-        ctx.lineTo(headX, headY);
-        ctx.stroke();
+        ctx.moveTo(0, -45);
+        ctx.lineTo(11 * perScale, -32);
+        ctx.lineTo(0, -19);
+        ctx.lineTo(-11 * perScale, -32);
+        ctx.closePath();
+        ctx.fill();
         ctx.restore();
+
+        if (waveT > 0) {
+          for (const d of [0, 0.18]) {
+            const wt = Math.max(0, (waveT - d) / (1 - d));
+            if (wt <= 0) continue;
+            const rx = (38 + easeOutCubic(wt) * 145) * perScale;
+            const ry = (12 + easeOutCubic(wt) * 40) * perScale;
+            ctx.save();
+            ctx.strokeStyle = d === 0 ? '#fde047' : '#ef4444';
+            ctx.shadowColor = '#f97316';
+            ctx.shadowBlur = 16;
+            ctx.lineWidth = 6 * (1 - wt);
+            ctx.globalAlpha = (1 - wt) * fade;
+            ctx.beginPath();
+            ctx.ellipse(pos.x, pos.y + 68, rx, ry, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+          // 4 crackling red-gold lightning arcs radiating from impact
+          ctx.save();
+          ctx.strokeStyle = '#fef08a';
+          ctx.shadowColor = '#ef4444';
+          ctx.shadowBlur = 12;
+          ctx.lineWidth = 2.2 * (1 - waveT * 0.6);
+          for (let i = 0; i < 4; i++) {
+            const ang = (Math.PI * 2 * i) / 4 + 0.4;
+            const dist = 105 * perScale * easeOutCubic(waveT);
+            ctx.beginPath();
+            ctx.moveTo(pos.x, pos.y + 68);
+            ctx.lineTo(
+              pos.x + Math.cos(ang) * dist * 0.45 + Math.sin(t * 45 + i) * 12,
+              pos.y + 68 + Math.sin(ang) * dist * 0.22 - 16
+            );
+            ctx.lineTo(
+              pos.x + Math.cos(ang) * dist,
+              pos.y + 68 + Math.sin(ang) * dist * 0.34
+            );
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        break;
       }
-      // Expanding sonic ring at impact oriented perpendicular to lance vector
-      const ringR = 22 + easeOutCubic(t) * 86 * burstScale;
-      ctx.save();
-      ctx.translate(pos.x, pos.y);
-      ctx.rotate(ang);
-      ctx.strokeStyle = '#e0f2fe';
-      ctx.shadowColor = anim.color;
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = 4 * (1 - t);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, ringR * 0.42, ringR, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-      break;
-    }
 
-    case 'hammer': {
-      // Ornate descending Douluo spiritual warhammer + shockwave ring + rune core
-      const impactT = Math.min(1, t / 0.42);
-      const waveT = Math.max(0, (t - 0.32) / 0.68);
-      const hammerY = pos.y - 210 * (1 - impactT * impactT) - 18;
-      const hw = 52 * burstScale;
-      const hh = 32 * burstScale;
-
-      ctx.save();
-      ctx.translate(pos.x, hammerY);
-      ctx.rotate(-0.42 + impactT * 0.5);
-      ctx.globalAlpha = fade * (anim.isBurst ? 0.88 : 0.84);
-      ctx.shadowColor = anim.isBurst ? '#f59e0b' : '#ef4444';
-      ctx.shadowBlur = 22;
-
-      // Ornate metallic shaft + pommel
-      const shaftG = ctx.createLinearGradient(-6, 0, 6, 0);
-      shaftG.addColorStop(0, '#78350f');
-      shaftG.addColorStop(0.5, '#fde68a');
-      shaftG.addColorStop(1, '#78350f');
-      ctx.fillStyle = shaftG;
-      ctx.fillRect(-5, -18, 10, 96);
-      ctx.beginPath();
-      ctx.arc(0, 82, 8, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Beveled octagonal hammer head (replaces plain rectangle)
-      const headG = ctx.createLinearGradient(-hw, -hh - 28, hw, hh - 28);
-      if (anim.isBurst) {
-        headG.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
-        headG.addColorStop(0.45, 'rgba(245, 158, 11, 0.85)');
-        headG.addColorStop(1, 'rgba(180, 83, 9, 0.88)');
-      } else {
-        headG.addColorStop(0, 'rgba(248, 113, 113, 0.9)');
-        headG.addColorStop(0.5, 'rgba(185, 28, 28, 0.85)');
-        headG.addColorStop(1, 'rgba(127, 29, 29, 0.9)');
-      }
-      ctx.fillStyle = headG;
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(-hw * 0.82, -hh - 36);
-      ctx.lineTo(hw * 0.82, -hh - 36);
-      ctx.lineTo(hw, -hh * 0.45 - 36);
-      ctx.lineTo(hw, hh * 0.45 - 36);
-      ctx.lineTo(hw * 0.82, hh - 36);
-      ctx.lineTo(-hw * 0.82, hh - 36);
-      ctx.lineTo(-hw, hh * 0.45 - 36);
-      ctx.lineTo(-hw, -hh * 0.45 - 36);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Engraved center bands & glowing diamond rune core
-      ctx.strokeStyle = 'rgba(255, 251, 235, 0.72)';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(-hw * 0.45, -hh - 35);
-      ctx.lineTo(-hw * 0.45, hh - 37);
-      ctx.moveTo(hw * 0.45, -hh - 35);
-      ctx.lineTo(hw * 0.45, hh - 37);
-      ctx.stroke();
-      ctx.fillStyle = '#fffbeb';
-      ctx.beginPath();
-      ctx.moveTo(0, -52);
-      ctx.lineTo(13 * burstScale, -36);
-      ctx.lineTo(0, -20);
-      ctx.lineTo(-13 * burstScale, -36);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-
-      if (waveT > 0) {
-        const rx = (45 + easeOutCubic(waveT) * 160) * burstScale;
-        const ry = (14 + easeOutCubic(waveT) * 44) * burstScale;
+      case 'vine': {
+        // 5 glowing thorny blue-silver vines erupting + rotating golden snare seal
+        const grow = easeOutCubic(Math.min(1, t / 0.56));
         ctx.save();
+        ctx.translate(pos.x, pos.y + 66);
+        ctx.rotate(t * 2.2);
         ctx.strokeStyle = '#fde047';
-        ctx.shadowColor = '#f97316';
-        ctx.shadowBlur = 16;
-        ctx.lineWidth = 7 * (1 - waveT);
-        ctx.globalAlpha = (1 - waveT) * fade;
+        ctx.globalAlpha = fade * 0.72;
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(pos.x, pos.y + 92, rx, ry, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 62 * perScale, 18 * perScale, 0, 0, Math.PI * 2);
         ctx.stroke();
-        // Ground fracture rays
-        ctx.lineWidth = 2.5;
-        for (let i = 0; i < 6; i++) {
-          const ang = (Math.PI * 2 * i) / 6 + 0.3;
+        ctx.restore();
+        for (let i = 0; i < 5; i++) {
+          ctx.save();
+          const phase = (i * Math.PI * 2) / 5;
+          ctx.strokeStyle = i % 2 === 0 ? '#bae6fd' : anim.color;
+          ctx.shadowColor = anim.color;
+          ctx.shadowBlur = 14;
+          ctx.lineWidth = (i % 2 === 0 ? 4.5 : 6.2) * perScale;
+          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.moveTo(pos.x + Math.cos(ang) * 20, pos.y + 92 + Math.sin(ang) * 6);
-          ctx.lineTo(
-            pos.x + Math.cos(ang) * rx * 0.95,
-            pos.y + 92 + Math.sin(ang) * ry * 0.95
-          );
+          const steps = 20;
+          const maxSteps = Math.max(2, Math.floor(steps * grow));
+          for (let s = 0; s <= maxSteps; s++) {
+            const u = s / steps;
+            const vx = pos.x + Math.sin(u * Math.PI * 3.5 + phase) * (58 - u * 14) * perScale;
+            const vy = pos.y + 72 - u * 164;
+            if (s === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+        break;
+      }
+
+      case 'fire': {
+        // Diagonal meteor streak + roaring crimson-gold vortex + ground scorch ring
+        if (t < 0.36 && anim.target === 'enemy') {
+          const mt = t / 0.36;
+          const mx = origin.x + (pos.x - origin.x) * mt;
+          const my = origin.y + (pos.y - origin.y) * mt;
+          ctx.save();
+          ctx.strokeStyle = '#fb923c';
+          ctx.shadowColor = '#f97316';
+          ctx.shadowBlur = 18;
+          ctx.lineWidth = 10 * (1 - mt * 0.3);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(origin.x, origin.y);
+          ctx.lineTo(mx, my);
+          ctx.stroke();
+          ctx.restore();
+        }
+        const w = (48 + Math.sin(t * Math.PI) * 52) * perScale;
+        const h = 230 * easeOutCubic(Math.min(1, t / 0.45));
+        const g = ctx.createLinearGradient(pos.x, pos.y + 74, pos.x, pos.y + 74 - h);
+        g.addColorStop(0, 'rgba(254, 240, 138, 0.96)');
+        g.addColorStop(0.45, 'rgba(249, 115, 22, 0.85)');
+        g.addColorStop(1, 'rgba(185, 28, 28, 0)');
+        ctx.save();
+        ctx.fillStyle = g;
+        ctx.shadowColor = '#f97316';
+        ctx.shadowBlur = 24;
+        ctx.beginPath();
+        ctx.ellipse(pos.x, pos.y + 66 - h * 0.45, w, h * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 3;
+        for (let i = 0; i < 6; i++) {
+          const yOff = (t * 210 + i * 48) % 180;
+          ctx.beginPath();
+          ctx.arc(pos.x + Math.sin(yOff * 0.08 + i) * 38, pos.y + 68 - yOff, 4.8, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        // Ground scorch shockwave
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 4 * (1 - t);
+        ctx.beginPath();
+        ctx.ellipse(pos.x, pos.y + 68, (30 + t * 92) * perScale, (10 + t * 24) * perScale, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        break;
+      }
+
+      case 'poison': {
+        // Swirling emerald-violet toxic vortex + arcane venom rune ring + bubbling droplets
+        for (let i = 0; i < 3; i++) {
+          const lt = Math.max(0, (t - i * 0.12) / 0.88);
+          if (lt <= 0) continue;
+          const r = (22 + easeOutCubic(lt) * 90) * perScale;
+          ctx.save();
+          const pg = ctx.createRadialGradient(pos.x, pos.y + 8, r * 0.15, pos.x, pos.y + 8, r);
+          pg.addColorStop(0, 'rgba(167, 243, 208, 0.12)');
+          pg.addColorStop(0.65, 'rgba(34, 197, 94, 0.48)');
+          pg.addColorStop(1, 'rgba(88, 28, 135, 0)');
+          ctx.fillStyle = pg;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y + 8, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.translate(pos.x, pos.y + 62);
+        ctx.rotate(-t * 3);
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 56 * perScale, 16 * perScale, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = '#86efac';
+        ctx.shadowColor = '#22c55e';
+        ctx.shadowBlur = 10;
+        for (let i = 0; i < 10; i++) {
+          const ang = (Math.PI * 2 * i) / 10 + t * 2.8;
+          const dist = (22 + t * 66) * perScale;
+          ctx.beginPath();
+          ctx.arc(pos.x + Math.cos(ang) * dist, pos.y + Math.sin(ang) * dist * 0.58, 5 * (1 - t * 0.4), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+
+      case 'shadow': {
+        // Dark-violet void rift + 4 phantom claw slashes + swirling void feathers
+        const r = (30 + easeOutCubic(t) * 78) * perScale;
+        ctx.save();
+        const vg = ctx.createRadialGradient(pos.x, pos.y, 4, pos.x, pos.y, r);
+        vg.addColorStop(0, 'rgba(15, 3, 28, 0.8)');
+        vg.addColorStop(0.6, 'rgba(147, 51, 234, 0.42)');
+        vg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = vg;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#c084fc';
+        ctx.shadowColor = '#9333ea';
+        ctx.shadowBlur = 18;
+        ctx.lineWidth = 3.6 * (1 - t);
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const drawClaw = (x1: number, y1: number, x2: number, y2: number, prog: number) => {
+          ctx.strokeStyle = '#f3e8ff';
+          ctx.lineWidth = 7.5 * (1 - prog * 0.55) * perScale;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x1 + (x2 - x1) * prog, y1 + (y2 - y1) * prog);
+          ctx.stroke();
+        };
+        drawClaw(pos.x - 74, pos.y - 70, pos.x + 74, pos.y + 70, Math.min(1, t / 0.42));
+        if (t > 0.12) drawClaw(pos.x + 74, pos.y - 70, pos.x - 74, pos.y + 70, Math.min(1, (t - 0.12) / 0.42));
+        if (t > 0.24) drawClaw(pos.x - 82, pos.y, pos.x + 82, pos.y - 12, Math.min(1, (t - 0.24) / 0.42));
+        if (t > 0.34) drawClaw(pos.x, pos.y - 78, pos.x, pos.y + 78, Math.min(1, (t - 0.34) / 0.42));
+        ctx.restore();
+        break;
+      }
+
+      case 'shield': {
+        // Counter-rotating double hexagonal jade-gold rune domes
+        const r = (56 + easeOutCubic(Math.min(1, t / 0.35)) * 28) * perScale;
+        for (const [dir, col, mul] of [
+          [1, '#fde047', 1.0],
+          [-1.4, '#38bdf8', 0.78],
+        ] as Array<[number, string, number]>) {
+          ctx.save();
+          ctx.translate(pos.x, pos.y + 8);
+          ctx.rotate(t * dir * 0.9);
+          ctx.strokeStyle = col;
+          ctx.fillStyle = dir === 1 ? 'rgba(56, 189, 248, 0.14)' : 'rgba(250, 204, 21, 0.08)';
+          ctx.shadowColor = col;
+          ctx.shadowBlur = 16;
+          ctx.lineWidth = dir === 1 ? 3.2 : 2.2;
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const ang = (Math.PI * 2 * i) / 6 - Math.PI / 2;
+            const hx = Math.cos(ang) * r * mul;
+            const hy = Math.sin(ang) * r * mul * 1.12;
+            if (i === 0) ctx.moveTo(hx, hy);
+            else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        break;
+      }
+
+      case 'light': {
+        // Twin golden heavenly pillars + rotating 8-point sacred star + ascending halo rings
+        const bw = (42 + Math.sin(t * Math.PI) * 64) * perScale;
+        const beamG = ctx.createLinearGradient(pos.x - bw, 0, pos.x + bw, 0);
+        beamG.addColorStop(0, 'rgba(254, 240, 138, 0)');
+        beamG.addColorStop(0.5, 'rgba(255, 251, 235, 0.92)');
+        beamG.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.save();
+        ctx.fillStyle = beamG;
+        ctx.fillRect(pos.x - bw, 0, bw * 2, pos.y + 80);
+
+        // Rotating 8-point sacred star behind target
+        ctx.save();
+        ctx.translate(pos.x, pos.y - 12);
+        ctx.rotate(t * 2.4);
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.4;
+        const sr = 38 * perScale;
+        for (let i = 0; i < 4; i++) {
+          ctx.beginPath();
+          const a = (i * Math.PI) / 4;
+          ctx.moveTo(Math.cos(a) * -sr, Math.sin(a) * -sr);
+          ctx.lineTo(Math.cos(a) * sr, Math.sin(a) * sr);
           ctx.stroke();
         }
         ctx.restore();
-      }
-      break;
-    }
 
-    case 'vine': {
-      // Spiraling glowing blue-silver / demon vines erupting from ground
-      const grow = easeOutCubic(Math.min(1, t / 0.6));
-      for (let i = 0; i < 3; i++) {
-        ctx.save();
-        const phase = (i * Math.PI * 2) / 3;
-        ctx.strokeStyle = i === 1 ? '#bae6fd' : anim.color;
-        ctx.shadowColor = anim.color;
-        ctx.shadowBlur = 14;
-        ctx.lineWidth = (i === 1 ? 5 : 7) * burstScale;
-        ctx.lineCap = 'round';
+        ctx.strokeStyle = anim.isBurst ? '#fde047' : anim.color;
+        ctx.shadowColor = '#facc15';
+        ctx.shadowBlur = 20;
+        ctx.lineWidth = 4.6 * (1 - t);
+        const rx = (32 + easeOutCubic(t) * 124) * perScale;
         ctx.beginPath();
-        const steps = 22;
-        const maxSteps = Math.max(2, Math.floor(steps * grow));
-        for (let s = 0; s <= maxSteps; s++) {
-          const u = s / steps;
-          const vx = pos.x + Math.sin(u * Math.PI * 3.5 + phase) * (66 - u * 16) * burstScale;
-          const vy = pos.y + 100 - u * 195;
-          if (s === 0) ctx.moveTo(vx, vy);
-          else ctx.lineTo(vx, vy);
-        }
+        ctx.ellipse(pos.x, pos.y + 66, rx, rx * 0.28, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(pos.x, pos.y + 18 - t * 32, rx * 0.72, rx * 0.22, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
+        break;
       }
-      break;
     }
 
-    case 'fire': {
-      // Towering roaring crimson-gold flame pillar
-      const w = (54 + Math.sin(t * Math.PI) * 58) * burstScale;
-      const h = 290 * easeOutCubic(Math.min(1, t / 0.45));
-      const g = ctx.createLinearGradient(pos.x, pos.y + 104, pos.x, pos.y + 104 - h);
-      g.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
-      g.addColorStop(0.45, 'rgba(249, 115, 22, 0.85)');
-      g.addColorStop(1, 'rgba(185, 28, 28, 0)');
-      ctx.save();
-      ctx.fillStyle = g;
-      ctx.shadowColor = '#f97316';
-      ctx.shadowBlur = 24;
-      ctx.beginPath();
-      ctx.ellipse(pos.x, pos.y + 92 - h * 0.45, w, h * 0.55, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Spiraling flame ribbons
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 3.5;
-      for (let i = 0; i < 4; i++) {
-        const yOff = ((t * 220 + i * 65) % 210);
-        ctx.beginPath();
-        ctx.arc(pos.x + Math.sin(yOff * 0.08 + i) * 34, pos.y + 95 - yOff, 5, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-      break;
-    }
-
-    case 'poison': {
-      // Expanding emerald venom mist rings + rising toxic globules
-      for (let i = 0; i < 3; i++) {
-        const lt = Math.max(0, (t - i * 0.14) / 0.85);
-        if (lt <= 0) continue;
-        const r = (24 + easeOutCubic(lt) * 105) * burstScale;
-        ctx.save();
-        const pg = ctx.createRadialGradient(pos.x, pos.y + 10, r * 0.15, pos.x, pos.y + 10, r);
-        pg.addColorStop(0, 'rgba(74, 222, 128, 0.05)');
-        pg.addColorStop(0.7, 'rgba(34, 197, 94, 0.42)');
-        pg.addColorStop(1, 'rgba(20, 83, 45, 0)');
-        ctx.fillStyle = pg;
-        ctx.beginPath();
-        ctx.arc(pos.x, pos.y + 10, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.fillStyle = '#86efac';
-      ctx.shadowColor = '#22c55e';
-      ctx.shadowBlur = 10;
-      for (let i = 0; i < 8; i++) {
-        const ang = (Math.PI * 2 * i) / 8 + t * 2;
-        const dist = (28 + t * 70) * burstScale;
-        ctx.beginPath();
-        ctx.arc(pos.x + Math.cos(ang) * dist, pos.y + Math.sin(ang) * dist * 0.6, 5.5 * (1 - t * 0.5), 0, Math.PI * 2);
-        ctx.fill();
-      }
-      break;
-    }
-
-    case 'shadow': {
-      // Sharp crossed violet X-claw slashes with void ripple
-      const r = (36 + easeOutCubic(t) * 90) * burstScale;
-      ctx.save();
-      ctx.strokeStyle = '#c084fc';
-      ctx.shadowColor = '#9333ea';
-      ctx.shadowBlur = 18;
-      ctx.lineWidth = 4 * (1 - t);
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
-      ctx.stroke();
-
-      const drawClaw = (x1: number, y1: number, x2: number, y2: number, prog: number) => {
-        ctx.strokeStyle = '#f3e8ff';
-        ctx.lineWidth = 9 * (1 - prog * 0.6) * burstScale;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x1 + (x2 - x1) * prog, y1 + (y2 - y1) * prog);
-        ctx.stroke();
-      };
-      const p1 = Math.min(1, t / 0.45);
-      const p2 = Math.max(0, Math.min(1, (t - 0.16) / 0.45));
-      drawClaw(pos.x - 86, pos.y - 82, pos.x + 86, pos.y + 82, p1);
-      if (p2 > 0) drawClaw(pos.x + 86, pos.y - 82, pos.x - 86, pos.y + 82, p2);
-      ctx.restore();
-      break;
-    }
-
-    case 'shield': {
-      // Hexagonal jade-gold sacred dome around target
-      const r = (68 + easeOutCubic(Math.min(1, t / 0.35)) * 34) * burstScale;
-      ctx.save();
-      ctx.translate(pos.x, pos.y + 12);
-      ctx.strokeStyle = '#fde047';
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-      ctx.shadowColor = '#38bdf8';
-      ctx.shadowBlur = 18;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const ang = (Math.PI * 2 * i) / 6 - Math.PI / 2;
-        const hx = Math.cos(ang) * r;
-        const hy = Math.sin(ang) * r * 1.15;
-        if (i === 0) ctx.moveTo(hx, hy);
-        else ctx.lineTo(hx, hy);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-      break;
-    }
-
-    case 'light': {
-      // Descending golden heavenly light beam + dual shockwave rings
-      const bw = (48 + Math.sin(t * Math.PI) * 76) * burstScale;
-      const beamG = ctx.createLinearGradient(pos.x - bw, 0, pos.x + bw, 0);
-      beamG.addColorStop(0, 'rgba(254, 240, 138, 0)');
-      beamG.addColorStop(0.5, 'rgba(255, 251, 235, 0.92)');
-      beamG.addColorStop(1, 'rgba(254, 240, 138, 0)');
-      ctx.save();
-      ctx.fillStyle = beamG;
-      ctx.fillRect(pos.x - bw, 0, bw * 2, pos.y + 115);
-
-      ctx.strokeStyle = anim.isBurst ? '#fde047' : anim.color;
-      ctx.shadowColor = '#facc15';
-      ctx.shadowBlur = 20;
-      ctx.lineWidth = 5 * (1 - t);
-      const rx = (38 + easeOutCubic(t) * 145) * burstScale;
-      ctx.beginPath();
-      ctx.ellipse(pos.x, pos.y + 92, rx, rx * 0.28, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(pos.x, pos.y + 20, rx * 0.72, rx * 0.22, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-      break;
-    }
+    ctx.restore();
   }
-
-  ctx.restore();
 }
 
 /**

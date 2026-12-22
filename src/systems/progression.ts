@@ -2,8 +2,9 @@ import { getPartyPassiveTotals } from '../data/companions';
 import { getGearEffectiveStats } from '../data/equipment';
 import { getMartialSoulById } from '../data/martialSouls';
 import { getSoulBoneById, SOUL_BONES } from '../data/soulBones';
+import { rollSoulExclusiveRingSkill } from '../data/soulExclusiveSkills';
 import { getSoulSkillById } from '../data/soulSkills';
-import { transformSkillForPlayer } from './soulLinkage';
+import { evaluateRingLinkage } from './soulLinkage';
 import {
   AllocatedStats,
   PendingRingDrop,
@@ -500,15 +501,17 @@ export function buildPendingRingDrop(
     targetSoulSlot === 2 && player.secondarySoulId
       ? player.secondarySoulId
       : player.martialSoulId;
-  const virtualPlayer: PlayerState = {
-    ...player,
-    martialSoulId: targetSoulId,
-    secondarySoulId: null,
-  };
-  const { skill: transformedSkill, evalResult } = transformSkillForPlayer(
-    virtualPlayer,
+  const evalResult = evaluateRingLinkage(targetSoulId, null, baseSkill, beast.id);
+  const existingRings =
+    targetSoulSlot === 2 ? player.secondaryRings ?? [] : player.rings;
+  const learnedTags = existingRings
+    .map((r) => r.skill.linkageTag ?? '')
+    .filter(Boolean);
+  const rolledSkill = rollSoulExclusiveRingSkill(
+    targetSoulId,
+    beast,
     baseSkill,
-    beast.id
+    learnedTags
   );
   const affinityMatched = evalResult.tier !== 'fusion';
   // Secondary martial soul inherits body capacity based on current player level!
@@ -521,18 +524,26 @@ export function buildPendingRingDrop(
   const yearScale = 1 + Math.min(0.85, Math.log10(Math.max(10, years)) * 0.16);
 
   const scaledSkill: SoulSkill = {
-    ...transformedSkill,
+    ...rolledSkill,
+    mpCost: Math.max(
+      8,
+      Math.round(rolledSkill.mpCost * (1 - evalResult.mpDiscount))
+    ),
     powerMultiplier:
-      Math.round(
-        transformedSkill.powerMultiplier * yearScale * evalResult.powerMult * 100
-      ) / 100,
+      rolledSkill.target === 'self'
+        ? 0
+        : Math.round(
+            rolledSkill.powerMultiplier * yearScale * evalResult.powerMult * 100
+          ) / 100,
     effectValue:
       Math.round(
-        transformedSkill.effectValue * (1 + (yearScale - 1) * 0.45) * 100
+        rolledSkill.effectValue * (1 + (yearScale - 1) * 0.45) * 100
       ) / 100,
     effectChance: Math.min(
       1,
-      Math.round((transformedSkill.effectChance + evalResult.bonusEffectChance) * 100) / 100
+      Math.round(
+        (rolledSkill.effectChance + evalResult.bonusEffectChance) * 100
+      ) / 100
     ),
   };
 

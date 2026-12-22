@@ -55,6 +55,7 @@ export interface BattleVfxAnim {
   target: 'enemy' | 'player';
   color: string;
   isBurst: boolean;
+  isAoe?: boolean;
   elapsed: number;
   duration: number;
 }
@@ -161,6 +162,7 @@ export function createBattleBeast(
     isElite: Boolean(isElite && !def.isBoss && !def.isHuman),
     lunge: 0,
     flashTimer: 0,
+    deathFade: 1,
   };
 }
 
@@ -1172,13 +1174,17 @@ export function performPlayerSkill(
     };
   }
 
+  const skillIsAoeAnim = Boolean(
+    skill.target !== 'self' && (skill.isAoe || isResonanceBurst) && getAliveEnemies(battle).length > 1
+  );
   battle.vfxAnims.push({
     vfxType: skill.vfxType,
     target: skill.target === 'self' ? 'player' : 'enemy',
     color: VFX_COLOR_MAP[skill.vfxType] ?? accentCol,
     isBurst: isResonanceBurst,
+    isAoe: skillIsAoeAnim,
     elapsed: 0,
-    duration: isResonanceBurst ? 0.88 : 0.65,
+    duration: isResonanceBurst ? 0.96 : 0.72,
   });
   if (isResonanceBurst) {
     battle.vfxAnims.push({
@@ -1186,8 +1192,9 @@ export function performPlayerSkill(
       target: skill.target === 'self' ? 'player' : 'enemy',
       color: '#fde047',
       isBurst: true,
+      isAoe: skillIsAoeAnim,
       elapsed: 0,
-      duration: 0.85,
+      duration: 0.92,
     });
   }
 
@@ -1514,8 +1521,9 @@ export function performHiddenWeapon(
     target: 'enemy',
     color: def.accentColor,
     isBurst: def.rank === '绝世神兵' || def.rank === '天器',
+    isAoe: Boolean(def.isAoe && hwTargets.length > 1),
     elapsed: 0,
-    duration: 0.72,
+    duration: 0.82,
   });
   spawnVfxParticles(battle, def.vfxType, 236, 108);
   addFloating(
@@ -1858,21 +1866,24 @@ export function performFusionSkill(
     duration: 1.45,
   };
 
+  const fusionIsAoe = getAliveEnemies(battle).length > 1;
   battle.vfxAnims.push({
     vfxType: def.vfxPrimary,
     target: 'enemy',
     color: def.accentColor,
     isBurst: true,
+    isAoe: fusionIsAoe,
     elapsed: 0,
-    duration: 0.95,
+    duration: 1.0,
   });
   battle.vfxAnims.push({
     vfxType: def.vfxSecondary,
     target: 'enemy',
     color: '#fde047',
     isBurst: true,
+    isAoe: fusionIsAoe,
     elapsed: 0,
-    duration: 1.05,
+    duration: 1.1,
   });
   spawnVfxParticles(battle, def.vfxPrimary, 236, 108);
   spawnVfxParticles(battle, 'light', 236, 108);

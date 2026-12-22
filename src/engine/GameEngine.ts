@@ -195,6 +195,7 @@ export class GameEngine {
   private dpadDir: Direction | null = null;
   private autoPath: GridPoint[] = [];
   private pendingArrivalInteract: { x: number; y: number } | null = null;
+  private battleFinishTimer: number | null = null;
   private hoverTile: { x: number; y: number } | null = null;
   private hoverEntityLabel: string | null = null;
   private minimapRect: { x: number; y: number; w: number; h: number } | null = null;
@@ -235,6 +236,7 @@ export class GameEngine {
   }
 
   public startNewGame(name: string, avatarId: AvatarId = 'swordsman'): void {
+    this.clearBattleFinishTimer();
     sfx.playUiClick();
     clearSave();
     this.player = createInitialPlayer(name, avatarId);
@@ -490,6 +492,7 @@ export class GameEngine {
   public confirmBattlePrep(withSquad: boolean): void {
     const prep = this.pendingBattlePrep;
     if (!prep) return;
+    this.clearBattleFinishTimer();
     this.pendingBattlePrep = null;
     sfx.playEncounter();
     this.dialogue = null;
@@ -635,6 +638,7 @@ export class GameEngine {
   }
 
   public startTournamentMatch(matchId: string): void {
+    this.clearBattleFinishTimer();
     const match = getTournamentMatchById(matchId);
     if (!match) return;
     if (match.requireMatchId && !this.player.tournamentWins.includes(match.requireMatchId)) {
@@ -1268,6 +1272,9 @@ export class GameEngine {
     for (const e of b.enemies) {
       if ((e.lunge ?? 0) > 0) e.lunge = Math.max(0, (e.lunge ?? 0) - 90 * dt);
       if ((e.flashTimer ?? 0) > 0) e.flashTimer = Math.max(0, (e.flashTimer ?? 0) - dt);
+      if (e.hp <= 0 && (e.deathFade ?? 1) > 0) {
+        e.deathFade = Math.max(0, (e.deathFade ?? 1) - dt * 1.45);
+      }
     }
   }
 
@@ -2194,6 +2201,7 @@ export class GameEngine {
   }
 
   private startBattle(roaming: RoamingBeast): void {
+    this.clearBattleFinishTimer();
     if (this.shouldPromptPartyForBattle(roaming.beastId, roaming.isBoss)) {
       const def = getSoulBeastById(roaming.beastId);
       this.pendingBattlePrep = {
@@ -2391,6 +2399,7 @@ export class GameEngine {
       return;
     }
     if (res.captured && this.battle.capturedPet) {
+      this.clearBattleFinishTimer();
       sfx.playRingAbsorb();
       // Mark roaming beast respawning and finish battle
       const list = this.roamingBeasts[this.player.mapId];
@@ -2418,6 +2427,7 @@ export class GameEngine {
     if (!this.battle || this.battle.turn !== 'player') return;
     const ok = attemptFlee(this.player, this.battle);
     if (ok) {
+      this.clearBattleFinishTimer();
       sfx.playUiClick();
       this.battle = null;
       this.mode = 'explore';
@@ -2430,12 +2440,32 @@ export class GameEngine {
     this.afterPlayerAction();
   }
 
+  private clearBattleFinishTimer(): void {
+    if (this.battleFinishTimer !== null) {
+      window.clearTimeout(this.battleFinishTimer);
+      this.battleFinishTimer = null;
+    }
+  }
+
+  private scheduleBattleFinish(activeBattle: BattleState, result: 'win' | 'lose'): void {
+    if (this.battle !== activeBattle || this.battleFinishTimer !== null) return;
+    activeBattle.turn = 'over';
+    this.onUiUpdate();
+    const delayMs = activeBattle.cutIn ? 1350 : 920;
+    this.battleFinishTimer = window.setTimeout(() => {
+      this.battleFinishTimer = null;
+      if (this.battle !== activeBattle || this.mode !== 'battle') return;
+      if (result === 'win') this.handleBattleVictory();
+      else this.handleBattleDefeat();
+    }, delayMs);
+  }
+
   private afterPlayerAction(): void {
     const activeBattle = this.battle;
     if (!activeBattle) return;
 
     if (activeBattle.outcome === 'win') {
-      this.handleBattleVictory();
+      this.scheduleBattleFinish(activeBattle, 'win');
       return;
     }
 
@@ -2452,11 +2482,11 @@ export class GameEngine {
       performEnemyTurn(this.player, activeBattle);
       const outcome = this.battle?.outcome;
       if (outcome === 'win') {
-        this.handleBattleVictory();
+        this.scheduleBattleFinish(activeBattle, 'win');
         return;
       }
       if (outcome === 'lose') {
-        this.handleBattleDefeat();
+        this.scheduleBattleFinish(activeBattle, 'lose');
         return;
       }
       sfx.playHit();
@@ -2476,7 +2506,7 @@ export class GameEngine {
       else if (res === 'basic') sfx.playHit();
 
       if (this.battle?.outcome === 'win') {
-        this.handleBattleVictory();
+        this.scheduleBattleFinish(activeBattle, 'win');
         return;
       }
       this.onUiUpdate();
@@ -3637,28 +3667,29 @@ export class GameEngine {
 
     const focused = getFocusedEnemy(b);
     const hasParty = b.companions.length > 0;
-    const basePx = hasParty ? 516 : 538;
-    const basePy = hasParty ? 512 : 508;
+    const basePx = hasParty ? 512 : 532;
+    const basePy = hasParty ? 500 : 496;
     const playerX = Math.round(basePx - b.playerLunge * 1.65);
     const playerGroundY = Math.round(basePy - b.playerLunge * 0.9);
 
     const enemyCount = Math.max(1, b.enemies.length);
     const enemySlots =
       enemyCount === 1
-        ? [{ cx: 235, gy: 352, scale: 0.9 }]
+        ? [{ cx: 235, gy: 344, scale: 0.92 }]
         : enemyCount === 2
           ? [
-              { cx: 168, gy: 374, scale: 0.82 },
-              { cx: 294, gy: 316, scale: 0.76 },
+              { cx: 168, gy: 364, scale: 0.84 },
+              { cx: 294, gy: 312, scale: 0.78 },
             ]
           : [
-              { cx: 122, gy: 386, scale: 0.76 },
-              { cx: 230, gy: 338, scale: 0.72 },
-              { cx: 334, gy: 292, scale: 0.68 },
+              { cx: 124, gy: 376, scale: 0.78 },
+              { cx: 230, gy: 332, scale: 0.74 },
+              { cx: 334, gy: 288, scale: 0.7 },
             ];
     const focusedSlot = enemySlots[b.targetEnemyIndex] ?? enemySlots[0];
     const focusedEx = Math.round(focusedSlot.cx + (focused.lunge ?? 0) * 1.6);
     const focusedEgy = Math.round(focusedSlot.gy + (focused.lunge ?? 0) * 0.9);
+    const allEnemyPositions: Array<{ x: number; y: number }> = [];
 
     // Classic MHXY underfoot shadowed nameplate helper
     const drawMhxyNameplate = (cx: number, y: number, text: string, color: string) => {
@@ -3705,18 +3736,24 @@ export class GameEngine {
       .sort((a, c) => a.slot.gy - c.slot.gy);
 
     for (const { enemy, idx, slot } of renderEntries) {
-      if (enemy.hp <= 0) continue;
+      const fadeAlpha = enemy.hp > 0 ? 1 : Math.max(0, enemy.deathFade ?? 0);
+      if (fadeAlpha <= 0) continue;
+      const isDying = enemy.hp <= 0;
       const ex = Math.round(slot.cx + (enemy.lunge ?? 0) * 1.6);
-      const egy = Math.round(slot.gy + (enemy.lunge ?? 0) * 0.9);
-      const isFocused = idx === b.targetEnemyIndex;
-      const isTele = isEnemyUnitTelegraphing(enemy);
-      const isVuln = enemy.statuses.some((st) => st.type === 'vulnerable' && st.turns > 0);
+      const egy = Math.round(slot.gy + (enemy.lunge ?? 0) * 0.9 - (isDying ? (1 - fadeAlpha) * 26 : 0));
+      allEnemyPositions.push({ x: ex, y: egy - Math.round(72 * slot.scale) });
+      const isFocused = !isDying && idx === b.targetEnemyIndex;
+      const isTele = !isDying && isEnemyUnitTelegraphing(enemy);
+      const isVuln = !isDying && enemy.statuses.some((st) => st.type === 'vulnerable' && st.turns > 0);
       const eRingHex = getRingHexColor(enemy.color);
+
+      ctx.save();
+      ctx.globalAlpha = fadeAlpha;
 
       // Enemy shadow
       ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
       ctx.beginPath();
-      ctx.ellipse(ex, egy, Math.round(68 * slot.scale), Math.round(15 * slot.scale), 0, 0, Math.PI * 2);
+      ctx.ellipse(ex, egy + (isDying ? (1 - fadeAlpha) * 26 : 0), Math.round(52 * slot.scale), Math.round(12 * slot.scale), 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Focused golden ground ring
@@ -3726,9 +3763,9 @@ export class GameEngine {
         ctx.strokeStyle = '#fde047';
         ctx.shadowColor = '#facc15';
         ctx.shadowBlur = 12;
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.ellipse(ex, egy, Math.round(72 * slot.scale * fPulse), Math.round(17 * slot.scale * fPulse), 0, 0, Math.PI * 2);
+        ctx.ellipse(ex, egy, Math.round(56 * slot.scale * fPulse), Math.round(13 * slot.scale * fPulse), 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -3739,28 +3776,28 @@ export class GameEngine {
         ctx.strokeStyle = '#e879f9';
         ctx.shadowColor = '#f0abfc';
         ctx.shadowBlur = 16;
-        ctx.lineWidth = 3;
-        ctx.globalAlpha = 0.72 + Math.sin(this.animTime * 9) * 0.25;
+        ctx.lineWidth = 2.8;
+        ctx.globalAlpha = fadeAlpha * (0.72 + Math.sin(this.animTime * 9) * 0.25);
         ctx.beginPath();
-        ctx.ellipse(ex, egy, Math.round(80 * slot.scale), Math.round(20 * slot.scale), 0, 0, Math.PI * 2);
+        ctx.ellipse(ex, egy, Math.round(62 * slot.scale), Math.round(16 * slot.scale), 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
       // Enemy Soul Rings
       if (enemy.def.isHuman && enemy.def.fixedRings) {
-        const rStep = enemy.def.fixedRings.length > 5 ? 12 : 17;
+        const rStep = enemy.def.fixedRings.length > 5 ? 10 : 14;
         enemy.def.fixedRings.forEach((ringColor, rIdx) => {
-          const orbitY = egy - 36 - rIdx * rStep * slot.scale + Math.sin(this.animTime * 4 + rIdx + idx) * 3;
+          const orbitY = egy - 28 - rIdx * rStep * slot.scale + Math.sin(this.animTime * 4 + rIdx + idx) * 2.5;
           const hex = getRingHexColor(ringColor);
           ctx.save();
           ctx.strokeStyle = hex;
           ctx.shadowColor = hex;
           ctx.shadowBlur = 10;
-          ctx.lineWidth = 2.8;
-          ctx.globalAlpha = 0.85;
+          ctx.lineWidth = 2.4;
+          ctx.globalAlpha = fadeAlpha * 0.85;
           ctx.beginPath();
-          ctx.ellipse(ex, orbitY, Math.round(62 * slot.scale), Math.round(13 * slot.scale), 0, 0, Math.PI * 2);
+          ctx.ellipse(ex, orbitY, Math.round(50 * slot.scale), Math.round(11 * slot.scale), 0, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         });
@@ -3769,24 +3806,24 @@ export class GameEngine {
         ctx.strokeStyle = eRingHex;
         ctx.shadowColor = eRingHex;
         ctx.shadowBlur = 12;
-        ctx.lineWidth = 3;
-        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = 2.6;
+        ctx.globalAlpha = fadeAlpha * 0.72;
         ctx.beginPath();
-        ctx.ellipse(ex, egy - 12, Math.round(74 * slot.scale), Math.round(15 * slot.scale), 0, 0, Math.PI * 2);
+        ctx.ellipse(ex, egy - 10, Math.round(58 * slot.scale), Math.round(13 * slot.scale), 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
       const beastBob = enemy.def.isHuman
-        ? Math.sin(this.animTime * 2.4 + 1 + idx) * 2.2
-        : Math.sin(this.animTime * 3.2 + idx * 1.1) * 3;
+        ? Math.sin(this.animTime * 2.4 + 1 + idx) * 2
+        : Math.sin(this.animTime * 3.2 + idx * 1.1) * 2.8;
       const eFlash = enemy.flashTimer ?? (isFocused ? b.enemyFlashTimer : 0);
-      let topY = egy - Math.round(165 * slot.scale);
-      let hitW = Math.round(130 * slot.scale);
-      let hitH = Math.round(160 * slot.scale);
+      let topY = egy - Math.round(138 * slot.scale);
+      let hitW = Math.round(108 * slot.scale);
+      let hitH = Math.round(136 * slot.scale);
       ctx.save();
       if (eFlash > 0 && Math.floor(eFlash * 25) % 2 === 1) {
-        ctx.globalAlpha = 0.45;
+        ctx.globalAlpha = fadeAlpha * 0.45;
       }
       const enemyImg = enemy.def.isHuman
         ? getNpcSpriteImage(enemy.def.spriteId)
@@ -3794,19 +3831,19 @@ export class GameEngine {
       ctx.translate(ex, 0);
       ctx.scale(-1, 1); // Face bottom-right toward player formation
       if (enemyImg) {
-        const maxW = Math.round((enemy.def.isHuman ? 176 : enemy.def.isBoss ? 240 : 212) * slot.scale);
-        const maxH = Math.round((enemy.def.isHuman ? 210 : enemy.def.isBoss ? 204 : 184) * slot.scale);
+        const maxW = Math.round((enemy.def.isHuman ? 138 : enemy.def.isBoss ? 188 : 166) * slot.scale);
+        const maxH = Math.round((enemy.def.isHuman ? 164 : enemy.def.isBoss ? 160 : 144) * slot.scale);
         const { dw, dh } = this.fitImageBox(enemyImg, maxW, maxH);
         if (enemy.def.spriteId === 'beast_vine') {
           ctx.filter = 'hue-rotate(-32deg) brightness(0.95)';
         }
         ctx.drawImage(enemyImg, Math.round(-dw / 2), Math.round(egy - dh + 4 + beastBob), dw, dh);
         topY = egy - dh;
-        hitW = Math.max(88, dw);
-        hitH = Math.max(108, dh);
+        hitW = Math.max(76, dw);
+        hitH = Math.max(94, dh);
       } else {
-        const beastW = Math.round((enemy.def.isHuman ? 124 : enemy.def.isBoss ? 152 : 136) * slot.scale);
-        const beastH = Math.round((enemy.def.isHuman ? 156 : enemy.def.isBoss ? 146 : 128) * slot.scale);
+        const beastW = Math.round((enemy.def.isHuman ? 98 : enemy.def.isBoss ? 122 : 108) * slot.scale);
+        const beastH = Math.round((enemy.def.isHuman ? 124 : enemy.def.isBoss ? 116 : 104) * slot.scale);
         const eSprite = getBattleOpponentSprite(enemy.def.spriteId, enemy.def.isHuman);
         ctx.drawImage(eSprite, Math.round(-beastW / 2), Math.round(egy - beastH + 4 + beastBob), beastW, beastH);
         topY = egy - beastH;
@@ -3814,6 +3851,21 @@ export class GameEngine {
         hitH = beastH;
       }
       ctx.restore();
+
+      // Rising golden dissolve sparkles when defeated
+      if (isDying) {
+        ctx.fillStyle = '#fde047';
+        for (let sp = 0; sp < 6; sp++) {
+          const sx = ex + Math.sin(fadeAlpha * 9 + sp * 1.4) * 34;
+          const sy = egy - 12 - (1 - fadeAlpha) * (60 + sp * 16);
+          ctx.beginPath();
+          ctx.arc(sx, sy, 2.2 * fadeAlpha, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      if (isDying) continue;
 
       this.enemyClickRects.push({
         index: idx,
@@ -3879,8 +3931,8 @@ export class GameEngine {
     const activeRings = getActiveRings(this.player);
     const soul = getMartialSoulById(activeSoulId);
     const compSlots = [
-      { cx: 406, groundY: 562, maxW: 128, maxH: 150 }, // front-left (drawn last)
-      { cx: 616, groundY: 454, maxW: 128, maxH: 150 }, // rear-right (drawn behind hero)
+      { cx: 418, groundY: 546, maxW: 100, maxH: 118 }, // front-left (drawn last)
+      { cx: 602, groundY: 454, maxW: 100, maxH: 118 }, // rear-right (drawn behind hero)
     ];
 
     type AllyDrawItem = { sortY: number; draw: () => void };
@@ -3918,7 +3970,7 @@ export class GameEngine {
           ctx.save();
           ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
           ctx.beginPath();
-          ctx.ellipse(cx, gy, 44, 11, 0, 0, Math.PI * 2);
+          ctx.ellipse(cx, gy, 34, 9, 0, 0, Math.PI * 2);
           ctx.fill();
           if (!alive) ctx.globalAlpha = 0.35;
           else if (comp.flashTimer > 0 && Math.floor(comp.flashTimer * 25) % 2 === 1) ctx.globalAlpha = 0.48;
@@ -3948,7 +4000,7 @@ export class GameEngine {
       draw: () => {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
         ctx.beginPath();
-        ctx.ellipse(playerX, playerGroundY, 58, 14, 0, 0, Math.PI * 2);
+        ctx.ellipse(playerX, playerGroundY, 44, 11, 0, 0, Math.PI * 2);
         ctx.fill();
 
         const hasPossess = b.playerStatuses.some((s) => s.type === 'possess');
@@ -3958,10 +4010,10 @@ export class GameEngine {
           ctx.strokeStyle = soul.color;
           ctx.shadowColor = soul.color;
           ctx.shadowBlur = 18;
-          ctx.lineWidth = 3.2;
+          ctx.lineWidth = 3;
           ctx.globalAlpha = 0.72 + Math.sin(this.animTime * 8) * 0.22;
           ctx.beginPath();
-          ctx.ellipse(playerX, playerGroundY - 96, 74, 102, 0, 0, Math.PI * 2);
+          ctx.ellipse(playerX, playerGroundY - 76, 58, 82, 0, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
@@ -3970,10 +4022,10 @@ export class GameEngine {
           ctx.strokeStyle = '#38bdf8';
           ctx.shadowColor = '#38bdf8';
           ctx.shadowBlur = 14;
-          ctx.lineWidth = 3.5;
+          ctx.lineWidth = 3.2;
           ctx.globalAlpha = 0.8;
           ctx.beginPath();
-          ctx.ellipse(playerX, playerGroundY - 92, 66, 94, 0, 0, Math.PI * 2);
+          ctx.ellipse(playerX, playerGroundY - 72, 52, 76, 0, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
@@ -3983,56 +4035,79 @@ export class GameEngine {
             1,
             Math.max(b.activeRingTimer / 1.05, b.playerLunge / 22)
           );
+          const soulX = playerX + 46;
+          const soulY = playerGroundY - 156;
+          // Glowing Martial Soul summoning energy stream linking hero -> floating martial soul
+          ctx.save();
+          const linkCol = soul?.color ?? '#fde047';
+          const beamG = ctx.createLinearGradient(playerX, playerGroundY - 56, soulX, soulY);
+          beamG.addColorStop(0, `${linkCol}00`);
+          beamG.addColorStop(0.5, `${linkCol}${surge > 0.2 ? '88' : '44'}`);
+          beamG.addColorStop(1, `${linkCol}99`);
+          ctx.strokeStyle = beamG;
+          ctx.lineWidth = 3 + surge * 5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(playerX, playerGroundY - 56);
+          ctx.quadraticCurveTo(
+            playerX + 12 + Math.sin(this.animTime * 4) * 8,
+            playerGroundY - 108,
+            soulX,
+            soulY
+          );
+          ctx.stroke();
+          ctx.restore();
+
           drawMartialSoulManifest(
             ctx,
             activeSoulId,
-            playerX + 58,
-            playerGroundY - 196,
+            soulX,
+            soulY,
             this.animTime,
             hasPossess,
-            1.9,
+            1.82,
             surge
           );
           if (dormantSoulId) {
             drawMartialSoulManifest(
               ctx,
               dormantSoulId,
-              playerX - 60,
-              playerGroundY - 190,
+              playerX - 48,
+              playerGroundY - 152,
               this.animTime + 1.2,
               hasPossess,
-              1.48,
+              1.4,
               surge * 0.45
             );
           }
         }
 
         // Player luminous Soul Rings (adaptive spacing for 1~9 rings!)
-        const ringStep = activeRings.length > 5 ? 12 : 18;
+        const ringStep = activeRings.length > 5 ? 10 : 14;
         activeRings.forEach((ring, idx) => {
           const isFlashing =
             b.activeRingTimer > 0 &&
             (b.activeRingIndex === ring.ringIndex || b.activeRingFlash === ring.color);
-          const lift = isFlashing ? Math.sin(Math.min(1, 1 - b.activeRingTimer / 1.05) * Math.PI) * 44 : 0;
-          const orbitY = playerGroundY - 34 - idx * ringStep - lift + Math.sin(this.animTime * 4 + idx) * 3;
+          const lift = isFlashing ? Math.sin(Math.min(1, 1 - b.activeRingTimer / 1.05) * Math.PI) * 36 : 0;
+          const orbitY = playerGroundY - 26 - idx * ringStep - lift + Math.sin(this.animTime * 4 + idx) * 2.6;
           const hex = getRingHexColor(ring.color);
           ctx.save();
           if (isFlashing && b.activeRingIndex === ring.ringIndex) {
-            const pillarG = ctx.createLinearGradient(playerX - 78, 0, playerX + 78, 0);
+            const pillarG = ctx.createLinearGradient(playerX - 66, 0, playerX + 66, 0);
             pillarG.addColorStop(0, 'rgba(255,255,255,0)');
             pillarG.addColorStop(0.5, hex);
             pillarG.addColorStop(1, 'rgba(255,255,255,0)');
             ctx.globalAlpha = Math.min(0.45, b.activeRingTimer * 0.55);
             ctx.fillStyle = pillarG;
-            ctx.fillRect(playerX - 78, 0, 156, playerGroundY + 12);
+            ctx.fillRect(playerX - 66, 0, 132, playerGroundY + 12);
           }
           ctx.strokeStyle = hex;
           ctx.shadowColor = hex;
           ctx.shadowBlur = isFlashing ? 24 : 10;
-          ctx.lineWidth = isFlashing ? 6.5 : 3;
+          ctx.lineWidth = isFlashing ? 5.5 : 2.6;
           ctx.globalAlpha = isFlashing ? 1 : 0.88;
           ctx.beginPath();
-          ctx.ellipse(playerX, orbitY, isFlashing ? 92 : 68, isFlashing ? 22 : 14, 0, 0, Math.PI * 2);
+          ctx.ellipse(playerX, orbitY, isFlashing ? 74 : 54, isFlashing ? 18 : 11, 0, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         });
@@ -4041,11 +4116,11 @@ export class GameEngine {
         if (b.playerFlashTimer > 0 && Math.floor(b.playerFlashTimer * 25) % 2 === 1) {
           ctx.globalAlpha = 0.48;
         }
-        const bob = Math.sin(this.animTime * 2.4) * 2.4;
+        const bob = Math.sin(this.animTime * 2.4) * 2;
         const heroImg = getHeroSpriteImage(this.player.avatarId);
-        let hTop = playerGroundY - 190;
+        let hTop = playerGroundY - 146;
         if (heroImg) {
-          const { dw, dh } = this.fitImageBox(heroImg, 166, 196);
+          const { dw, dh } = this.fitImageBox(heroImg, 126, 150);
           ctx.save();
           ctx.translate(playerX, 0);
           ctx.scale(-1, 1); // Face top-left toward enemies
@@ -4057,9 +4132,9 @@ export class GameEngine {
           ctx.save();
           ctx.translate(playerX, 0);
           ctx.scale(-1, 1);
-          ctx.drawImage(pSprite, -64, playerGroundY - 160 + bob, 128, 160);
+          ctx.drawImage(pSprite, -49, playerGroundY - 124 + bob, 98, 124);
           ctx.restore();
-          hTop = playerGroundY - 160;
+          hTop = playerGroundY - 124;
         }
         ctx.restore();
 
@@ -4347,9 +4422,9 @@ export class GameEngine {
       }
     }
 
-    // Bespoke 9-type Skill VFX animations along true diagonal vector
+    // Bespoke 9-type Skill VFX animations along true diagonal vector (and multi-target AOE!)
     for (const anim of b.vfxAnims) {
-      renderBattleVfxAnim(ctx, anim, playerPos, enemyPos);
+      renderBattleVfxAnim(ctx, anim, playerPos, enemyPos, allEnemyPositions);
     }
 
     // Floating Damage Numbers (companion-anchored + anti-overlap vertical staggering!)
