@@ -6,6 +6,7 @@ import {
   resolveActiveFusionSkill,
 } from '../data/companions';
 import { DOMAINS, getDomainById } from '../data/domains';
+import { getRaidDungeonById, isRaidUnlocked, RAID_DUNGEONS } from '../data/dungeons';
 import {
   getGodTrialStagesByPath,
   HELL_ROAD_STAGES,
@@ -47,6 +48,7 @@ import {
 import {
   canUseFusionSkill,
   getFocusedEnemy,
+  getRaidEscortReduction,
   isEnemyTelegraphingHeavy,
 } from '../systems/battle';
 import {
@@ -91,7 +93,7 @@ export class UIManager {
   private petsForgeTab: 'pets' | 'forge' | 'weapons' = 'pets';
   private arenaTab: 'ladder' | 'tournament' = 'ladder';
   private questTab: 'story' | 'bounty' | 'bestiary' = 'story';
-  private towerTab: 'tower' | 'hell' | 'god' = 'tower';
+  private towerTab: 'tower' | 'raid' | 'hell' | 'god' = 'tower';
   private godPath: GodhoodPath = 'sea_god';
   private shopQty: 1 | 5 | 10 = 1;
   private lastMode = '';
@@ -109,7 +111,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">14.0 · 封神奇遇</span>
+              <span class="brand-sub">15.0 · 秘境团本</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -1575,11 +1577,13 @@ export class UIManager {
       const activeGodPath: GodhoodPath = p.godhoodPath ?? this.godPath;
       const godStage = p.godhoodPath === activeGodPath ? (p.godTrialStage ?? 0) : 0;
 
+      const clearedRaids = RAID_DUNGEONS.filter((r) => (p.raidClears?.[r.id] ?? 0) > 0).length;
       const tTabs = `
         <div class="tab-bar">
           <button class="tab-btn ${this.towerTab === 'tower' ? 'active' : ''}" data-ttab="tower">🗼 试炼塔 (${p.towerFloor}/20)</button>
-          <button class="tab-btn ${this.towerTab === 'hell' ? 'active' : ''}" data-ttab="hell">🩸 杀戮地狱路 (${hellCleared}/3)</button>
-          <button class="tab-btn ${this.towerTab === 'god' ? 'active' : ''}" data-ttab="god">👑 百级成神考 (${p.godRingUnlocked ? '已成神' : `${godStage}/3`})</button>
+          <button class="tab-btn ${this.towerTab === 'raid' ? 'active' : ''}" data-ttab="raid">🔥 秘境 (${clearedRaids}/5)</button>
+          <button class="tab-btn ${this.towerTab === 'hell' ? 'active' : ''}" data-ttab="hell">🩸 地狱路 (${hellCleared}/3)</button>
+          <button class="tab-btn ${this.towerTab === 'god' ? 'active' : ''}" data-ttab="god">👑 成神考</button>
         </div>
       `;
 
@@ -1613,6 +1617,51 @@ export class UIManager {
           ${clearedBtns ? `<div class="tower-replay-row">${clearedBtns}</div>` : ''}
         `;
         footerAction = `<button id="btn-go-tower" class="btn-primary">${p.towerFloor > 0 && p.towerFloor < 20 ? `⚡ 继续挑战第 ${nextFloorNum} 层` : `⚔ 挑战第 ${nextFloorNum} 层`}</button>`;
+      } else if (this.towerTab === 'raid') {
+        const rows = RAID_DUNGEONS.map((r) => {
+          const unlocked = isRaidUnlocked(p, r);
+          const clears = p.raidClears?.[r.id] ?? 0;
+          const tries = p.raidAttempts?.[r.id] ?? 0;
+          const bestPct = p.raidBestHpPct?.[r.id];
+          const recTxt =
+            clears > 0
+              ? `✓ 首通×${clears}`
+              : tries > 0 && bestPct !== undefined
+                ? `开荒${tries}次 · 最佳剩${bestPct}%`
+                : '未开荒';
+          const rewardParts = [`+${r.firstClear.coins}币`];
+          for (const it of r.firstClear.items) {
+            rewardParts.push(`${getItemById(it.id)?.name ?? it.id}×${it.count}`);
+          }
+          if (r.firstClear.boneId) {
+            rewardParts.push(getSoulBoneById(r.firstClear.boneId)?.name ?? '极品魂骨');
+          }
+          if (r.firstClear.hiddenWeapon) {
+            rewardParts.push(getHiddenWeaponById(r.firstClear.hiddenWeapon.id)?.name ?? '绝世暗器');
+          }
+          if (r.firstClear.permHp) rewardParts.push(`永久HP+${r.firstClear.permHp}`);
+          if (r.firstClear.permAtk) rewardParts.push(`永久攻+${r.firstClear.permAtk}`);
+          return `
+            <div class="bounty-row ${clears > 0 ? 'ready' : ''}">
+              <div class="bounty-main">
+                <div class="bounty-title">
+                  <span class="raid-diff-tag tier-${r.difficultyTier}">${r.difficultyLabel}</span>
+                  <strong>${r.name} · ${r.bossTitle}</strong>
+                  <span class="raid-record-pill ${clears > 0 ? 'cleared' : ''}">${recTxt}</span>
+                </div>
+                <div class="raid-mech-line">建议 Lv.${r.recommendedLevel}+ · ${r.mechanicsSummary.join(' · ')}</div>
+                <div class="bounty-reward">${clears > 0 ? `重刷：+${Math.round(r.firstClear.coins * 0.45)}币 · 神赐灵晶×${r.repeatCrystalCount ?? 1}` : `首通：${rewardParts.join(' · ')}`}</div>
+              </div>
+              <button class="btn-claim-bounty" data-raid-id="${r.id}" ${!unlocked ? 'disabled' : ''}>
+                ${!unlocked ? `需Lv${r.unlockLevel}` : clears > 0 ? '重刷' : '🔥 开荒'}
+              </button>
+            </div>
+          `;
+        }).join('');
+        tBody = `
+          <div class="qb-section-title" style="color:#fda4af;">高难秘境团本：多重机制（护卫减伤 / 逆鳞反伤盾 / 双王狂暴 / 三阶段 / 天劫限时），建议备足丹药暗器并召唤小队！</div>
+          <div class="bounty-list" style="max-height: 245px;">${rows}</div>
+        `;
       } else if (this.towerTab === 'hell') {
         const rows = HELL_ROAD_STAGES.map((st) => {
           const cleared = hellCleared >= st.stage;
@@ -1695,8 +1744,13 @@ export class UIManager {
 
       this.overlayEl.querySelectorAll('[data-ttab]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.towerTab = (btn as HTMLElement).dataset.ttab as 'tower' | 'hell' | 'god';
+          this.towerTab = (btn as HTMLElement).dataset.ttab as 'tower' | 'raid' | 'hell' | 'god';
           this.renderOverlay();
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-raid-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.startRaidDungeon((btn as HTMLElement).dataset.raidId!);
         });
       });
       this.overlayEl.querySelectorAll('[data-god-path]').forEach((btn) => {
@@ -2338,7 +2392,7 @@ export class UIManager {
         )
           .map((w) => {
             const cnt = this.engine.player.hiddenWeapons[w.id] ?? 0;
-            return `<button class="bat-item-btn bat-hw-btn" data-hw="${w.id}" style="border-color:${w.accentColor};color:${w.accentColor};" ${!isPlayerTurn ? 'disabled' : ''}>🎯 ${w.name}${w.isAoe ? ' [群体]' : ''}${telegraphing ? ' ⚡破招' : ''}（0MP · 破甲${Math.round(w.armorPen * 100)}%） ×${cnt}</button>`;
+            return `<button class="bat-item-btn bat-hw-btn" data-hw="${w.id}" style="border-color:${w.accentColor};color:${w.accentColor};" ${!isPlayerTurn ? 'disabled' : ''}>🎯 ${w.name}${w.isAoe ? ' [群体]' : ''}${telegraphing ? ' ⚡破招' : ''}${(focused.shield ?? 0) > 0 ? ' 🛡破盾' : ''}（0MP · 破甲${Math.round(w.armorPen * 100)}%） ×${cnt}</button>`;
           })
           .join('');
         popupHtml = `
@@ -2360,6 +2414,15 @@ export class UIManager {
         `;
       }
 
+      const raidDef = b.raidDungeonId ? getRaidDungeonById(b.raidDungeonId) : undefined;
+      const escRedPct = Math.round(getRaidEscortReduction(b, focused) * 100);
+      const raidHeadBadges = raidDef
+        ? `<span class="raid-hud-pill">🔥 秘境${raidDef.mechanics.enrageTurn ? ` ${b.roundNumber}/${raidDef.mechanics.enrageTurn}回` : ''}</span>${
+            escRedPct > 0 ? `<span class="raid-hud-pill warn">🛡护卫-${escRedPct}%</span>` : ''
+          }${
+            (focused.shield ?? 0) > 0 ? `<span class="raid-hud-pill shield">盾${focused.shield}</span>` : ''
+          }`
+        : '';
       const battleSpeed = this.engine.player.battleSpeed === 2 ? 2 : 1;
       this.overlayEl.innerHTML = `
         <div class="mh-cmd-rail mh-hud-interactive">
@@ -2376,7 +2439,7 @@ export class UIManager {
         </div>
         ${popupHtml}
         <div class="mh-log-box">
-          <div class="mh-log-head">战况实录${b.enemies.length > 1 ? ` · 集火：${this.escapeHtml(focused.def.name.split('·')[0])}` : ''}</div>
+          <div class="mh-log-head">战况实录${raidHeadBadges}${b.enemies.length > 1 ? ` · 集火：${this.escapeHtml(focused.def.name.split('·')[0])}` : ''}</div>
           ${b.logs
             .slice(-3)
             .map((l) => {

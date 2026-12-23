@@ -112,6 +112,9 @@ export function createInitialPlayer(
     godRingUnlocked: false,
     tournamentTrophyClaimed: false,
     encountersCompleted: 0,
+    raidClears: {},
+    raidAttempts: {},
+    raidBestHpPct: {},
   };
 }
 
@@ -219,6 +222,9 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
     tournamentTrophyClaimed: Boolean(parsed.tournamentTrophyClaimed),
     encountersCompleted:
       typeof parsed.encountersCompleted === 'number' ? parsed.encountersCompleted : 0,
+    raidClears: parsed.raidClears ? { ...parsed.raidClears } : {},
+    raidAttempts: parsed.raidAttempts ? { ...parsed.raidAttempts } : {},
+    raidBestHpPct: parsed.raidBestHpPct ? { ...parsed.raidBestHpPct } : {},
   };
   syncUnlockedCompanions(merged);
   syncUnlockedDomains(merged);

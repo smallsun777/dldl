@@ -5,6 +5,7 @@ import {
   syncUnlockedCompanions,
 } from '../data/companions';
 import { getDomainById, syncUnlockedDomains } from '../data/domains';
+import { getRaidDungeonById, isRaidUnlocked, RaidDungeonDef } from '../data/dungeons';
 import {
   EncounterChoiceDef,
   getEncounterById,
@@ -167,12 +168,13 @@ export interface DialoguePayload {
 }
 
 export interface PendingBattlePrep {
-  kind: 'roaming' | 'duel' | 'tower';
+  kind: 'roaming' | 'duel' | 'tower' | 'raid';
   roamingUid: string;
   beastId: string;
   level: number;
   years: number;
   towerFloor?: number;
+  raidDungeonId?: string;
   tournamentOpts?: {
     matchId: string;
     atkMult?: number;
@@ -643,6 +645,13 @@ export class GameEngine {
     if (!prep) return;
     this.clearBattleFinishTimer();
     this.pendingBattlePrep = null;
+    if (prep.kind === 'raid' && prep.raidDungeonId) {
+      const raid = getRaidDungeonById(prep.raidDungeonId);
+      if (raid) {
+        this.launchRaidBattle(raid, withSquad);
+        return;
+      }
+    }
     sfx.playEncounter();
     this.dialogue = null;
     const escorts = prep.tournamentOpts?.matchId
@@ -670,7 +679,7 @@ export class GameEngine {
     const prevKind = this.pendingBattlePrep?.kind;
     this.pendingBattlePrep = null;
     sfx.playUiClick();
-    this.mode = prevKind === 'tower' ? 'tower' : 'explore';
+    this.mode = prevKind === 'tower' || prevKind === 'raid' ? 'tower' : 'explore';
     this.onUiUpdate();
   }
 
@@ -1147,6 +1156,96 @@ export class GameEngine {
     this.showBanner(`⚡ 瞬移抵达【${map.name} · ${label}】！`);
     saveGame(this.player);
     this.onUiUpdate();
+  }
+
+  public startRaidDungeon(raidId: string): void {
+    const raid = getRaidDungeonById(raidId);
+    if (!raid) return;
+    if (!isRaidUnlocked(this.player, raid)) {
+      sfx.playFail();
+      this.showBanner(`需达到 Lv.${raid.unlockLevel} 后开启秘境【${raid.name}】！`);
+      return;
+    }
+    this.player.raidAttempts = this.player.raidAttempts ?? {};
+    this.player.raidAttempts[raid.id] = (this.player.raidAttempts[raid.id] ?? 0) + 1;
+    saveGame(this.player);
+
+    if (!this.player.partyEnabled && this.player.unlockedCompanions.length > 0) {
+      this.dialogue = null;
+      this.pendingBattlePrep = {
+        kind: 'raid',
+        roamingUid: raid.id,
+        beastId: raid.lead.beastId,
+        level: raid.lead.level,
+        years: raid.lead.years,
+        raidDungeonId: raid.id,
+        title: `🔥 ${raid.name} · ${raid.bossTitle}`,
+        subtitle: `${raid.difficultyLabel} · 建议 Lv.${raid.recommendedLevel}+（${raid.mechanicsSummary.join(' / ')}）`,
+      };
+      this.mode = 'battle_prep';
+      sfx.playUiClick();
+      this.onUiUpdate();
+      return;
+    }
+    this.launchRaidBattle(raid, this.player.partyEnabled);
+  }
+
+  private launchRaidBattle(raid: RaidDungeonDef, withSquad: boolean): void {
+    this.clearBattleFinishTimer();
+    this.dialogue = null;
+    const scaleRaidUnit = (unit: {
+      beastId: string;
+      level: number;
+      years: number;
+      hpMult: number;
+      atkMult: number;
+      defMult?: number;
+      telegraphName?: string;
+    }) => {
+      const inst = createBattleBeast(unit.beastId, unit.level, unit.years, false);
+      inst.maxHp = Math.round(inst.maxHp * unit.hpMult);
+      inst.hp = inst.maxHp;
+      inst.atk = Math.round(inst.atk * unit.atkMult);
+      if (unit.defMult) inst.defStat = Math.round(inst.defStat * unit.defMult);
+      if (unit.telegraphName) inst.telegraphSkillName = unit.telegraphName;
+      return inst;
+    };
+
+    const escorts = raid.escorts.map((u) => scaleRaidUnit(u));
+    const battle = createBattleState(
+      raid.id,
+      raid.lead.beastId,
+      raid.lead.level,
+      raid.lead.years,
+      undefined,
+      this.player,
+      withSquad,
+      undefined,
+      false,
+      escorts
+    );
+    // Apply hardcore Raid scaling to lead boss
+    battle.beast.maxHp = Math.round(battle.beast.maxHp * raid.lead.hpMult);
+    battle.beast.hp = battle.beast.maxHp;
+    battle.beast.atk = Math.round(battle.beast.atk * raid.lead.atkMult);
+    if (raid.lead.defMult) battle.beast.defStat = Math.round(battle.beast.defStat * raid.lead.defMult);
+    if (raid.lead.telegraphName) battle.beast.telegraphSkillName = raid.lead.telegraphName;
+    if (raid.mechanics.shieldPct) {
+      const initShield = Math.round(battle.beast.maxHp * raid.mechanics.shieldPct);
+      battle.beast.maxShield = initShield;
+      battle.beast.shield = initShield;
+    }
+    battle.raidDungeonId = raid.id;
+    battle.logs.push(
+      `🔥【高难秘境·${raid.name}】（${raid.difficultyLabel}）开启！机制：${raid.mechanicsSummary.join(' · ')}！`
+    );
+
+    this.battle = battle;
+    sfx.playEncounter();
+    this.mode = 'battle';
+    this.clearMovement();
+    this.onUiUpdate();
+    this.maybeTriggerAutoBattleTurn();
   }
 
   public startHellRoadStage(stageNum: number): void {
@@ -1680,10 +1779,11 @@ export class GameEngine {
       this.mode === 'battle'
         ? this.battle &&
           (this.battle.towerFloor ||
+            this.battle.raidDungeonId ||
             this.battle.hellRoadStage ||
             this.battle.godTrial ||
             this.battle.tournamentMatchId ||
-            this.battle.enemies.some((e) => e.def.isBoss || e.phase === 2))
+            this.battle.enemies.some((e) => e.def.isBoss || e.phase === 2 || e.phase === 3))
           ? 'boss'
           : 'battle'
         : this.mode === 'title'
@@ -3045,6 +3145,85 @@ export class GameEngine {
     const b = this.battle;
     if (!b) return;
 
+    // High-Difficulty Raid Dungeon Victory handling
+    if (b.raidDungeonId) {
+      const raid = getRaidDungeonById(b.raidDungeonId);
+      this.battle = null;
+      recalcStats(this.player, true);
+      if (raid) {
+        this.player.raidClears = this.player.raidClears ?? {};
+        this.player.raidBestHpPct = this.player.raidBestHpPct ?? {};
+        const prevClears = this.player.raidClears[raid.id] ?? 0;
+        const isFirst = prevClears === 0;
+        this.player.raidClears[raid.id] = prevClears + 1;
+        this.player.raidBestHpPct[raid.id] = 0;
+        const mult = isFirst ? 1 : 0.45;
+        const coins = Math.round(raid.firstClear.coins * mult);
+        const exp = Math.round(raid.firstClear.exp * mult);
+        this.player.coins += coins;
+        gainExp(this.player, exp);
+        const notes = [`经验 +${exp}`, `魂币 +${coins}`];
+        if (isFirst) {
+          for (const it of raid.firstClear.items) {
+            this.player.items[it.id] = (this.player.items[it.id] ?? 0) + it.count;
+            notes.push(`${getItemById(it.id)?.name ?? it.id}×${it.count}`);
+          }
+          if (raid.firstClear.hiddenWeapon) {
+            const hw = raid.firstClear.hiddenWeapon;
+            this.player.hiddenWeapons[hw.id] = (this.player.hiddenWeapons[hw.id] ?? 0) + hw.count;
+            notes.push(`${getHiddenWeaponById(hw.id)?.name ?? hw.id}×${hw.count}`);
+          }
+          if (raid.firstClear.boneId) {
+            if (!this.player.ownedBones.includes(raid.firstClear.boneId)) {
+              this.player.ownedBones.push(raid.firstClear.boneId);
+              notes.push(`🎁 极品魂骨！`);
+            } else {
+              if (raid.firstClear.fallbackMental) {
+                this.player.permBonusMental = (this.player.permBonusMental ?? 0) + raid.firstClear.fallbackMental;
+                notes.push(`永久精神力+${raid.firstClear.fallbackMental}`);
+              }
+              if (raid.firstClear.fallbackAtk) {
+                this.player.permBonusAtk = (this.player.permBonusAtk ?? 0) + raid.firstClear.fallbackAtk;
+                notes.push(`永久攻击+${raid.firstClear.fallbackAtk}`);
+              }
+              if (raid.firstClear.fallbackItem) {
+                const fi = raid.firstClear.fallbackItem;
+                this.player.items[fi.id] = (this.player.items[fi.id] ?? 0) + fi.count;
+                notes.push(`${getItemById(fi.id)?.name ?? fi.id}×${fi.count}`);
+              }
+            }
+          }
+          if (raid.firstClear.permHp) {
+            this.player.permBonusHp += raid.firstClear.permHp;
+            notes.push(`永久生命+${raid.firstClear.permHp}`);
+          }
+          if (raid.firstClear.permAtk) {
+            this.player.permBonusAtk += raid.firstClear.permAtk;
+            notes.push(`永久攻击+${raid.firstClear.permAtk}`);
+          }
+          if (raid.firstClear.permMental) {
+            this.player.permBonusMental = (this.player.permBonusMental ?? 0) + raid.firstClear.permMental;
+            notes.push(`永久精神力+${raid.firstClear.permMental}`);
+          }
+          recalcStats(this.player, true);
+        } else if (raid.repeatCrystalCount) {
+          this.player.items['ring_crystal'] =
+            (this.player.items['ring_crystal'] ?? 0) + raid.repeatCrystalCount;
+          notes.push(`神赐灵晶×${raid.repeatCrystalCount}`);
+        }
+        sfx.playFusionBurst();
+        this.mode = 'tower';
+        this.showBanner(
+          `🏆 ${isFirst ? '【首通荣耀】' : '【重刷成功】'}攻克秘境【${raid.name}】！${notes.join(' · ')}！`
+        );
+      } else {
+        this.mode = 'explore';
+      }
+      saveGame(this.player);
+      this.onUiUpdate();
+      return;
+    }
+
     // Slaughter City Hell Road Victory handling
     if (b.hellRoadStage) {
       const st = getHellRoadStage(b.hellRoadStage);
@@ -3489,15 +3668,37 @@ export class GameEngine {
   }
 
   private handleBattleDefeat(): void {
-    const isHuman = Boolean(this.battle?.beast.def.isHuman);
-    const isTower = Boolean(this.battle?.towerFloor);
+    const b = this.battle;
+    const isHuman = Boolean(b?.beast.def.isHuman);
+    const isTower = Boolean(b?.towerFloor);
+    const isEndgameTrial = Boolean(b?.hellRoadStage || b?.godTrial);
+    const raid = b?.raidDungeonId ? getRaidDungeonById(b.raidDungeonId) : undefined;
     sfx.playFail();
+    if (raid && b) {
+      const lead = b.enemies[0] ?? b.beast;
+      const pctLeft = Math.max(1, Math.round((Math.max(0, lead.hp) / Math.max(1, lead.maxHp)) * 100));
+      this.player.raidBestHpPct = this.player.raidBestHpPct ?? {};
+      const prevBest = this.player.raidBestHpPct[raid.id];
+      this.player.raidBestHpPct[raid.id] =
+        prevBest === undefined ? pctLeft : Math.min(prevBest, pctLeft);
+      const tries = this.player.raidAttempts?.[raid.id] ?? 1;
+      this.battle = null;
+      this.player.hp = this.player.maxHp;
+      this.player.mp = this.player.maxMp;
+      this.mode = 'tower';
+      this.showBanner(
+        `【开荒第 ${tries} 次惜败 · 首领剩 ${pctLeft}% 血】${raid.wipeHint}`
+      );
+      saveGame(this.player);
+      this.onUiUpdate();
+      return;
+    }
     this.battle = null;
     this.player.hp = this.player.maxHp;
     this.player.mp = this.player.maxMp;
-    if (isTower) {
+    if (isTower || isEndgameTrial) {
       this.mode = 'tower';
-      this.showBanner('试炼塔挑战惜败，状态已恢复，可强化装备或调整战宠后再试！');
+      this.showBanner('挑战惜败，状态已恢复，可强化装备、淬炼魂环或调整阵容后再战！');
     } else if (isHuman) {
       this.mode = 'explore';
       this.showBanner('切磋惜败！休整后恢复了全满状态。');
@@ -4139,6 +4340,10 @@ export class GameEngine {
   }
 
   private resolveBattleBgKey(b: BattleState): BattleBgKey {
+    if (b.raidDungeonId) {
+      const raid = getRaidDungeonById(b.raidDungeonId);
+      if (raid) return raid.bgKey;
+    }
     if (b.towerFloor) return 'bg_tower';
     if (b.beast.def.isHuman) return 'bg_arena';
     const zone = b.beast.def.zone;
@@ -4466,19 +4671,20 @@ export class GameEngine {
         ctx.restore();
       }
 
-      // Boss Phase 2 pulsing crimson-gold enrage ground aura (zero shadowBlur)
-      if (!isDying && enemy.phase === 2) {
-        const p2Pulse = 1 + Math.sin(this.animTime * 8) * 0.08;
+      // Boss Phase 2/3 or Enraged pulsing crimson-gold aura (zero shadowBlur)
+      if (!isDying && (enemy.phase === 2 || enemy.phase === 3 || enemy.enraged)) {
+        const isP3 = enemy.phase === 3 || Boolean(enemy.enraged);
+        const p2Pulse = 1 + Math.sin(this.animTime * (isP3 ? 11 : 8)) * 0.09;
         ctx.save();
-        ctx.strokeStyle = '#f43f5e';
+        ctx.strokeStyle = isP3 ? '#dc2626' : '#f43f5e';
         ctx.beginPath();
-        ctx.ellipse(ex, egy, Math.round(68 * slot.scale * p2Pulse), Math.round(18 * slot.scale * p2Pulse), 0, 0, Math.PI * 2);
-        ctx.globalAlpha = fadeAlpha * 0.34;
-        ctx.lineWidth = 9;
+        ctx.ellipse(ex, egy, Math.round((isP3 ? 74 : 68) * slot.scale * p2Pulse), Math.round(18 * slot.scale * p2Pulse), 0, 0, Math.PI * 2);
+        ctx.globalAlpha = fadeAlpha * (isP3 ? 0.45 : 0.34);
+        ctx.lineWidth = isP3 ? 11 : 9;
         ctx.stroke();
-        ctx.strokeStyle = '#fde047';
-        ctx.globalAlpha = fadeAlpha * 0.82;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = isP3 ? '#fb7185' : '#fde047';
+        ctx.globalAlpha = fadeAlpha * 0.85;
+        ctx.lineWidth = 2.2;
         ctx.stroke();
         ctx.restore();
       }
@@ -4576,19 +4782,34 @@ export class GameEngine {
         h: hitH + 46,
       });
 
-      // MHXY compact overhead red HP bar (for EVERY alive enemy, including 1v1)
+      // MHXY compact overhead shield bar (when boss has raid shield) + red HP bar
       const hpBarY = Math.max(122, topY - 10);
+      if ((enemy.shield ?? 0) > 0 && (enemy.maxShield ?? 0) > 0) {
+        const shRatio = Math.max(0, (enemy.shield ?? 0) / Math.max(1, enemy.maxShield ?? 1));
+        drawMhxyMiniBar(ex, hpBarY - 9, shRatio, '#38bdf8');
+        ctx.save();
+        ctx.font = 'bold 9px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#e0f2fe';
+        ctx.strokeStyle = 'rgba(10, 8, 16, 0.9)';
+        ctx.lineWidth = 2.2;
+        ctx.strokeText(`盾${enemy.shield}`, ex, hpBarY - 12);
+        ctx.fillText(`盾${enemy.shield}`, ex, hpBarY - 12);
+        ctx.restore();
+      }
       const hpRatio = Math.max(0, enemy.hp / Math.max(1, enemy.maxHp));
       drawMhxyMiniBar(ex, hpBarY, hpRatio, isTele ? '#f97316' : hpRatio > 0.35 ? '#ef4444' : '#b91c1c');
       this.drawStatusBadges(ctx, ex, hpBarY + 15, enemy.statuses);
 
       // Classic MHXY underfoot shadowed nameplate
-      const nameColor = isFocused || enemy.def.isBoss || enemy.phase === 2 ? '#fde047' : enemy.isElite ? '#fb923c' : '#f8fafc';
+      const nameColor = isFocused || enemy.def.isBoss || (enemy.phase ?? 1) >= 2 || enemy.enraged ? '#fde047' : enemy.isElite ? '#fb923c' : '#f8fafc';
       const shortEnemyName = enemy.def.name.split('·')[0].slice(0, 6);
+      const phaseTag = enemy.phase === 3 ? 'Ⅲ' : enemy.phase === 2 ? 'Ⅱ' : '';
+      const enrageTag = enemy.enraged ? '狂' : '';
       drawMhxyNameplate(
         ex,
         egy + 16,
-        `${enemy.def.isBoss ? '★' : enemy.isElite ? '✦' : ''}${enemy.phase === 2 ? 'Ⅱ' : ''}${shortEnemyName}`,
+        `${enemy.def.isBoss ? '★' : enemy.isElite ? '✦' : ''}${phaseTag}${enrageTag}${shortEnemyName}`,
         nameColor
       );
 

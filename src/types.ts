@@ -499,6 +499,9 @@ export interface PlayerState {
   godRingUnlocked?: boolean;
   tournamentTrophyClaimed?: boolean;
   encountersCompleted?: number;
+  raidClears?: Record<string, number>;
+  raidAttempts?: Record<string, number>;
+  raidBestHpPct?: Record<string, number>;
 }
 
 export interface HiddenWeaponDef {
@@ -698,8 +701,12 @@ export interface BattleBeastInstance {
   lunge?: number;
   flashTimer?: number;
   deathFade?: number;
-  phase?: 1 | 2;
+  shield?: number;
+  maxShield?: number;
+  phase?: 1 | 2 | 3;
   phase2Triggered?: boolean;
+  phase3Triggered?: boolean;
+  enraged?: boolean;
   telegraphSkillName?: string;
 }
 

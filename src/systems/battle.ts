@@ -5,6 +5,7 @@ import {
   resolveActiveFusionSkill,
 } from '../data/companions';
 import { getDomainById, getEffectiveDomainDef } from '../data/domains';
+import { getRaidDungeonById } from '../data/dungeons';
 import { getGodSkillForPath } from '../data/endgame';
 import { getHiddenWeaponById } from '../data/hiddenWeapons';
 import { getMartialSoulById } from '../data/martialSouls';
@@ -145,6 +146,8 @@ export interface BattleState {
   hellRoadStage?: number;
   hellRoadRule?: boolean;
   godTrial?: { path: GodhoodPath; stage: number };
+  raidDungeonId?: string;
+  raidEnraged?: boolean;
   encounterBonus?: { id: string; coins: number; itemId?: string; itemCount?: number };
 }
 
@@ -490,19 +493,172 @@ export function getEnemyTelegraphSkillName(enemy: BattleBeastInstance): string {
   return map[enemy.def.id] ?? (enemy.def.isHuman ? '终极魂技蓄力' : '狂暴兽王重击');
 }
 
+export function getRaidEscortReduction(battle: BattleState, target: BattleBeastInstance): number {
+  if (!battle.raidDungeonId) return 0;
+  const raid = getRaidDungeonById(battle.raidDungeonId);
+  const red = raid?.mechanics.escortDamageReduction ?? 0;
+  if (red <= 0) return 0;
+  if (target !== battle.enemies[0]) return 0;
+  const escortAlive = battle.enemies.slice(1).some((e) => e.hp > 0);
+  return escortAlive ? red : 0;
+}
+
+export function applyRaidDamageToEnemy(
+  player: PlayerState,
+  battle: BattleState,
+  target: BattleBeastInstance,
+  rawDmg: number,
+  opts?: { armorPen?: number; isBreaker?: boolean }
+): number {
+  if (target.hp <= 0 || rawDmg <= 0) return 0;
+  if (!battle.raidDungeonId) {
+    target.hp = Math.max(0, target.hp - rawDmg);
+    return rawDmg;
+  }
+
+  const raid = getRaidDungeonById(battle.raidDungeonId);
+  const escRed = getRaidEscortReduction(battle, target);
+  let effDmg = escRed > 0 ? Math.max(4, Math.round(rawDmg * (1 - escRed))) : rawDmg;
+
+  const curShield = target.shield ?? 0;
+  if (curShield > 0) {
+    const reflectPct = raid?.mechanics.shieldReflectPct ?? 0;
+    if (reflectPct > 0) {
+      const refDmg = Math.max(8, Math.round(effDmg * reflectPct));
+      player.hp = Math.max(1, player.hp - refDmg);
+      addFloating(battle, `反伤-${refDmg}`, 72, 102, '#fb7185');
+      pushLog(battle, `⚠ 逆鳞反伤！你受到 ${refDmg} 点反震伤害！`);
+    }
+    const breakerMult = opts?.isBreaker || (opts?.armorPen ?? 0) >= 0.3 ? 1.8 : 1.0;
+    const shieldHit = Math.round(effDmg * breakerMult);
+    const eIdx = Math.max(0, battle.enemies.indexOf(target));
+    if (shieldHit >= curShield) {
+      const overflow = Math.max(0, Math.round((shieldHit - curShield) / breakerMult));
+      target.shield = 0;
+      const shatter = Math.max(25, Math.round(target.maxHp * 0.1));
+      target.hp = Math.max(0, target.hp - overflow - shatter);
+      if (target.hp > 0) {
+        upsertStatus(target.statuses, { type: 'bind', turns: 1, value: 0 });
+        upsertStatus(target.statuses, { type: 'vulnerable', turns: 2, value: 0.4 });
+      }
+      battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.09);
+      battle.breakJustTriggered = true;
+      battle.shakeTimer = Math.max(battle.shakeTimer, 0.34);
+      battle.screenFlashTimer = 0.22;
+      addFloating(battle, `💥破盾崩解! -${shatter}`, 182 - eIdx * 10, 68 + eIdx * 12, '#38bdf8');
+      pushLog(
+        battle,
+        `💥【破盾崩解！】你击碎了 ${target.def.name} 的护盾，额外造成 ${shatter} 点崩解伤害，使其定身并【易伤 +40%】！`
+      );
+      return overflow + shatter;
+    }
+    target.shield = curShield - shieldHit;
+    addFloating(battle, `盾-${shieldHit}`, 206 - eIdx * 10, 88 + eIdx * 12, '#7dd3fc');
+    return 0;
+  }
+
+  target.hp = Math.max(0, target.hp - effDmg);
+  return effDmg;
+}
+
+function checkRaidTwinEnrage(battle: BattleState): boolean {
+  if (!battle.raidDungeonId) return false;
+  const raid = getRaidDungeonById(battle.raidDungeonId);
+  if (!raid?.mechanics.twinEnrage) return false;
+  const anyDead = battle.enemies.some((e) => e.hp <= 0);
+  if (!anyDead) return false;
+  let triggered = false;
+  for (const other of battle.enemies) {
+    if (other.hp <= 0 || other.enraged) continue;
+    other.enraged = true;
+    other.atk = Math.round(other.atk * 1.25);
+    other.defStat = Math.round(other.defStat * 1.15);
+    other.cooldownTurn = 2;
+    other.statuses = other.statuses.filter((s) => s.type !== 'bind');
+    battle.phase2JustTriggered = true;
+    battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.09);
+    battle.shakeTimer = Math.max(battle.shakeTimer, 0.36);
+    battle.cutIn = {
+      label: '🔥 秘境双王 · 复仇狂暴',
+      skillName: `${other.def.name.split('·')[0]}·血怒`,
+      accentColor: '#ef4444',
+      isResonanceBurst: true,
+      elapsed: 0,
+      duration: 1.15,
+    };
+    addFloating(battle, '🔥复仇狂暴! 攻+25%', 188, 66, '#f87171');
+    pushLog(
+      battle,
+      `🔥【复仇狂暴！】同伴倒下激怒了 ${other.def.name}，攻击 +25%、防御 +15%，并立即进入蓄力状态！`
+    );
+    triggered = true;
+  }
+  return triggered;
+}
+
 function checkBossPhaseTransition(
   battle: BattleState,
   enemy: BattleBeastInstance
 ): boolean {
+  const raid = battle.raidDungeonId ? getRaidDungeonById(battle.raidDungeonId) : undefined;
   const eligible =
-    (enemy.def.isBoss || Boolean(battle.towerFloor) || Boolean(battle.tournamentMatchId)) &&
+    (enemy.def.isBoss ||
+      Boolean(battle.towerFloor) ||
+      Boolean(battle.tournamentMatchId) ||
+      Boolean(battle.raidDungeonId)) &&
     enemy.maxHp >= 500;
-  if (!eligible || enemy.hp <= 0 || enemy.phase2Triggered) return false;
+  if (!eligible || enemy.hp <= 0) return false;
+
+  // Phase 3 awakening for high-tier Raid Bosses
+  const p3Threshold = raid?.mechanics.phase3Threshold;
+  if (
+    p3Threshold &&
+    enemy.phase2Triggered &&
+    !enemy.phase3Triggered &&
+    enemy.hp <= enemy.maxHp * p3Threshold
+  ) {
+    enemy.phase = 3;
+    enemy.phase3Triggered = true;
+    enemy.atk = Math.round(enemy.atk * 1.2);
+    enemy.statuses = enemy.statuses.filter((s) => s.type !== 'bind');
+    enemy.cooldownTurn = 2;
+    const shieldPct = raid?.mechanics.shieldPct ?? 0.2;
+    const newShield = Math.round(enemy.maxHp * shieldPct);
+    enemy.maxShield = newShield;
+    enemy.shield = newShield;
+    const sigName = getEnemyTelegraphSkillName(enemy);
+    battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.095);
+    battle.shakeTimer = Math.max(battle.shakeTimer, 0.4);
+    battle.screenFlashTimer = 0.28;
+    battle.phase2JustTriggered = true;
+    battle.cutIn = {
+      label: '★ 终极三阶段 · 灭世形态',
+      skillName: sigName,
+      accentColor: '#e11d48',
+      isResonanceBurst: true,
+      elapsed: 0,
+      duration: 1.25,
+    };
+    addFloating(battle, '★三阶段灭世! 护盾刷新!', 172, 58, '#fb7185');
+    pushLog(
+      battle,
+      `☠【终极三阶段！】${enemy.def.name} 进入灭世形态！攻击 +20%，刷新 ${newShield} 护盾并蓄力【${sigName}】！`
+    );
+    return true;
+  }
+
+  if (enemy.phase2Triggered) return false;
   if (enemy.hp > enemy.maxHp * 0.55) return false;
 
   enemy.phase = 2;
   enemy.phase2Triggered = true;
   enemy.atk = Math.round(enemy.atk * 1.14);
+  if (raid?.mechanics.phase2HealPct) {
+    const heal = Math.round(enemy.maxHp * raid.mechanics.phase2HealPct);
+    enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
+    addFloating(battle, `再生+${heal}`, 216, 78, '#4ade80');
+    pushLog(battle, `🩸 ${enemy.def.name} 二阶段血脉复苏，恢复了 ${heal} 点生命！`);
+  }
   enemy.statuses = enemy.statuses.filter((s) => s.type !== 'bind');
   enemy.cooldownTurn = 2;
   const sigName = getEnemyTelegraphSkillName(enemy);
@@ -633,6 +789,7 @@ function tryBreakInterrupt(
 }
 
 function checkAllEnemiesDefeated(battle: BattleState): boolean {
+  checkRaidTwinEnrage(battle);
   const alive = getAliveEnemies(battle);
   if (alive.length === 0) {
     battle.outcome = 'win';
@@ -645,7 +802,7 @@ function checkAllEnemiesDefeated(battle: BattleState): boolean {
 
 export interface TacticalSkillTag {
   label: string;
-  kind: 'break' | 'burn' | 'poison' | 'bind';
+  kind: 'break' | 'burn' | 'poison' | 'bind' | 'shield-break';
 }
 
 export interface AvailableSkillEntry {
@@ -826,6 +983,12 @@ export function getPlayerBattleSkills(
           entry.skill.effectType === 'poison' ||
           Boolean(entry.isResonanceReady));
       if (canBreak) tags.push({ label: '⚡可破招', kind: 'break' });
+      if (
+        (focused.shield ?? 0) > 0 &&
+        (entry.kind === 'bone' || entry.kind === 'god' || entry.skill.powerMultiplier >= 1.4)
+      ) {
+        tags.push({ label: '🛡破盾', kind: 'shield-break' });
+      }
       const vfx = entry.skill.vfxType;
       if (hasBurn && (vfx === 'fire' || vfx === 'light' || vfx === 'hammer')) {
         tags.push({ label: '🔥引爆', kind: 'burn' });
@@ -978,8 +1141,8 @@ export function performPlayerBasicAttack(
     getEffectivePlayerCrit(player, battle)
   );
 
-  target.hp = Math.max(0, target.hp - dmg);
   target.flashTimer = 0.25;
+  applyRaidDamageToEnemy(player, battle, target, dmg);
   player.mp = Math.min(player.maxMp, player.mp + 8);
   battle.soulResonance = Math.min(3, battle.soulResonance + 1);
   addFusionEnergy(battle, 18);
@@ -1200,12 +1363,20 @@ export function performPlayerGuard(
   const hpGain = Math.max(5, Math.round(player.maxHp * 0.1));
   player.mp = Math.min(player.maxMp, player.mp + mpGain);
   player.hp = Math.min(player.maxHp, player.hp + hpGain);
+  let purified = false;
+  for (const s of battle.playerStatuses) {
+    if (s.type === 'poison' || s.type === 'burn') {
+      s.turns -= 1;
+      purified = true;
+    }
+  }
+  battle.playerStatuses = battle.playerStatuses.filter((s) => s.turns > 0);
   addFusionEnergy(battle, 15);
   spawnVfxParticles(battle, 'shield', 84, 118);
   addFloating(battle, `防御 +${mpGain}MP`, 52, 78, '#facc15');
   pushLog(
     battle,
-    `你沉气格挡蓄力！下回合受击减伤 45%，回复 ${hpGain} 生命与 ${mpGain} 魂力。`
+    `你沉气格挡蓄力！下回合受击减伤 45%（破蓄力 62%），回复 ${hpGain} 生命与 ${mpGain} 魂力${purified ? '，并净化了部分负面异常' : ''}。`
   );
 }
 
@@ -1611,7 +1782,10 @@ export function performPlayerSkill(
       tgtDmg += dmg;
       if (isCrit) anyCrit = true;
     }
-    tgt.hp = Math.max(0, tgt.hp - tgtDmg);
+    applyRaidDamageToEnemy(player, battle, tgt, tgtDmg, {
+      armorPen,
+      isBreaker: entry.kind === 'bone' || entry.kind === 'god' || isResonanceBurst,
+    });
     tgt.flashTimer = 0.3;
     totalDmg += tgtDmg;
     if (
@@ -1833,7 +2007,10 @@ export function performHiddenWeapon(
       tgtDmg += dmg;
       if (isCrit) anyCrit = true;
     }
-    tgt.hp = Math.max(0, tgt.hp - tgtDmg);
+    applyRaidDamageToEnemy(player, battle, tgt, tgtDmg, {
+      armorPen: def.armorPen,
+      isBreaker: true,
+    });
     tgt.flashTimer = 0.34;
     totalDmg += tgtDmg;
     if (tgt.hp > 0) {
@@ -1960,7 +2137,9 @@ export function performDomainExpansion(
         def.openingShockMult * getVulnMult(tgt),
         getEffectivePlayerCrit(player, battle, 0.1)
       );
-      tgt.hp = Math.max(0, tgt.hp - dmg);
+      applyRaidDamageToEnemy(player, battle, tgt, dmg, {
+        armorPen: battle.activeDomain?.def.enemyDefDebuff ?? 0,
+      });
       tgt.flashTimer = 0.3;
       if (tgt.hp > 0) checkBossPhaseTransition(battle, tgt);
       shockSum += dmg;
@@ -2060,7 +2239,7 @@ export function performCompanionTurn(
       totalDmg += dmg;
       if (isCrit) anyCrit = true;
     }
-    target.hp = Math.max(0, target.hp - totalDmg);
+    applyRaidDamageToEnemy(player, battle, target, totalDmg, { isBreaker: false });
     target.flashTimer = 0.22;
     battle.enemyFlashTimer = 0.22;
     battle.shakeTimer = 0.18;
@@ -2137,7 +2316,7 @@ export function performCompanionTurn(
     0.95 * getVulnMult(target),
     comp.crit
   );
-  target.hp = Math.max(0, target.hp - dmg);
+  applyRaidDamageToEnemy(player, battle, target, dmg);
   target.flashTimer = 0.16;
   battle.enemyFlashTimer = 0.16;
   spawnVfxParticles(battle, 'slash', 236, 108);
@@ -2269,7 +2448,10 @@ export function performFusionSkill(
       tgtDmg += dmg;
       if (isCrit) anyCrit = true;
     }
-    tgt.hp = Math.max(0, tgt.hp - tgtDmg);
+    applyRaidDamageToEnemy(player, battle, tgt, tgtDmg, {
+      armorPen: def.armorPen ?? 0,
+      isBreaker: true,
+    });
     tgt.flashTimer = 0.42;
     totalDmg += tgtDmg;
     if (tgt.hp > 0) {
@@ -2352,11 +2534,93 @@ export function performFusionSkill(
 export function performEnemyTurn(player: PlayerState, battle: BattleState): void {
   if (battle.outcome !== 'none') return;
 
-  // Tick player buffs
+  // Tick player DoT (from raid bosses) then decrement buff/debuff turns
+  for (const s of battle.playerStatuses) {
+    if (s.type === 'poison' || s.type === 'burn') {
+      player.hp = Math.max(0, player.hp - s.value);
+      addFloating(battle, `-${s.value} ${s.type === 'poison' ? '毒' : '灼'}`, 68, 92, s.type === 'poison' ? '#4ade80' : '#f97316');
+      pushLog(battle, `你受到${s.type === 'poison' ? '剧毒' : '灼烧'}持续伤害 ${s.value} 点！`);
+    }
+  }
+  if (player.hp <= 0) {
+    battle.outcome = 'lose';
+    battle.turn = 'over';
+    return;
+  }
+
+  // Tick player buffs & debuffs
   for (const s of battle.playerStatuses) {
     s.turns -= 1;
   }
   battle.playerStatuses = battle.playerStatuses.filter((s) => s.turns > 0);
+
+  // Raid Dungeon periodic mechanics (shield refresh, player DoT, MP drain, hard enrage timer)
+  if (battle.raidDungeonId) {
+    const raid = getRaidDungeonById(battle.raidDungeonId);
+    if (raid) {
+      const m = raid.mechanics;
+      const leadAlive = battle.enemies[0]?.hp > 0 ? battle.enemies[0] : getAliveEnemies(battle)[0];
+      if (
+        leadAlive &&
+        m.shieldPct &&
+        m.shieldEveryTurns &&
+        battle.roundNumber % m.shieldEveryTurns === 0 &&
+        (leadAlive.shield ?? 0) <= 0
+      ) {
+        const sVal = Math.round(leadAlive.maxHp * m.shieldPct);
+        leadAlive.maxShield = sVal;
+        leadAlive.shield = sVal;
+        spawnVfxParticles(battle, 'shield', 236, 108);
+        addFloating(battle, `逆鳞盾+${sVal}`, 196, 74, '#38bdf8');
+        pushLog(battle, `🛡 秘境首领 ${leadAlive.def.name} 刷新了 ${sVal} 点【逆鳞护盾】！快用破招技/暗器击碎它！`);
+      }
+      if (m.inflictPlayerDot && battle.roundNumber % m.inflictPlayerDot.everyTurns === 0) {
+        const dotVal = Math.max(15, Math.round(player.maxHp * m.inflictPlayerDot.pct));
+        upsertStatus(battle.playerStatuses, {
+          type: m.inflictPlayerDot.type,
+          turns: m.inflictPlayerDot.turns,
+          value: dotVal,
+        });
+        addFloating(
+          battle,
+          m.inflictPlayerDot.type === 'poison' ? '⚠剧毒侵体!' : '⚠灼烧侵体!',
+          64,
+          72,
+          m.inflictPlayerDot.type === 'poison' ? '#4ade80' : '#f97316'
+        );
+        pushLog(
+          battle,
+          `⚠ 秘境压迫！你被施加【${m.inflictPlayerDot.type === 'poison' ? '剧毒' : '灼烧'}】（每回合 -${dotVal} HP，格挡可净化减回合）！`
+        );
+      }
+      if (m.mpDrainPerTurn && m.mpDrainPerTurn > 0) {
+        const drain = Math.min(player.mp, m.mpDrainPerTurn);
+        if (drain > 0) {
+          player.mp -= drain;
+          addFloating(battle, `-${drain}MP`, 74, 112, '#38bdf8');
+          pushLog(battle, `深海吸魂！你被吸取了 ${drain} 点魂力。`);
+        }
+      }
+      if (m.enrageTurn && battle.roundNumber >= m.enrageTurn && !battle.raidEnraged) {
+        battle.raidEnraged = true;
+        for (const e of getAliveEnemies(battle)) {
+          e.atk = Math.round(e.atk * 1.85);
+          e.enraged = true;
+        }
+        battle.phase2JustTriggered = true;
+        battle.shakeTimer = Math.max(battle.shakeTimer, 0.42);
+        battle.cutIn = {
+          label: '☠ 秘境天劫狂暴 · 输出超时',
+          skillName: '全员攻击 +85%',
+          accentColor: '#dc2626',
+          isResonanceBurst: true,
+          elapsed: 0,
+          duration: 1.25,
+        };
+        pushLog(battle, `☠【天劫狂暴！】已达第 ${m.enrageTurn} 回合，所有秘境首领进入毁灭狂暴（攻击 +85%）！`);
+      }
+    }
+  }
 
   // Tick active domain DoT & regeneration & turn countdown across ALL alive enemies
   if (battle.activeDomain) {
