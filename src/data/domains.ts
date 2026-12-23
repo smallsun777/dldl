@@ -128,6 +128,26 @@ export function getDomainById(id: string | null | undefined): DomainDef | undefi
   return DOMAINS.find((d) => d.id === id);
 }
 
+export function getEffectiveDomainDef(def: DomainDef, player: PlayerState): DomainDef {
+  if (def.id === 'domain_death_god' && player.hellRoadCleared) {
+    return {
+      ...def,
+      name: '杀神领域·修罗真域',
+      subtitle: '地狱路圆满 · 血海裁决',
+      atkPct: 0.34,
+      defPct: 0.14,
+      critBonus: 0.18,
+      lifesteal: 0.16,
+      enemyDefDebuff: 0.24,
+      enemyAtkDebuff: 0.2,
+      dotPct: 0.05,
+      openingShockMult: 1.15,
+      description: '地狱路通关觉醒！开场血海震爆，4 回合攻 +34%、防 +14%、暴击 +18%、吸血 +16%，压制敌方攻 -20% / 防 -24%！',
+    };
+  }
+  return def;
+}
+
 export function isDomainNaturallyUnlocked(player: PlayerState, domainId: string): boolean {
   const totalRings = player.rings.length + player.secondaryRings.length;
   switch (domainId) {
@@ -142,6 +162,7 @@ export function isDomainNaturallyUnlocked(player: PlayerState, domainId: string)
       return Boolean(player.story.iceFireRefined) || player.level >= 35;
     case 'domain_death_god':
       return (
+        Boolean(player.hellRoadCleared) ||
         player.stats.beastsDefeated >= 15 ||
         player.arenaWins.includes('king') ||
         player.defeatedSpecies.includes('titian_juyuan')

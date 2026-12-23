@@ -4,7 +4,8 @@ import {
   getConfiguredPartyIds,
   resolveActiveFusionSkill,
 } from '../data/companions';
-import { getDomainById } from '../data/domains';
+import { getDomainById, getEffectiveDomainDef } from '../data/domains';
+import { getGodSkillForPath } from '../data/endgame';
 import { getHiddenWeaponById } from '../data/hiddenWeapons';
 import { getMartialSoulById } from '../data/martialSouls';
 import { createOwnedPet, getPetDefForBeast } from '../data/pets';
@@ -15,6 +16,7 @@ import {
   BattleBeastInstance,
   BattleCompanionInstance,
   FusionSkillDef,
+  GodhoodPath,
   LinkageTier,
   OwnedPet,
   PlayerState,
@@ -140,6 +142,10 @@ export interface BattleState {
   activeDomain: ActiveDomainState | null;
   domainUsed: boolean;
   tournamentMatchId?: string;
+  hellRoadStage?: number;
+  hellRoadRule?: boolean;
+  godTrial?: { path: GodhoodPath; stage: number };
+  encounterBonus?: { id: string; coins: number; itemId?: string; itemCount?: number };
 }
 
 export function createBattleBeast(
@@ -637,13 +643,20 @@ function checkAllEnemiesDefeated(battle: BattleState): boolean {
   return false;
 }
 
+export interface TacticalSkillTag {
+  label: string;
+  kind: 'break' | 'burn' | 'poison' | 'bind';
+}
+
 export interface AvailableSkillEntry {
-  kind: 'possess' | 'innate' | 'ring' | 'bone';
+  kind: 'possess' | 'innate' | 'ring' | 'bone' | 'god';
   ringIndex?: RingIndex;
   ringColor?: RingColor;
   beastId?: string;
   boneName?: string;
   isDualRedSkill?: boolean;
+  sealedReason?: string;
+  tacticalTags?: TacticalSkillTag[];
   skill: SoulSkill;
   affinityMatched?: boolean;
   linkageTier?: LinkageTier;
@@ -770,6 +783,75 @@ export function getPlayerBattleSkills(
       effectiveMpCost: bone.activeSkill.mpCost,
       linkageSummary: `魂骨主动技 · ${bone.name}`,
     });
+  }
+
+  if (player.godRingUnlocked && player.godhoodPath) {
+    const godSkill = getGodSkillForPath(player.godhoodPath);
+    list.push({
+      kind: 'god',
+      ringColor: 'red',
+      skill: godSkill,
+      effectiveMpCost: godSkill.mpCost,
+      linkageTier: 'deep',
+      linkageBadge: '百级神技',
+      linkageSummary: godSkill.description,
+    });
+  }
+
+  // Seal regular ring skills under Slaughter City Hell Road rules
+  if (battle?.hellRoadRule) {
+    for (const entry of list) {
+      if (entry.kind === 'ring') {
+        entry.sealedReason = '地狱路禁环技';
+      }
+    }
+  }
+
+  // Annotate live tactical tags (break-interrupt & elemental/status synergy)
+  if (battle) {
+    const focused = getFocusedEnemy(battle);
+    const teleAny = isEnemyTelegraphingHeavy(battle);
+    const teleFocused = isEnemyUnitTelegraphing(focused);
+    const hasBurn = Boolean(hasStatus(focused.statuses, 'burn'));
+    const hasPoison = Boolean(hasStatus(focused.statuses, 'poison'));
+    const hasBind = Boolean(hasStatus(focused.statuses, 'bind'));
+    for (const entry of list) {
+      if (entry.sealedReason || entry.skill.target !== 'enemy') continue;
+      const tags: TacticalSkillTag[] = [];
+      const canBreak =
+        (entry.skill.isAoe || entry.isResonanceReady ? teleAny : teleFocused) &&
+        (entry.kind === 'bone' ||
+          entry.kind === 'god' ||
+          entry.skill.effectType === 'bind' ||
+          entry.skill.effectType === 'poison' ||
+          Boolean(entry.isResonanceReady));
+      if (canBreak) tags.push({ label: '⚡可破招', kind: 'break' });
+      const vfx = entry.skill.vfxType;
+      if (hasBurn && (vfx === 'fire' || vfx === 'light' || vfx === 'hammer')) {
+        tags.push({ label: '🔥引爆', kind: 'burn' });
+      }
+      if (
+        hasPoison &&
+        ((entry.skill.hitCount ?? 1) > 1 ||
+          entry.kind === 'bone' ||
+          vfx === 'pierce' ||
+          vfx === 'shadow')
+      ) {
+        tags.push({ label: '☠蚀骨', kind: 'poison' });
+      }
+      if (
+        hasBind &&
+        (entry.kind === 'bone' ||
+          entry.kind === 'god' ||
+          vfx === 'hammer' ||
+          vfx === 'slash' ||
+          vfx === 'pierce' ||
+          entry.skill.powerMultiplier >= 1.35)
+      ) {
+        tags.push({ label: '💥破防', kind: 'bind' });
+      }
+      if (tags.length > 0) entry.tacticalTags = tags;
+    }
   }
 
   return list;
@@ -1055,8 +1137,9 @@ export function chooseAutoBattleAction(
   if (isEnemyTelegraphingHeavy(battle)) {
     const breakSkill = getPlayerBattleSkills(player, battle).find(
       (s) =>
+        !s.sealedReason &&
         s.skill.target === 'enemy' &&
-        (s.kind === 'bone' || s.skill.effectType === 'bind' || s.skill.effectType === 'poison') &&
+        (s.kind === 'god' || s.kind === 'bone' || s.skill.effectType === 'bind' || s.skill.effectType === 'poison') &&
         player.mp >= (s.effectiveMpCost ?? s.skill.mpCost)
     );
     if (breakSkill) return { type: 'skill', entry: breakSkill };
@@ -1067,6 +1150,7 @@ export function chooseAutoBattleAction(
   if (needsHeal) {
     const healSkill = skills.find(
       (s) =>
+        !s.sealedReason &&
         s.skill.target === 'self' &&
         s.kind !== 'possess' &&
         player.mp >= (s.effectiveMpCost ?? s.skill.mpCost)
@@ -1077,6 +1161,7 @@ export function chooseAutoBattleAction(
     const burstSkill = skills
       .filter(
         (s) =>
+          !s.sealedReason &&
           s.kind === 'ring' &&
           s.skill.target === 'enemy' &&
           player.mp >= (s.effectiveMpCost ?? s.skill.mpCost)
@@ -1087,6 +1172,7 @@ export function chooseAutoBattleAction(
   const offensive = skills
     .filter(
       (s) =>
+        !s.sealedReason &&
         s.skill.target === 'enemy' &&
         player.mp >= (s.effectiveMpCost ?? s.skill.mpCost)
     )
@@ -1245,6 +1331,10 @@ export function performPlayerSkill(
   battle: BattleState,
   entry: AvailableSkillEntry
 ): boolean {
+  if (battle.hellRoadRule && entry.kind === 'ring') {
+    pushLog(battle, '【杀戮之都·地狱路禁令】无法使用普通魂环技！请使用魂骨技、本命技、暗器或领域！');
+    return false;
+  }
   const skill = entry.skill;
   const actualCost = entry.effectiveMpCost ?? skill.mpCost;
   if (player.mp < actualCost) {
@@ -1383,6 +1473,19 @@ export function performPlayerSkill(
       elapsed: 0,
       duration: 0.92,
     };
+  } else if (entry.kind === 'god') {
+    battle.soulResonance = Math.min(3, battle.soulResonance + 2);
+    battle.screenFlashTimer = 0.28;
+    battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.095);
+    battle.cutIn = {
+      label: player.godhoodPath === 'asura_god' ? '★ 百级神技 · 修罗神威' : '★ 百级神技 · 海神神威',
+      skillName: skill.name,
+      accentColor: player.godhoodPath === 'asura_god' ? '#f43f5e' : '#fde047',
+      ringIndex: 10,
+      isResonanceBurst: true,
+      elapsed: 0,
+      duration: 1.3,
+    };
   }
 
   const skillIsAoeAnim = Boolean(
@@ -1513,7 +1616,7 @@ export function performPlayerSkill(
     totalDmg += tgtDmg;
     if (
       tgt.hp > 0 &&
-      (entry.kind === 'bone' || skill.effectType === 'bind' || skill.effectType === 'poison' || isResonanceBurst)
+      (entry.kind === 'god' || entry.kind === 'bone' || skill.effectType === 'bind' || skill.effectType === 'poison' || isResonanceBurst)
     ) {
       tryBreakInterrupt(player, battle, tgt, skill.name);
     }
@@ -1805,11 +1908,12 @@ export function performDomainExpansion(
     pushLog(battle, '本场战斗已经展开过武魂领域！');
     return false;
   }
-  const def = getDomainById(player.equippedDomainId);
-  if (!def) {
+  const rawDef = getDomainById(player.equippedDomainId);
+  if (!rawDef) {
     pushLog(battle, '尚未装备武魂领域，请前往【角色 → 武魂领域】装备！');
     return false;
   }
+  const def = getEffectiveDomainDef(rawDef, player);
 
   battle.domainUsed = true;
   battle.activeDomain = {

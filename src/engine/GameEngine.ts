@@ -6,6 +6,18 @@ import {
 } from '../data/companions';
 import { getDomainById, syncUnlockedDomains } from '../data/domains';
 import {
+  EncounterChoiceDef,
+  getEncounterById,
+  OverworldEncounterDef,
+  rollOverworldEncounter,
+} from '../data/encounters';
+import {
+  getGodTrialStage,
+  getHellRoadStage,
+  isGodTrialUnlocked,
+  isHellRoadUnlocked,
+} from '../data/endgame';
+import {
   attemptEnhanceGear,
   createOwnedGear,
   getGearDefById,
@@ -132,6 +144,7 @@ import {
   Direction,
   GameMapDef,
   GameMode,
+  GodhoodPath,
   MapId,
   NpcDef,
   PendingRingDrop,
@@ -179,8 +192,10 @@ export class GameEngine {
   public pendingAwakening: AwakeningResult | null = null;
   public pendingDrop: PendingRingDrop | null = null;
   public dialogue: DialoguePayload | null = null;
+  public activeEncounter: OverworldEncounterDef | null = null;
   public bannerText = '';
   public bannerTimer = 0;
+  private stepsSinceEncounter = 0;
 
   private roamingBeasts: Record<MapId, RoamingBeast[]> = {
     village: [],
@@ -520,9 +535,11 @@ export class GameEngine {
       this.mode === 'world_map' ||
       this.mode === 'pets_forge' ||
       this.mode === 'tower' ||
-      this.mode === 'party'
+      this.mode === 'party' ||
+      this.mode === 'encounter'
     ) {
       this.dialogue = null;
+      this.activeEncounter = null;
       this.mode = 'explore';
       this.onUiUpdate();
     }
@@ -1096,6 +1113,297 @@ export class GameEngine {
     this.onUiUpdate();
   }
 
+  public fastTravelToPoint(mapId: MapId, x: number, y: number, label: string): void {
+    if (!this.player.awakened && mapId !== 'village') {
+      sfx.playFail();
+      this.showBanner('请先在清风村完成武魂觉醒后再远行！');
+      return;
+    }
+    const map = MAPS[mapId];
+    const candidates = [
+      { x, y: y + 1 },
+      { x, y: y - 1 },
+      { x: x - 1, y },
+      { x: x + 1, y },
+      { x, y },
+    ];
+    const spot =
+      candidates.find(
+        (c) =>
+          c.x >= 0 &&
+          c.y >= 0 &&
+          c.x < map.width &&
+          c.y < map.height &&
+          isTileWalkable(map.tiles[c.y][c.x])
+      ) ?? { x, y };
+    this.player.mapId = mapId;
+    this.player.tileX = spot.x;
+    this.player.tileY = spot.y;
+    this.snapVisualPosition();
+    this.unlockMap(mapId);
+    this.clearMovement();
+    this.mode = 'explore';
+    sfx.playUiClick();
+    this.showBanner(`⚡ 瞬移抵达【${map.name} · ${label}】！`);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public startHellRoadStage(stageNum: number): void {
+    if (!isHellRoadUnlocked(this.player)) {
+      sfx.playFail();
+      this.showBanner('需达到 Lv.55 或通关试炼塔第 12 层后开启【杀戮之都·地狱路】！');
+      return;
+    }
+    const curCleared = this.player.hellRoadStage ?? 0;
+    if (stageNum < 1 || stageNum > 3 || stageNum > curCleared + 1) {
+      sfx.playFail();
+      this.showBanner('请按顺序挑战地狱路关卡！');
+      return;
+    }
+    const st = getHellRoadStage(stageNum);
+    if (!st) return;
+    this.clearBattleFinishTimer();
+    const escorts: BattleBeastInstance[] = [];
+    if (st.escortId) {
+      escorts.push(
+        createBattleBeast(st.escortId, st.escortLevel ?? st.enemyLevel - 4, st.escortYears ?? 15000, false)
+      );
+    }
+    this.battle = createBattleState(
+      `hell_${stageNum}`,
+      st.enemyId,
+      st.enemyLevel,
+      st.enemyYears,
+      undefined,
+      this.player,
+      this.player.partyEnabled,
+      undefined,
+      false,
+      escorts
+    );
+    this.battle.hellRoadStage = stageNum;
+    this.battle.hellRoadRule = true;
+    if (st.telegraphName) {
+      this.battle.beast.telegraphSkillName = st.telegraphName;
+    }
+    this.battle.logs.push('🩸【杀戮之都·地狱路禁令】本场战斗封禁所有普通魂环技！请以魂骨技、本命技、暗器与领域制胜！');
+    sfx.playEncounter();
+    this.mode = 'battle';
+    this.clearMovement();
+    this.onUiUpdate();
+    this.maybeTriggerAutoBattleTurn();
+  }
+
+  public startGodTrialStage(path: GodhoodPath, stageNum: number): void {
+    if (!isGodTrialUnlocked(this.player)) {
+      sfx.playFail();
+      this.showBanner('需达到 Lv.90 且满 9 环（或通关试炼塔第 20 层）后开启【百级成神考】！');
+      return;
+    }
+    const curStage = this.player.godhoodPath === path ? (this.player.godTrialStage ?? 0) : 0;
+    if (stageNum < 1 || stageNum > 3 || stageNum > curStage + 1) {
+      sfx.playFail();
+      this.showBanner('请按顺序挑战成神三考！');
+      return;
+    }
+    const st = getGodTrialStage(path, stageNum);
+    if (!st) return;
+    this.clearBattleFinishTimer();
+    this.battle = createBattleState(
+      `god_${path}_${stageNum}`,
+      st.enemyId,
+      st.enemyLevel,
+      st.enemyYears,
+      undefined,
+      this.player,
+      this.player.partyEnabled,
+      undefined,
+      false,
+      []
+    );
+    this.battle.godTrial = { path, stage: stageNum };
+    if (st.telegraphName) {
+      this.battle.beast.telegraphSkillName = st.telegraphName;
+    }
+    this.battle.logs.push(`👑【${st.title}】神考开启！击败强敌迎接百级神祇之路！`);
+    sfx.playEncounter();
+    this.mode = 'battle';
+    this.clearMovement();
+    this.onUiUpdate();
+    this.maybeTriggerAutoBattleTurn();
+  }
+
+  public claimTournamentTrophy(): void {
+    if (this.player.tournamentWins.length < 5) {
+      sfx.playFail();
+      this.showBanner('请先赢下全大陆精英赛全部 5 场淘汰赛！');
+      return;
+    }
+    if (this.player.tournamentTrophyClaimed) {
+      this.showBanner('已领取过全大陆精英赛总冠军奖杯奖励！');
+      return;
+    }
+    this.player.tournamentTrophyClaimed = true;
+    this.player.coins += 1000;
+    this.player.items['ring_crystal'] = (this.player.items['ring_crystal'] ?? 0) + 2;
+    sfx.playFusionBurst();
+    saveGame(this.player);
+    this.showBanner('🏆 荣耀加冕！领取全大陆精英赛总冠军奖杯：魂币 +1000、神赐灵晶 ×2！');
+    this.onUiUpdate();
+  }
+
+  public triggerRandomEncounter(forcedId?: string): void {
+    if (!this.player.awakened) {
+      this.showBanner('请先完成武魂觉醒后再游历奇遇！');
+      return;
+    }
+    const enc = forcedId
+      ? getEncounterById(forcedId) ?? rollOverworldEncounter(this.player)
+      : rollOverworldEncounter(this.player);
+    this.activeEncounter = enc;
+    this.stepsSinceEncounter = 0;
+    this.clearMovement();
+    sfx.playAwaken();
+    this.mode = 'encounter';
+    this.onUiUpdate();
+  }
+
+  public resolveEncounterChoice(choiceId: string): void {
+    const enc = this.activeEncounter;
+    if (!enc) return;
+    const ch: EncounterChoiceDef | undefined = enc.choices.find((c) => c.id === choiceId);
+    if (!ch) return;
+    this.activeEncounter = null;
+
+    if (ch.kind === 'leave') {
+      sfx.playUiClick();
+      this.mode = 'explore';
+      this.showBanner('你收起气息，继续踏上魂师旅途。');
+      this.onUiUpdate();
+      return;
+    }
+
+    if (ch.kind === 'battle' && ch.battle) {
+      const lv = Math.max(10, Math.min(95, this.player.level));
+      const years = Math.min(95000, Math.max(400, lv * 620));
+      this.clearBattleFinishTimer();
+      this.battle = createBattleState(
+        `enc_${enc.id}`,
+        ch.battle.enemyId,
+        lv,
+        years,
+        undefined,
+        this.player,
+        this.player.partyEnabled,
+        undefined,
+        Boolean(ch.battle.isElite),
+        []
+      );
+      this.battle.encounterBonus = {
+        id: enc.id,
+        coins: ch.battle.bonusCoins,
+        itemId: ch.battle.bonusItem?.id,
+        itemCount: ch.battle.bonusItem?.count,
+      };
+      this.battle.logs.push(`★【奇遇战·${enc.title}】胜利可额外获 ${ch.battle.bonusCoins} 魂币！`);
+      sfx.playEncounter();
+      this.mode = 'battle';
+      this.onUiUpdate();
+      this.maybeTriggerAutoBattleTurn();
+      return;
+    }
+
+    if (ch.coinCost && this.player.coins < ch.coinCost) {
+      sfx.playFail();
+      this.mode = 'explore';
+      this.showBanner(`魂币不足（需要 ${ch.coinCost} 币），遗憾错失此次奇遇！`);
+      this.onUiUpdate();
+      return;
+    }
+    if (ch.itemCost && (this.player.items[ch.itemCost.id] ?? 0) < ch.itemCost.count) {
+      sfx.playFail();
+      this.mode = 'explore';
+      this.showBanner(`道具不足（需要 ${getItemById(ch.itemCost.id)?.name ?? ch.itemCost.id}×${ch.itemCost.count}）！`);
+      this.onUiUpdate();
+      return;
+    }
+
+    if (ch.coinCost) this.player.coins -= ch.coinCost;
+    if (ch.itemCost) {
+      this.player.items[ch.itemCost.id] = Math.max(0, (this.player.items[ch.itemCost.id] ?? 0) - ch.itemCost.count);
+    }
+
+    const notes: string[] = [];
+    if (ch.coinReward) {
+      this.player.coins += ch.coinReward;
+      notes.push(`魂币 +${ch.coinReward}`);
+    }
+    if (ch.itemReward) {
+      this.player.items[ch.itemReward.id] = (this.player.items[ch.itemReward.id] ?? 0) + ch.itemReward.count;
+      notes.push(`${getItemById(ch.itemReward.id)?.name ?? ch.itemReward.id}×${ch.itemReward.count}`);
+    }
+    if (ch.mentalReward) {
+      this.player.permBonusMental = (this.player.permBonusMental ?? 0) + ch.mentalReward;
+      notes.push(`永久精神力 +${ch.mentalReward}`);
+    }
+    if (ch.expReward) {
+      const expRes = gainExp(this.player, ch.expReward);
+      notes.push(`经验 +${ch.expReward}${expRes.levelsGained > 0 ? `(升至Lv.${expRes.newLevel})` : ''}`);
+    }
+    if (ch.healFull) {
+      recalcStats(this.player, true);
+      notes.push('血蓝全满');
+    } else {
+      recalcStats(this.player, false);
+    }
+    this.player.encountersCompleted = (this.player.encountersCompleted ?? 0) + 1;
+    sfx.playHeal();
+    saveGame(this.player);
+    this.mode = 'explore';
+    this.showBanner(`✦ 奇遇收获【${enc.title}】：${notes.join(' · ')}！`);
+    this.onUiUpdate();
+  }
+
+  public restAtShop(): void {
+    recalcStats(this.player, true);
+    sfx.playHeal();
+    saveGame(this.player);
+    this.showBanner('✨ 药铺调息完毕，生命与魂力已完全恢复！');
+    this.onUiUpdate();
+  }
+
+  public useExplorePotion(itemId: 'hp_potion' | 'mp_potion'): void {
+    if (this.mode !== 'explore') return;
+    if ((this.player.items[itemId] ?? 0) <= 0) {
+      sfx.playFail();
+      this.showBanner('该丹药库存不足！');
+      return;
+    }
+    if (itemId === 'hp_potion') {
+      if (this.player.hp >= this.player.maxHp) {
+        this.showBanner('生命值已满，无需服用金疮药。');
+        return;
+      }
+      this.player.items[itemId] -= 1;
+      const heal = Math.round(this.player.maxHp * 0.45);
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+      this.showBanner(`服下【金疮药】，恢复 ${heal} 点生命！`);
+    } else {
+      if (this.player.mp >= this.player.maxMp) {
+        this.showBanner('魂力已满，无需服用回魂丹。');
+        return;
+      }
+      this.player.items[itemId] -= 1;
+      const mpHeal = Math.round(this.player.maxMp * 0.5);
+      this.player.mp = Math.min(this.player.maxMp, this.player.mp + mpHeal);
+      this.showBanner(`服下【回魂丹】，回复 ${mpHeal} 点魂力！`);
+    }
+    sfx.playHeal();
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
   public autoNavigateToQuest(): void {
     if (this.mode !== 'explore') return;
     const q = getCurrentQuest(this.player);
@@ -1372,6 +1680,8 @@ export class GameEngine {
       this.mode === 'battle'
         ? this.battle &&
           (this.battle.towerFloor ||
+            this.battle.hellRoadStage ||
+            this.battle.godTrial ||
             this.battle.tournamentMatchId ||
             this.battle.enemies.some((e) => e.def.isBoss || e.phase === 2))
           ? 'boss'
@@ -1635,6 +1945,14 @@ export class GameEngine {
       this.showBanner(`${destMap.name} · ${destMap.subtitle}`);
       saveGame(this.player);
       this.onUiUpdate();
+      return;
+    }
+
+    if (this.player.awakened && !this.pendingArrivalInteract && this.mode === 'explore') {
+      this.stepsSinceEncounter += 1;
+      if (this.stepsSinceEncounter >= 18 && Math.random() < 0.1) {
+        this.triggerRandomEncounter();
+      }
     }
   }
 
@@ -2356,17 +2674,22 @@ export class GameEngine {
     this.onUiUpdate();
   }
 
-  public buyItem(itemId: string): boolean {
+  public buyItem(itemId: string, qty = 1): boolean {
     const item = getItemById(itemId);
     if (!item) return false;
-    if (this.player.coins < item.price) {
+    const count = Math.max(1, Math.floor(qty));
+    const totalCost = item.price * count;
+    if (this.player.coins < totalCost) {
       sfx.playFail();
-      this.showBanner('魂币不足！击败魂兽或完成悬赏可获得更多魂币。');
+      this.showBanner(`魂币不足（需要 ${totalCost} 魂币）！击败魂兽或完成悬赏可获得更多魂币。`);
       return false;
     }
     sfx.playUiClick();
-    this.player.coins -= item.price;
-    this.player.items[itemId] = (this.player.items[itemId] ?? 0) + 1;
+    this.player.coins -= totalCost;
+    this.player.items[itemId] = (this.player.items[itemId] ?? 0) + count;
+    if (count > 1) {
+      this.showBanner(`已批量购入【${item.name} ×${count}】（-${totalCost} 币）`);
+    }
     saveGame(this.player);
     this.onUiUpdate();
     return true;
@@ -2722,6 +3045,82 @@ export class GameEngine {
     const b = this.battle;
     if (!b) return;
 
+    // Slaughter City Hell Road Victory handling
+    if (b.hellRoadStage) {
+      const st = getHellRoadStage(b.hellRoadStage);
+      this.battle = null;
+      recalcStats(this.player, true);
+      if (st) {
+        const first = b.hellRoadStage > (this.player.hellRoadStage ?? 0);
+        const mult = first ? 1 : 0.45;
+        const expGain = Math.round(st.rewardExp * mult);
+        const coinGain = Math.round(st.rewardCoins * mult);
+        this.player.coins += coinGain;
+        gainExp(this.player, expGain);
+        let extra = '';
+        if (first) {
+          this.player.hellRoadStage = b.hellRoadStage;
+          if (st.rewardItem) {
+            this.player.items[st.rewardItem.id] =
+              (this.player.items[st.rewardItem.id] ?? 0) + st.rewardItem.count;
+            extra += `，${getItemById(st.rewardItem.id)?.name ?? st.rewardItem.id}×${st.rewardItem.count}`;
+          }
+          if (st.awakensDomain) {
+            this.player.hellRoadCleared = true;
+            syncUnlockedDomains(this.player);
+            extra += '，★ 觉醒强化版【杀神领域·修罗真域】！';
+          }
+        }
+        sfx.playFusionBurst();
+        this.mode = 'tower';
+        this.showBanner(`🩸 地狱路第 ${b.hellRoadStage} 关通关！经验 +${expGain}，魂币 +${coinGain}${extra}`);
+      } else {
+        this.mode = 'explore';
+      }
+      saveGame(this.player);
+      this.onUiUpdate();
+      return;
+    }
+
+    // Lv.100 Godhood Trial Victory handling
+    if (b.godTrial) {
+      const { path, stage } = b.godTrial;
+      const st = getGodTrialStage(path, stage);
+      this.battle = null;
+      if (st) {
+        const prevPath = this.player.godhoodPath;
+        const prevStage = prevPath === path ? (this.player.godTrialStage ?? 0) : 0;
+        const first = stage > prevStage;
+        const coinGain = Math.round(st.rewardCoins * (first ? 1 : 0.45));
+        this.player.coins += coinGain;
+        let extra = '';
+        if (first) {
+          this.player.godhoodPath = path;
+          this.player.godTrialStage = stage;
+          if (st.rewardItem) {
+            this.player.items[st.rewardItem.id] =
+              (this.player.items[st.rewardItem.id] ?? 0) + st.rewardItem.count;
+            extra += `，${getItemById(st.rewardItem.id)?.name ?? st.rewardItem.id}×${st.rewardItem.count}`;
+          }
+          if (st.ascendsToGod) {
+            this.player.level = 100;
+            this.player.godRingUnlocked = true;
+            extra += `，👑 晋升 Lv.100【${path === 'sea_god' ? '海神' : '修罗神'}】，凝结第10枚金红神环与百级神技！`;
+          }
+        }
+        recalcStats(this.player, true);
+        sfx.playFusionBurst();
+        this.mode = 'tower';
+        this.showBanner(`👑 ${st.title} 通过！魂币 +${coinGain}${extra}`);
+      } else {
+        recalcStats(this.player, true);
+        this.mode = 'explore';
+      }
+      saveGame(this.player);
+      this.onUiUpdate();
+      return;
+    }
+
     // Trial Tower Victory handling
     if (b.towerFloor) {
       const floorDef = getTowerFloor(b.towerFloor);
@@ -2807,10 +3206,18 @@ export class GameEngine {
       ? Math.round(baseExp * 0.5)
       : 0;
     const expGain = baseExp + firstKillBonus;
-    const coinGain = Math.round(leadEnemy.def.coinReward * eliteMult * packMult);
+    const coinGain = Math.round(leadEnemy.def.coinReward * eliteMult * packMult) + (b.encounterBonus?.coins ?? 0);
     this.player.coins += coinGain;
 
     let bonusDropText = '';
+    if (b.encounterBonus) {
+      this.player.encountersCompleted = (this.player.encountersCompleted ?? 0) + 1;
+      if (b.encounterBonus.itemId && b.encounterBonus.itemCount) {
+        this.player.items[b.encounterBonus.itemId] =
+          (this.player.items[b.encounterBonus.itemId] ?? 0) + b.encounterBonus.itemCount;
+        bonusDropText += `，奇遇战利品【${getItemById(b.encounterBonus.itemId)?.name ?? b.encounterBonus.itemId}×${b.encounterBonus.itemCount}】`;
+      }
+    }
     if (!isHuman && Math.random() < 0.3) {
       const dropId =
         Math.random() < 0.45
@@ -4476,6 +4883,33 @@ export class GameEngine {
           ctx.fill();
           ctx.restore();
         });
+
+        // 10th Golden-Crimson Divine Ring for Lv.100 Godhood Ascension (zero shadowBlur!)
+        if (this.player.godRingUnlocked) {
+          const gOrbitY = playerGroundY - 26 - activeRings.length * ringStep - 12 + Math.sin(this.animTime * 5) * 3;
+          const gRx = 72;
+          const gRy = 15;
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = '#ef4444';
+          ctx.globalAlpha = 0.42;
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          ctx.ellipse(playerX, gOrbitY, gRx, gRy, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = '#fde047';
+          ctx.globalAlpha = 0.96;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.ellipse(playerX, gOrbitY, gRx, gRy, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          const ga = this.animTime * 4.6;
+          ctx.fillStyle = '#fffbeb';
+          ctx.beginPath();
+          ctx.arc(playerX + Math.cos(ga) * gRx, gOrbitY + Math.sin(ga) * gRy, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
 
         ctx.save();
         if (b.playerFlashTimer > 0 && Math.floor(b.playerFlashTimer * 25) % 2 === 1) {

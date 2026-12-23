@@ -7,6 +7,12 @@ import {
 } from '../data/companions';
 import { DOMAINS, getDomainById } from '../data/domains';
 import {
+  getGodTrialStagesByPath,
+  HELL_ROAD_STAGES,
+  isGodTrialUnlocked,
+  isHellRoadUnlocked,
+} from '../data/endgame';
+import {
   GEAR_DEFS,
   getEnhanceRate,
   getGearEffectiveStats,
@@ -69,7 +75,7 @@ import {
   SaveSlotId,
 } from '../systems/save';
 import { evaluateRingLinkage, getSoulLinkProfile } from '../systems/soulLinkage';
-import { AllocatedStats, AvatarId, GearSlot, MapId, SoulBoneSlot } from '../types';
+import { AllocatedStats, AvatarId, GearSlot, GodhoodPath, MapId, SoulBoneSlot } from '../types';
 
 export class UIManager {
   private root: HTMLElement;
@@ -85,6 +91,9 @@ export class UIManager {
   private petsForgeTab: 'pets' | 'forge' | 'weapons' = 'pets';
   private arenaTab: 'ladder' | 'tournament' = 'ladder';
   private questTab: 'story' | 'bounty' | 'bestiary' = 'story';
+  private towerTab: 'tower' | 'hell' | 'god' = 'tower';
+  private godPath: GodhoodPath = 'sea_god';
+  private shopQty: 1 | 5 | 10 = 1;
   private lastMode = '';
 
   constructor(root: HTMLElement, engine: GameEngine) {
@@ -100,7 +109,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">13.0 · 封神绘卷</span>
+              <span class="brand-sub">14.0 · 封神奇遇</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -1420,6 +1429,51 @@ export class UIManager {
       return;
     }
 
+    if (mode === 'encounter' && this.engine.activeEncounter) {
+      this.overlayEl.classList.remove('battle-dock');
+      const enc = this.engine.activeEncounter;
+      const choiceBtns = enc.choices
+        .map((c) => {
+          const disabledCoin = c.coinCost ? this.engine.player.coins < c.coinCost : false;
+          const disabledItem = c.itemCost
+            ? (this.engine.player.items[c.itemCost.id] ?? 0) < c.itemCost.count
+            : false;
+          const disabled = disabledCoin || disabledItem;
+          return `
+            <button class="encounter-choice-btn ${c.kind === 'battle' ? 'battle' : ''}" data-enc-choice="${c.id}" ${disabled ? 'disabled' : ''}>
+              <span class="enc-choice-label">${this.escapeHtml(c.label)}</span>
+              <span class="enc-choice-hint">${this.escapeHtml(c.hint)}${disabled ? '（资源不足）' : ''}</span>
+            </button>
+          `;
+        })
+        .join('');
+
+      this.overlayEl.innerHTML = `
+        <div class="modal-card encounter-modal" style="border-color:${enc.accentColor};">
+          <div class="shop-header">
+            <span style="color:${enc.accentColor}">✦ ${this.escapeHtml(enc.title)}</span>
+            <span class="coins-pill">${this.escapeHtml(enc.badge)}</span>
+          </div>
+          <p class="encounter-desc">${this.escapeHtml(enc.description)}</p>
+          <div class="encounter-choices">${choiceBtns}</div>
+          <div class="modal-actions">
+            <span class="muted-tiny" style="margin-right:auto;">已历练奇遇：${this.engine.player.encountersCompleted ?? 0} 次 · 持有 ${this.engine.player.coins} 魂币</span>
+            <button id="btn-close-enc" class="btn-secondary">暂缓 [Esc]</button>
+          </div>
+        </div>
+      `;
+
+      this.overlayEl.querySelectorAll('[data-enc-choice]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.resolveEncounterChoice((btn as HTMLElement).dataset.encChoice!);
+        });
+      });
+      this.overlayEl.querySelector('#btn-close-enc')?.addEventListener('click', () => {
+        this.engine.closeModalToExplore();
+      });
+      return;
+    }
+
     if (mode === 'world_map') {
       this.overlayEl.classList.remove('battle-dock');
       const p = this.engine.player;
@@ -1438,6 +1492,23 @@ export class UIManager {
           const m = MAPS[id];
           const isHere = p.mapId === id;
           const canTravel = p.awakened || id === 'village';
+          const quickSpots: Array<{ label: string; x: number; y: number }> = [];
+          for (const npc of m.npcs.slice(0, 2)) {
+            quickSpots.push({ label: npc.name.split(/[·（(]/)[0].trim().slice(0, 4), x: npc.x, y: npc.y });
+          }
+          if (m.beastSpawns.length > 0 && quickSpots.length < 3) {
+            const sp = m.beastSpawns[Math.floor(m.beastSpawns.length / 2)];
+            quickSpots.push({ label: '魂兽区', x: sp.x, y: sp.y });
+          }
+          const quickHtml =
+            canTravel && quickSpots.length > 0
+              ? `<div class="map-quick-row">${quickSpots
+                  .map(
+                    (qs) =>
+                      `<button class="map-quick-pill" data-warp-map="${id}" data-warp-x="${qs.x}" data-warp-y="${qs.y}" data-warp-label="${this.escapeHtml(qs.label)}">⚡${this.escapeHtml(qs.label)}</button>`
+                  )
+                  .join('')}</div>`
+              : '';
           return `
             <div class="bounty-row ${isHere ? 'ready' : ''}">
               <div class="bounty-main">
@@ -1446,6 +1517,7 @@ export class UIManager {
                   ${m.name} ${isHere ? '<span class="safe">(当前位置)</span>' : ''}
                 </div>
                 <div class="bounty-desc">${m.subtitle}（尺寸 ${m.width}×${m.height}）</div>
+                ${quickHtml}
               </div>
               <button class="btn-claim-bounty" data-travel="${id}" ${isHere || !canTravel ? 'disabled' : ''}>
                 ${isHere ? '所在' : !canTravel ? '需觉醒' : '传送'}
@@ -1458,11 +1530,12 @@ export class UIManager {
       this.overlayEl.innerHTML = `
         <div class="modal-card quests-modal">
           <div class="shop-header">
-            <span>🗺 斗罗大陆舆图（7大区域快速传送）</span>
+            <span>🗺 斗罗大陆舆图（快速传送 & 地标直达）</span>
             <span class="coins-pill">当前：${MAPS[p.mapId].name}</span>
           </div>
-          <div class="bounty-list" style="max-height: 270px;">${cards}</div>
+          <div class="bounty-list" style="max-height: 268px;">${cards}</div>
           <div class="modal-actions">
+            ${p.awakened ? `<button id="btn-roll-encounter" class="btn-mini btn-save-primary" style="margin-right:auto;">🎲 游历奇遇</button>` : ''}
             <button id="btn-close-map" class="btn-secondary">关闭 [Esc]</button>
           </div>
         </div>
@@ -1473,6 +1546,20 @@ export class UIManager {
           this.engine.fastTravel((btn as HTMLElement).dataset.travel as MapId);
         });
       });
+      this.overlayEl.querySelectorAll('[data-warp-map]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const el = btn as HTMLElement;
+          this.engine.fastTravelToPoint(
+            el.dataset.warpMap as MapId,
+            Number(el.dataset.warpX),
+            Number(el.dataset.warpY),
+            el.dataset.warpLabel ?? '地标'
+          );
+        });
+      });
+      this.overlayEl.querySelector('#btn-roll-encounter')?.addEventListener('click', () => {
+        this.engine.triggerRandomEncounter();
+      });
       this.overlayEl.querySelector('#btn-close-map')?.addEventListener('click', () => {
         this.engine.closeModalToExplore();
       });
@@ -1482,28 +1569,39 @@ export class UIManager {
     if (mode === 'tower') {
       this.overlayEl.classList.remove('battle-dock');
       const p = this.engine.player;
-      const nextFloorNum = Math.min(20, p.towerFloor + 1);
-      const nextFloor = getTowerFloor(nextFloorNum)!;
-      const enemy = getSoulBeastById(nextFloor.enemyId);
-      const bonusLabel = nextFloor.bonusPetId
-        ? `🎁 通关赠魂灵【${getPetDefById(nextFloor.bonusPetId).name}】`
-        : nextFloor.bonusItem
-          ? `🎁 ${getItemById(nextFloor.bonusItem.id)?.name ?? ''}×${nextFloor.bonusItem.count}`
-          : '';
+      const hellUnlocked = isHellRoadUnlocked(p);
+      const hellCleared = p.hellRoadStage ?? 0;
+      const godUnlocked = isGodTrialUnlocked(p);
+      const activeGodPath: GodhoodPath = p.godhoodPath ?? this.godPath;
+      const godStage = p.godhoodPath === activeGodPath ? (p.godTrialStage ?? 0) : 0;
 
-      const clearedBtns = Array.from({ length: p.towerFloor }, (_, i) => i + 1)
-        .slice(-5)
-        .map(
-          (f) => `<button class="btn-mini" data-tower-floor="${f}">重刷${f}层</button>`
-        )
-        .join('');
+      const tTabs = `
+        <div class="tab-bar">
+          <button class="tab-btn ${this.towerTab === 'tower' ? 'active' : ''}" data-ttab="tower">🗼 试炼塔 (${p.towerFloor}/20)</button>
+          <button class="tab-btn ${this.towerTab === 'hell' ? 'active' : ''}" data-ttab="hell">🩸 杀戮地狱路 (${hellCleared}/3)</button>
+          <button class="tab-btn ${this.towerTab === 'god' ? 'active' : ''}" data-ttab="god">👑 百级成神考 (${p.godRingUnlocked ? '已成神' : `${godStage}/3`})</button>
+        </div>
+      `;
 
-      this.overlayEl.innerHTML = `
-        <div class="modal-card quests-modal">
-          <div class="shop-header">
-            <span>🗼 斗罗试炼塔（1~20层挑战）</span>
-            <span class="coins-pill">已通关：${p.towerFloor} / 20 层</span>
-          </div>
+      let tBody = '';
+      let footerAction = '';
+      if (this.towerTab === 'tower') {
+        const nextFloorNum = Math.min(20, p.towerFloor + 1);
+        const nextFloor = getTowerFloor(nextFloorNum)!;
+        const enemy = getSoulBeastById(nextFloor.enemyId);
+        const bonusLabel = nextFloor.bonusPetId
+          ? `🎁 通关赠魂灵【${getPetDefById(nextFloor.bonusPetId).name}】`
+          : nextFloor.bonusItem
+            ? `🎁 ${getItemById(nextFloor.bonusItem.id)?.name ?? ''}×${nextFloor.bonusItem.count}`
+            : '';
+
+        const clearedBtns = Array.from({ length: p.towerFloor }, (_, i) => i + 1)
+          .slice(-5)
+          .map(
+            (f) => `<button class="btn-mini" data-tower-floor="${f}">重刷${f}层</button>`
+          )
+          .join('');
+        tBody = `
           <div class="quest-board-current">
             <div><strong>${
               p.towerFloor >= 20 ? '🏆 全20层制霸！可任意重刷第20层传说试炼！' : `下一挑战：第 ${nextFloorNum} 层 · ${nextFloor.title}`
@@ -1511,21 +1609,118 @@ export class UIManager {
             <div class="qb-sub">守关强敌：${enemy.name}（Lv.${nextFloor.enemyLevel} · ${nextFloor.enemyYears}年）</div>
             <div class="bounty-reward" style="margin-top:4px;">首通奖励：+${nextFloor.rewardExp} 经验 · +${nextFloor.rewardCoins} 魂币 ${bonusLabel}</div>
           </div>
-          <div class="qb-section-title">特色里程碑：第8层赠【翡翠天鹅(治疗宠)】 · 第18层赠【三眼金猊(神兽)】 · 第20层【十万年泰坦化身】</div>
+          <div class="qb-section-title">特色里程碑：第8层赠【翡翠天鹅】 · 第18层赠【三眼金猊】 · 第20层【十万年泰坦化身】</div>
           ${clearedBtns ? `<div class="tower-replay-row">${clearedBtns}</div>` : ''}
+        `;
+        footerAction = `<button id="btn-go-tower" class="btn-primary">${p.towerFloor > 0 && p.towerFloor < 20 ? `⚡ 继续挑战第 ${nextFloorNum} 层` : `⚔ 挑战第 ${nextFloorNum} 层`}</button>`;
+      } else if (this.towerTab === 'hell') {
+        const rows = HELL_ROAD_STAGES.map((st) => {
+          const cleared = hellCleared >= st.stage;
+          const canGo = hellUnlocked && st.stage <= hellCleared + 1;
+          const itemTxt = st.rewardItem
+            ? ` · ${getItemById(st.rewardItem.id)?.name ?? st.rewardItem.id}×${st.rewardItem.count}`
+            : '';
+          return `
+            <div class="bounty-row ${cleared ? 'ready' : ''}">
+              <div class="bounty-main">
+                <div class="bounty-title">
+                  <span class="bounty-tag ${cleared ? 'mile' : 'rep'}">第${st.stage}关</span>
+                  ${st.title}
+                </div>
+                <div class="bounty-desc">${st.subtitle}</div>
+                <div class="bounty-reward">奖励：+${st.rewardExp}经验 · +${st.rewardCoins}魂币${itemTxt}${st.awakensDomain ? ' · ★杀神领域·修罗真域' : ''}</div>
+              </div>
+              <button class="btn-claim-bounty" data-hell-stage="${st.stage}" ${!canGo ? 'disabled' : ''}>
+                ${!hellUnlocked ? '需Lv55/12层' : cleared ? '重刷' : canGo ? '🩸 挑战' : '未解锁'}
+              </button>
+            </div>
+          `;
+        }).join('');
+        tBody = `
+          <div class="qb-section-title" style="color:#fca5a5;">特殊规则：全程封禁普通魂环技！凭普攻、本命技、魂骨技、唐门暗器与领域通关！</div>
+          <div class="bounty-list" style="max-height: 225px;">${rows}</div>
+        `;
+      } else {
+        const stages = getGodTrialStagesByPath(activeGodPath);
+        const pathSwitch = `
+          <div class="god-path-bar">
+            <button class="btn-mini ${activeGodPath === 'sea_god' ? 'btn-save-primary' : ''}" data-god-path="sea_god" ${p.godRingUnlocked && p.godhoodPath !== 'sea_god' ? 'disabled' : ''}>🔱 海神神考（控制/全体定身）</button>
+            <button class="btn-mini ${activeGodPath === 'asura_god' ? 'btn-save-primary' : ''}" data-god-path="asura_god" ${p.godRingUnlocked && p.godhoodPath !== 'asura_god' ? 'disabled' : ''}>⚔ 修罗神考（爆发/双段灼烧）</button>
+          </div>
+        `;
+        const rows = stages
+          .map((st) => {
+            const cleared = p.godhoodPath === activeGodPath && godStage >= st.stage;
+            const canGo = godUnlocked && st.stage <= godStage + 1;
+            const itemTxt = st.rewardItem
+              ? ` · ${getItemById(st.rewardItem.id)?.name ?? st.rewardItem.id}×${st.rewardItem.count}`
+              : '';
+            return `
+              <div class="bounty-row ${cleared ? 'ready' : ''}">
+                <div class="bounty-main">
+                  <div class="bounty-title">
+                    <span class="bounty-tag ${cleared ? 'mile' : 'rep'}">${st.stage}考</span>
+                    ${st.title}
+                  </div>
+                  <div class="bounty-desc">${st.subtitle}</div>
+                  <div class="bounty-reward">奖励：+${st.rewardCoins}魂币${itemTxt}${st.ascendsToGod ? ' · 👑Lv.100 & 第10金红神环' : ''}</div>
+                </div>
+                <button class="btn-claim-bounty" data-god-stage="${st.stage}" ${!canGo ? 'disabled' : ''}>
+                  ${!godUnlocked ? '需Lv90/20层' : cleared ? '重战' : canGo ? '👑 迎考' : '未解锁'}
+                </button>
+              </div>
+            `;
+          })
+          .join('');
+        tBody = `
+          ${pathSwitch}
+          <div class="bounty-list" style="max-height: 205px;">${rows}</div>
+        `;
+      }
+
+      this.overlayEl.innerHTML = `
+        <div class="modal-card quests-modal">
+          <div class="shop-header">
+            <span>🗼 终局试炼殿 · 试炼塔 / 地狱路 / 成神考</span>
+            <span class="coins-pill">${p.godRingUnlocked ? '👑 百级神祇' : `Lv.${p.level} · ${p.towerFloor}/20层`}</span>
+          </div>
+          ${tTabs}
+          ${tBody}
           <div class="modal-actions">
             <button id="btn-close-tower" class="btn-secondary">离开 [Esc]</button>
-            <button id="btn-go-tower" class="btn-primary">${p.towerFloor > 0 && p.towerFloor < 20 ? `⚡ 继续挑战第 ${nextFloorNum} 层` : `⚔ 挑战第 ${nextFloorNum} 层`}</button>
+            ${footerAction}
           </div>
         </div>
       `;
 
+      this.overlayEl.querySelectorAll('[data-ttab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.towerTab = (btn as HTMLElement).dataset.ttab as 'tower' | 'hell' | 'god';
+          this.renderOverlay();
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-god-path]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.godPath = (btn as HTMLElement).dataset.godPath as GodhoodPath;
+          this.renderOverlay();
+        });
+      });
       this.overlayEl.querySelector('#btn-go-tower')?.addEventListener('click', () => {
-        this.engine.startTowerFloor(nextFloorNum);
+        this.engine.startTowerFloor(Math.min(20, p.towerFloor + 1));
       });
       this.overlayEl.querySelectorAll('[data-tower-floor]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.engine.startTowerFloor(Number((btn as HTMLElement).dataset.towerFloor));
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-hell-stage]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.startHellRoadStage(Number((btn as HTMLElement).dataset.hellStage));
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-god-stage]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.startGodTrialStage(activeGodPath, Number((btn as HTMLElement).dataset.godStage));
         });
       });
       this.overlayEl.querySelector('#btn-close-tower')?.addEventListener('click', () => {
@@ -1608,6 +1803,23 @@ export class UIManager {
         `;
       }).join('');
 
+      const bracketHtml = `
+        <div class="tour-bracket">
+          ${TOURNAMENT_MATCHES.map((m, idx) => {
+            const cleared = p.tournamentWins.includes(m.id);
+            const unlocked = !m.requireMatchId || p.tournamentWins.includes(m.requireMatchId);
+            const shortName = m.academyName.replace('学院·冠军战', '').replace('学院', '');
+            return `${idx > 0 ? '<span class="bracket-arrow">▸</span>' : ''}<div class="bracket-node ${cleared ? 'done' : unlocked ? 'cur' : 'lock'}">${cleared ? '✓' : idx + 1} ${shortName}</div>`;
+          }).join('')}
+          <span class="bracket-arrow">▸</span>
+          ${
+            p.tournamentWins.length >= 5 && !p.tournamentTrophyClaimed
+              ? `<button id="btn-claim-trophy" class="bracket-node trophy ready">🏆 领奖杯</button>`
+              : `<div class="bracket-node trophy ${p.tournamentTrophyClaimed ? 'done' : 'lock'}">${p.tournamentTrophyClaimed ? '👑 冠军' : '🏆 冠军'}</div>`
+          }
+        </div>
+      `;
+
       this.overlayEl.innerHTML = `
         <div class="modal-card quests-modal">
           <div class="shop-header">
@@ -1615,12 +1827,17 @@ export class UIManager {
             <span class="coins-pill">段位：${latestTier ? latestTier.tierName : '无段位'} · 精英 ${p.tournamentWins.length}/5</span>
           </div>
           ${arenaTabs}
-          <div class="bounty-list" style="max-height: 235px;">${this.arenaTab === 'ladder' ? rows : tourRows}</div>
+          ${this.arenaTab === 'tournament' ? bracketHtml : ''}
+          <div class="bounty-list" style="max-height: ${this.arenaTab === 'tournament' ? '205px' : '235px'};">${this.arenaTab === 'ladder' ? rows : tourRows}</div>
           <div class="modal-actions">
             <button id="btn-close-arena" class="btn-secondary">离开擂台 [Esc]</button>
           </div>
         </div>
       `;
+
+      this.overlayEl.querySelector('#btn-claim-trophy')?.addEventListener('click', () => {
+        this.engine.claimTournamentTrophy();
+      });
 
       this.overlayEl.querySelectorAll('[data-atab]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1849,9 +2066,16 @@ export class UIManager {
 
     if (mode === 'shop') {
       this.overlayEl.classList.remove('battle-dock');
+      const qtyBar = ([1, 5, 10] as const)
+        .map(
+          (q) =>
+            `<button class="btn-mini ${this.shopQty === q ? 'btn-save-primary' : ''}" data-shop-qty="${q}">×${q}</button>`
+        )
+        .join('');
       const rows = ITEMS.map((item) => {
         const owned = this.engine.player.items[item.id] ?? 0;
-        const canBuy = this.engine.player.coins >= item.price;
+        const total = item.price * this.shopQty;
+        const canBuy = this.engine.player.coins >= total;
         return `
           <div class="shop-row">
             <div class="shop-info">
@@ -1859,7 +2083,7 @@ export class UIManager {
               <div class="shop-desc">${item.description}</div>
             </div>
             <button class="btn-buy ${canBuy ? '' : 'disabled'}" data-buy="${item.id}" ${canBuy ? '' : 'disabled'}>
-              ${item.price} 币
+              ${this.shopQty > 1 ? `×${this.shopQty} · ` : ''}${total} 币
             </button>
           </div>
         `;
@@ -1869,17 +2093,29 @@ export class UIManager {
         <div class="modal-card shop-card">
           <div class="shop-header">
             <span>百草灵药铺</span>
-            <span class="coins-pill"><span class="coin-dot">币</span> ${this.engine.player.coins} 魂币</span>
+            <div class="shop-qty-bar">${qtyBar}<span class="coins-pill"><span class="coin-dot">币</span> ${this.engine.player.coins}</span></div>
           </div>
           <div class="shop-list">${rows}</div>
           <div class="modal-actions">
+            <button id="btn-shop-rest" class="btn-mini btn-save-primary" style="margin-right:auto;">✨ 免费调息回满</button>
             <button id="btn-close-shop" class="btn-secondary">离开店铺</button>
           </div>
         </div>
       `;
 
+      this.overlayEl.querySelectorAll('[data-shop-qty]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.shopQty = Number((btn as HTMLElement).dataset.shopQty) as 1 | 5 | 10;
+          this.renderOverlay();
+        });
+      });
       this.overlayEl.querySelectorAll('.btn-buy').forEach((btn) => {
-        btn.addEventListener('click', () => this.engine.buyItem((btn as HTMLElement).dataset.buy!));
+        btn.addEventListener('click', () =>
+          this.engine.buyItem((btn as HTMLElement).dataset.buy!, this.shopQty)
+        );
+      });
+      this.overlayEl.querySelector('#btn-shop-rest')?.addEventListener('click', () => {
+        this.engine.restAtShop();
       });
       this.overlayEl.querySelector('#btn-close-shop')?.addEventListener('click', () => {
         this.engine.closeModalToExplore();
@@ -2057,27 +2293,36 @@ export class UIManager {
                 .map((entry, i) => {
                   const cost = entry.effectiveMpCost ?? entry.skill.mpCost;
                   const noMp = this.engine.player.mp < cost;
+                  const isSealed = Boolean(entry.sealedReason);
                   const badgeColor = entry.ringColor ? getRingHexColor(entry.ringColor) : '#38bdf8';
-                  const tierChip =
-                    entry.kind === 'bone'
-                      ? `<span class="bone-skill-tag">魂骨技</span>`
-                      : entry.isDualRedSkill
-                        ? `<span class="red-dual-tag">红环双技</span>`
-                        : entry.kind === 'ring' && entry.linkageBadge
-                          ? `<span class="linkage-badge ${entry.linkageTier ?? 'fusion'}">${entry.linkageBadge}</span>`
-                          : '';
+                  const tierChip = isSealed
+                    ? `<span class="sealed-skill-tag">地狱禁技</span>`
+                    : entry.kind === 'god'
+                      ? `<span class="god-skill-tag">百级神技</span>`
+                      : entry.kind === 'bone'
+                        ? `<span class="bone-skill-tag">魂骨技</span>`
+                        : entry.isDualRedSkill
+                          ? `<span class="red-dual-tag">红环双技</span>`
+                          : entry.kind === 'ring' && entry.linkageBadge
+                            ? `<span class="linkage-badge ${entry.linkageTier ?? 'fusion'}">${entry.linkageBadge}</span>`
+                            : '';
                   const burstMark =
-                    entry.kind === 'ring' && entry.isResonanceReady
+                    !isSealed && entry.kind === 'ring' && entry.isResonanceReady
                       ? '<span class="burst-tag">★真身</span>'
                       : '';
                   const aoeMark = entry.skill.isAoe
                     ? '<span class="aoe-tag">群体</span>'
                     : '';
+                  const tacMarks = (entry.tacticalTags ?? [])
+                    .slice(0, 2)
+                    .map((t) => `<span class="tactical-tag ${t.kind}">${t.label}</span>`)
+                    .join('');
+                  const hasBreakTag = Boolean(entry.tacticalTags?.some((t) => t.kind === 'break'));
                   return `
-                    <button class="bat-skill-btn ${entry.kind === 'ring' && entry.isResonanceReady ? 'resonance-ready' : ''}" data-skill-idx="${i}" title="${this.escapeHtml(entry.linkageSummary ?? entry.skill.description)}" ${!isPlayerTurn || noMp ? 'disabled' : ''}>
+                    <button class="bat-skill-btn ${!isSealed && entry.kind === 'ring' && entry.isResonanceReady ? 'resonance-ready' : ''} ${hasBreakTag ? 'tactical-break' : ''} ${isSealed ? 'sealed-skill' : ''}" data-skill-idx="${i}" title="${this.escapeHtml(isSealed ? entry.sealedReason! : entry.linkageSummary ?? entry.skill.description)}" ${!isPlayerTurn || noMp || isSealed ? 'disabled' : ''}>
                       <span class="skill-dot" style="background:${badgeColor}"></span>
-                      <span class="skill-name">${entry.skill.name} ${aoeMark}${tierChip}${burstMark}</span>
-                      <span class="skill-cost">${cost} MP</span>
+                      <span class="skill-name">${entry.skill.name} ${aoeMark}${tierChip}${tacMarks}${burstMark}</span>
+                      <span class="skill-cost">${isSealed ? '封' : `${cost} MP`}</span>
                     </button>
                   `;
                 })
@@ -2093,7 +2338,7 @@ export class UIManager {
         )
           .map((w) => {
             const cnt = this.engine.player.hiddenWeapons[w.id] ?? 0;
-            return `<button class="bat-item-btn bat-hw-btn" data-hw="${w.id}" style="border-color:${w.accentColor};color:${w.accentColor};" ${!isPlayerTurn ? 'disabled' : ''}>🎯 ${w.name}${w.isAoe ? ' [群体]' : ''}（0MP · 破甲${Math.round(w.armorPen * 100)}%） ×${cnt}</button>`;
+            return `<button class="bat-item-btn bat-hw-btn" data-hw="${w.id}" style="border-color:${w.accentColor};color:${w.accentColor};" ${!isPlayerTurn ? 'disabled' : ''}>🎯 ${w.name}${w.isAoe ? ' [群体]' : ''}${telegraphing ? ' ⚡破招' : ''}（0MP · 破甲${Math.round(w.armorPen * 100)}%） ×${cnt}</button>`;
           })
           .join('');
         popupHtml = `
@@ -2122,7 +2367,7 @@ export class UIManager {
           <button id="bat-basic" class="mh-cmd-btn primary" title="${this.escapeHtml(soul?.basicAttackName ?? '攻击')} (+8MP · 共鸣+1)" ${!isPlayerTurn ? 'disabled' : ''}><span>⚔ 攻击</span><kbd>Q</kbd></button>
           <button id="bat-skills" class="mh-cmd-btn ${this.battleSubmenu === 'skills' ? 'active' : ''} ${resReady ? 'resonance-ready' : ''}" title="武魂技 / 领域 / 双生切换" ${!isPlayerTurn ? 'disabled' : ''}><span>✨ 法术</span><kbd>W</kbd></button>
           <button id="bat-items" class="mh-cmd-btn ${this.battleSubmenu === 'items' ? 'active' : ''}" title="丹药与唐门暗器" ${!isPlayerTurn ? 'disabled' : ''}><span>💊 道具</span><kbd>E</kbd></button>
-          <button id="bat-guard" class="mh-cmd-btn ${telegraphing ? 'guard-pulse' : ''}" title="格挡减伤45% (+22MP)" ${!isPlayerTurn ? 'disabled' : ''}><span>🛡 防御</span><kbd>D</kbd></button>
+          <button id="bat-guard" class="mh-cmd-btn ${telegraphing ? 'guard-pulse' : ''}" title="${telegraphing ? '完美格挡蓄力重击减伤62% (+22MP)' : '格挡减伤45% (+22MP)'}" ${!isPlayerTurn ? 'disabled' : ''}><span>🛡 防御</span><kbd>D</kbd></button>
           <button id="bat-capture" class="mh-cmd-btn" title="仅限单只残血野兽" ${!isPlayerTurn || !canCapture ? 'disabled' : ''}><span>🔮 捕捉</span><kbd>宠</kbd></button>
           ${railSpecialBtn}
           ${railTargetBtn}

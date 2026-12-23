@@ -195,7 +195,10 @@ export type GameMode =
   | 'tower'
   | 'party'
   | 'battle_prep'
-  | 'saves';
+  | 'saves'
+  | 'encounter';
+
+export type GodhoodPath = 'sea_god' | 'asura_god';
 
 export type CompanionAssetKind = 'hero' | 'npc';
 
@@ -489,6 +492,13 @@ export interface PlayerState {
   equippedDomainId: string | null;
   tournamentWins: string[];
   battleSpeed?: 1 | 2;
+  hellRoadStage?: number;
+  hellRoadCleared?: boolean;
+  godhoodPath?: GodhoodPath | null;
+  godTrialStage?: number;
+  godRingUnlocked?: boolean;
+  tournamentTrophyClaimed?: boolean;
+  encountersCompleted?: number;
 }
 
 export interface HiddenWeaponDef {

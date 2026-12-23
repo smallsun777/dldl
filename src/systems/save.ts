@@ -105,6 +105,13 @@ export function createInitialPlayer(
     unlockedDomains: [],
     equippedDomainId: null,
     tournamentWins: [],
+    hellRoadStage: 0,
+    hellRoadCleared: false,
+    godhoodPath: null,
+    godTrialStage: 0,
+    godRingUnlocked: false,
+    tournamentTrophyClaimed: false,
+    encountersCompleted: 0,
   };
 }
 
@@ -201,6 +208,17 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
     tournamentWins: Array.isArray(parsed.tournamentWins)
       ? [...parsed.tournamentWins]
       : [],
+    hellRoadStage: typeof parsed.hellRoadStage === 'number' ? parsed.hellRoadStage : 0,
+    hellRoadCleared: Boolean(parsed.hellRoadCleared),
+    godhoodPath:
+      parsed.godhoodPath === 'sea_god' || parsed.godhoodPath === 'asura_god'
+        ? parsed.godhoodPath
+        : null,
+    godTrialStage: typeof parsed.godTrialStage === 'number' ? parsed.godTrialStage : 0,
+    godRingUnlocked: Boolean(parsed.godRingUnlocked),
+    tournamentTrophyClaimed: Boolean(parsed.tournamentTrophyClaimed),
+    encountersCompleted:
+      typeof parsed.encountersCompleted === 'number' ? parsed.encountersCompleted : 0,
   };
   syncUnlockedCompanions(merged);
   syncUnlockedDomains(merged);

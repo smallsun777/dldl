@@ -7,6 +7,7 @@ import { getSoulSkillById } from '../data/soulSkills';
 import { evaluateRingLinkage } from './soulLinkage';
 import {
   AllocatedStats,
+  GodhoodPath,
   PendingRingDrop,
   PlayerState,
   RingColor,
@@ -41,8 +42,14 @@ export function expForLevel(level: number): number {
 export function getTitleByLevel(
   level: number,
   ringCount: number,
-  douluoTitle?: string
+  douluoTitle?: string,
+  godhoodPath?: GodhoodPath | null
 ): string {
+  if (level >= 100) {
+    if (godhoodPath === 'sea_god') return '海神 · 百级神祇';
+    if (godhoodPath === 'asura_god') return '修罗神 · 百级神祇';
+    return '百级神祇';
+  }
   if (level >= 91 && ringCount >= 9) {
     const clean = (douluoTitle ?? '').trim().slice(0, 4);
     if (clean) return `${clean}斗罗`;
@@ -124,7 +131,8 @@ export function getMentalPower(player: PlayerState): number {
     (player.rings?.length ?? 0) * 25 + (player.secondaryRings?.length ?? 0) * 18;
   const boneBonus = (player.ownedBones?.length ?? 0) * 20;
   const permBonus = player.permBonusMental ?? 0;
-  return Math.round(base + spiBonus + medBonus + ringBonus + boneBonus + permBonus);
+  const godBonus = player.godRingUnlocked ? 200 : 0;
+  return Math.round(base + spiBonus + medBonus + ringBonus + boneBonus + permBonus + godBonus);
 }
 
 export function getMentalRealm(mentalPower: number): MentalRealmInfo {
@@ -336,6 +344,13 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
       allocCrit +
       party.crit
   );
+  if (player.godRingUnlocked || player.level >= 100) {
+    player.maxHp = Math.round(player.maxHp * 1.18);
+    player.maxMp = Math.round(player.maxMp * 1.18);
+    player.baseAtk = Math.round(player.baseAtk * 1.18);
+    player.baseDef = Math.round(player.baseDef * 1.18);
+    player.baseSpd = Math.round(player.baseSpd * 1.1);
+  }
   player.expToNext = expForLevel(player.level);
 
   if (fullRestore) {
