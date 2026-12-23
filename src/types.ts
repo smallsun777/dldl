@@ -270,6 +270,7 @@ export interface CompanionSkillDef {
   effectValue: number;
   effectTurns: number;
   isSupport?: boolean;
+  purify?: boolean;
 }
 
 export interface CompanionDef {

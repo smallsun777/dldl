@@ -61,6 +61,7 @@ import {
   getFocusedEnemy,
   getRaidEscortReduction,
   isEnemyTelegraphingHeavy,
+  isRaidSoloPressureActive,
 } from '../systems/battle';
 import {
   calcAbsorptionRate,
@@ -102,6 +103,7 @@ export class UIManager {
   private selectedAvatar: AvatarId = 'swordsman';
   private charTab: 'stats' | 'bones' | 'domains' | 'rings' = 'stats';
   private petsForgeTab: 'pets' | 'forge' | 'weapons' | 'dispatch' = 'pets';
+  private partyRoleFilter: 'all' | '强攻系' | '敏攻系' | '控制系' | '辅助系' = 'all';
   private lockedAffixByGear: Record<string, number> = {};
   private targetSetId: 'set_swift' | 'set_breaker' | 'set_venom' = 'set_swift';
   private targetSlot: GearSlot = 'weapon';
@@ -125,7 +127,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">18.0 · 秘境神匠</span>
+              <span class="brand-sub">19.0 · 史莱克全员</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -1221,7 +1223,20 @@ export class UIManager {
             <div class="fusion-preview-desc">编入至少 1 名伙伴即可激活【武魂融合技】与三人协同作战！</div>
           </div>`;
 
-      const rosterHtml = COMPANIONS.map((c) => {
+      const filteredCompanions =
+        this.partyRoleFilter === 'all'
+          ? COMPANIONS
+          : COMPANIONS.filter((c) => c.soulType === this.partyRoleFilter);
+      const roleFilterHtml = `
+        <div class="tab-bar party-filter-bar">
+          <button class="tab-btn ${this.partyRoleFilter === 'all' ? 'active' : ''}" data-pfilter="all">全部(${COMPANIONS.length})</button>
+          <button class="tab-btn ${this.partyRoleFilter === '强攻系' ? 'active' : ''}" data-pfilter="强攻系">强攻(${COMPANIONS.filter((c) => c.soulType === '强攻系').length})</button>
+          <button class="tab-btn ${this.partyRoleFilter === '敏攻系' ? 'active' : ''}" data-pfilter="敏攻系">敏攻(${COMPANIONS.filter((c) => c.soulType === '敏攻系').length})</button>
+          <button class="tab-btn ${this.partyRoleFilter === '控制系' ? 'active' : ''}" data-pfilter="控制系">控制(${COMPANIONS.filter((c) => c.soulType === '控制系').length})</button>
+          <button class="tab-btn ${this.partyRoleFilter === '辅助系' ? 'active' : ''}" data-pfilter="辅助系">辅助(${COMPANIONS.filter((c) => c.soulType === '辅助系').length})</button>
+        </div>
+      `;
+      const rosterHtml = filteredCompanions.map((c) => {
         const unlocked = (p.unlockedCompanions ?? []).includes(c.id);
         const deployed = partyIds.includes(c.id);
         const canBuy = !unlocked && c.earlyRecruitCost > 0 && p.coins >= c.earlyRecruitCost;
@@ -1268,6 +1283,7 @@ export class UIManager {
           <div class="party-formation-row">${slotsHtml}</div>
           ${fusionHtml}
           <div class="qb-section-title">预设伙伴名录（${(p.unlockedCompanions ?? []).length}/${COMPANIONS.length} 已解锁，最多上阵 2 名）</div>
+          ${roleFilterHtml}
           <div class="bounty-list party-roster-list">${rosterHtml}</div>
           <div class="modal-actions">
             <button id="btn-close-party" class="btn-secondary">关闭 [Esc]</button>
@@ -1279,6 +1295,12 @@ export class UIManager {
         this.engine.setPartyEnabled(!this.engine.player.partyEnabled);
       });
 
+      this.overlayEl.querySelectorAll('[data-pfilter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.partyRoleFilter = (btn as HTMLElement).dataset.pfilter as 'all' | '强攻系' | '敏攻系' | '控制系' | '辅助系';
+          this.renderOverlay();
+        });
+      });
       this.overlayEl.querySelectorAll('[data-party-toggle]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.engine.togglePartyCompanion((btn as HTMLElement).dataset.partyToggle!);
@@ -2879,6 +2901,10 @@ export class UIManager {
       const escRedPct = Math.round(getRaidEscortReduction(b, focused) * 100);
       const raidHeadBadges = raidDef
         ? `<span class="raid-hud-pill">🔥 秘境${raidDef.mechanics.enrageTurn ? ` ${b.roundNumber}/${raidDef.mechanics.enrageTurn}回` : ''}</span>${
+            isRaidSoloPressureActive(b)
+              ? `<span class="raid-hud-pill danger-pulse">⚠ 独行神罚(-65%攻·召援破除)</span>`
+              : ''
+          }${
             escRedPct > 0 ? `<span class="raid-hud-pill warn">🛡护卫-${escRedPct}%</span>` : ''
           }${
             (focused.shield ?? 0) > 0 ? `<span class="raid-hud-pill shield">盾${focused.shield}</span>` : ''

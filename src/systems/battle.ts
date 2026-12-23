@@ -684,6 +684,13 @@ export function getRaidEscortReduction(battle: BattleState, target: BattleBeastI
   return escortAlive ? red : 0;
 }
 
+export function isRaidSoloPressureActive(battle: BattleState): boolean {
+  if (!battle.raidDungeonId) return false;
+  const raid = getRaidDungeonById(battle.raidDungeonId);
+  if (!raid?.mechanics.soloPressure) return false;
+  return battle.companions.filter((c) => c.hp > 0).length === 0;
+}
+
 export function applyRaidDamageToEnemy(
   player: PlayerState,
   battle: BattleState,
@@ -702,6 +709,11 @@ export function applyRaidDamageToEnemy(
   if (battle.raidDungeonId) {
     const escRed = getRaidEscortReduction(battle, target);
     if (escRed > 0) effDmg = Math.max(4, Math.round(rawDmg * (1 - escRed)));
+
+    // Ultimate Raid anti-solo suppression: -65% damage dealt when 0 alive companions
+    if (isRaidSoloPressureActive(battle)) {
+      effDmg = Math.max(4, Math.round(effDmg * 0.35));
+    }
 
     // Cap single non-fusion hit vs Raid Boss to 18% maxHp so bosses cannot be burst down in 2-3 hits
     if (!opts?.isFusion && target === battle.enemies[0]) {
@@ -728,7 +740,11 @@ export function applyRaidDamageToEnemy(
       pushLog(battle, `⚠ 逆鳞反伤！你受到 ${refDmg} 点反震伤害！`);
     }
     const baseBreakerMult = opts?.isBreaker || (opts?.armorPen ?? 0) >= 0.3 ? 1.8 : 1.0;
-    const breakerMult = baseBreakerMult * (1 + breakBonus);
+    const fusionRaidBonus =
+      battle.raidDungeonId && opts?.isFusion && battle.companions.some((c) => c.hp > 0)
+        ? 1.5
+        : 1.0;
+    const breakerMult = baseBreakerMult * (1 + breakBonus) * fusionRaidBonus;
     const shieldHit = Math.round(effDmg * breakerMult);
     const eIdx = Math.max(0, battle.enemies.indexOf(target));
     if (shieldHit >= curShield) {
@@ -2197,20 +2213,31 @@ export function performPlayerSkill(
     for (const tgt of targets) {
       if (tgt.hp <= 0 || Math.random() >= effChance) continue;
       if (skill.effectType === 'bind') {
-        upsertStatus(tgt.statuses, {
-          type: 'bind',
-          turns: skill.effectTurns,
-          value: 0,
-        });
-        if (skill.effectValue > 0) {
-          upsertStatus(tgt.statuses, {
-            type: 'poison',
-            turns: 2,
-            value: Math.max(4, Math.round(atk * skill.effectValue)),
-          });
-          appliedBindPoison = true;
+        const raidDef = battle.raidDungeonId
+          ? getRaidDungeonById(battle.raidDungeonId)
+          : undefined;
+        const immuneControl = Boolean(
+          raidDef?.mechanics.controlImmune && !isResonanceBurst && entry.kind !== 'god'
+        );
+        if (immuneControl) {
+          addFloating(battle, '神威免控!', 206, 84, '#f87171');
+          statusNote = '（敌方【神威免控】，仅破招/破盾/融合技可打断！）';
         } else {
-          appliedBind = true;
+          upsertStatus(tgt.statuses, {
+            type: 'bind',
+            turns: skill.effectTurns,
+            value: 0,
+          });
+          if (skill.effectValue > 0) {
+            upsertStatus(tgt.statuses, {
+              type: 'poison',
+              turns: 2,
+              value: Math.max(4, Math.round(atk * skill.effectValue)),
+            });
+            appliedBindPoison = true;
+          } else {
+            appliedBind = true;
+          }
         }
       } else if (skill.effectType === 'poison') {
         upsertStatus(tgt.statuses, {
@@ -2581,10 +2608,20 @@ export function performCompanionTurn(
         elapsed: 0,
         duration: 0.56,
       });
+      let purifiedNote = '';
+      if (skill.purify) {
+        const beforeLen = battle.playerStatuses.length;
+        battle.playerStatuses = battle.playerStatuses.filter(
+          (s) => s.type !== 'poison' && s.type !== 'burn'
+        );
+        if (battle.playerStatuses.length < beforeLen) {
+          purifiedNote = '，并驱散了毒灼';
+        }
+      }
       addFloating(battle, `${comp.def.name}+${pHeal}HP`, baseFloatX, baseFloatY, '#4ade80');
       pushLog(
         battle,
-        `队友【${comp.def.name}】施展【${skill.name}】，全队恢复并赋予 ${shieldVal} 点护盾！`
+        `队友【${comp.def.name}】施展【${skill.name}】，全队恢复并赋予 ${shieldVal} 点护盾${purifiedNote}！`
       );
       return 'heal';
     }
@@ -3007,6 +3044,37 @@ function tickRoundEnvironment(
           pushLog(battle, `深海吸魂！你被吸取了 ${drain} 点魂力。`);
         }
       }
+      if (isRaidSoloPressureActive(battle)) {
+        const penalty = Math.max(50, Math.round(player.maxHp * 0.14));
+        player.hp = Math.max(0, player.hp - penalty);
+        addFloating(battle, `⚡孤立神罚-${penalty}`, 56, 62, '#ef4444');
+        pushLog(
+          battle,
+          `⚠【神界孤立威压！】无人助战触发天罚 -${penalty} 真伤（我方伤害-65%），请点击【召援】破除！`
+        );
+        if (leadAlive && battle.roundNumber % 2 === 0) {
+          const healBoss = Math.round(leadAlive.maxHp * 0.1);
+          leadAlive.hp = Math.min(leadAlive.maxHp, leadAlive.hp + healBoss);
+          addFloating(battle, `神域复苏+${healBoss}`, 206, 64, '#4ade80');
+          pushLog(battle, `☠ ${leadAlive.def.name} 借孤立神域恢复了 ${healBoss} 点生命！`);
+        }
+        if (player.hp <= 0 && !tryTriggerSoulRevive(player, battle)) {
+          battle.outcome = 'lose';
+          battle.turn = 'over';
+          return;
+        }
+      }
+      if (battle.raidEnraged && raid.difficultyTier >= 5) {
+        const enrDmg = Math.max(60, Math.round(player.maxHp * 0.15));
+        player.hp = Math.max(0, player.hp - enrDmg);
+        addFloating(battle, `☠天劫真伤-${enrDmg}`, 56, 48, '#dc2626');
+        pushLog(battle, `☠【天劫裁决】狂暴余波造成 ${enrDmg} 点无视防御真伤！`);
+        if (player.hp <= 0 && !tryTriggerSoulRevive(player, battle)) {
+          battle.outcome = 'lose';
+          battle.turn = 'over';
+          return;
+        }
+      }
       if (
         m.enrageTurn &&
         battle.roundNumber >= m.enrageTurn &&
@@ -3203,8 +3271,10 @@ export function performSingleEnemyTurn(
 
   const damagePlayer = (mult: number, noteTag?: string): number => {
     const enemyAtkDebuff = battle.activeDomain?.def.enemyAtkDebuff ?? 0;
-    const effEnemyAtk = Math.round(actor.atk * (1 - enemyAtkDebuff));
+    const soloAtkMult = isRaidSoloPressureActive(battle) ? 1.45 : 1.0;
+    const effEnemyAtk = Math.round(actor.atk * (1 - enemyAtkDebuff) * soloAtkMult);
     // Hardcore Boss/Raid DEF penetration so bosses always deal meaningful threat
+    const raidDef = battle.raidDungeonId ? getRaidDungeonById(battle.raidDungeonId) : undefined;
     let enemyPen = 0;
     if (battle.raidDungeonId) {
       enemyPen = actor === battle.enemies[0] ? 0.38 : 0.24;
@@ -3216,6 +3286,18 @@ export function performSingleEnemyTurn(
     const effPDef = Math.round(pDef * (1 - enemyPen));
     const { dmg, isCrit } = computeDamage(effEnemyAtk, effPDef, mult * packScale, actor.crit);
     let remainingDmg = dmg;
+    if (raidDef) {
+      const tdPct = useHeavy
+        ? (raidDef.mechanics.heavyTrueDmgPct ?? 0)
+        : (raidDef.mechanics.hitTrueDmgPct ?? 0);
+      if (tdPct > 0) {
+        let trueDmg = Math.max(20, Math.round(player.maxHp * tdPct * (actor === battle.enemies[0] ? 1.0 : 0.6)));
+        if (guard) {
+          trueDmg = Math.round(trueDmg * (useHeavy ? 0.28 : 0.45));
+        }
+        remainingDmg += trueDmg;
+      }
+    }
     if (hasBlessing(battle, 'bl_iron_will')) {
       remainingDmg = Math.max(1, Math.round(remainingDmg * (1 - 0.16 * blessingScale(battle, 'bl_iron_will'))));
     }

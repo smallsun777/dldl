@@ -16,6 +16,11 @@ export interface RaidMechanicFlags {
   };
   mpDrainPerTurn?: number;
   enrageTurn?: number; // hard turn enrage timer
+  soloPressure?: boolean; // anti-solo divine suppression when 0 companions alive
+  controlImmune?: boolean; // boss resists ordinary bind (break/shatter still works)
+  hitTrueDmgPct?: number; // % player maxHp true damage bypassing DEF on direct hit
+  heavyTrueDmgPct?: number; // % player maxHp true damage bypassing DEF on heavy attack
+  spdMult?: number; // speed multiplier for raid boss & escorts
 }
 
 export interface RaidUnitSpec {
@@ -85,6 +90,7 @@ export const RAID_DUNGEONS: RaidDungeonDef[] = [
       escortDamageReduction: 0.3,
       inflictPlayerDot: { type: 'poison', pct: 0.06, turns: 2, everyTurns: 2 },
       phase2HealPct: 0.12,
+      heavyTrueDmgPct: 0.06,
     },
     mechanicsSummary: ['护卫减伤30%', '周期剧毒', '二阶段回血12%'],
     wipeHint: '女皇在护卫蜘蛛存活时减伤 30%，且每 2 回合施加剧毒！建议先用群体技清小怪、防住蓄力净化毒伤，并备足金疮药或召小队助战。',
@@ -132,6 +138,8 @@ export const RAID_DUNGEONS: RaidDungeonDef[] = [
       shieldPct: 0.16,
       shieldEveryTurns: 4,
       enrageTurn: 16,
+      heavyTrueDmgPct: 0.09,
+      spdMult: 1.15,
     },
     mechanicsSummary: ['双王复仇狂暴', '护盾16%', '16回合天劫'],
     wipeHint: '任意一王倒下将触发另一王【复仇狂暴】攻击 +25%！建议均衡压血、用群体/融合技同时击杀，并及时破招打断交替重击。',
@@ -179,6 +187,8 @@ export const RAID_DUNGEONS: RaidDungeonDef[] = [
       shieldReflectPct: 0.15,
       inflictPlayerDot: { type: 'burn', pct: 0.06, turns: 2, everyTurns: 2 },
       enrageTurn: 15,
+      heavyTrueDmgPct: 0.11,
+      spdMult: 1.25,
     },
     mechanicsSummary: ['反伤逆鳞盾22%', '周期灼烧', '15回合天劫'],
     wipeHint: '龙王每 3 回合生成 22% 血量【逆鳞反伤盾】（反伤15%）！留好唐门暗器、破招技或高爆发连携快速击碎护盾，破盾可触发定身与 +40% 易伤！',
@@ -205,8 +215,8 @@ export const RAID_DUNGEONS: RaidDungeonDef[] = [
       beastId: 'shenhai_mojing',
       level: 96,
       years: 999999,
-      hpMult: 4.6,
-      atkMult: 2.1,
+      hpMult: 5.2,
+      atkMult: 2.35,
       defMult: 1.56,
       telegraphName: '深海灭世雷暴',
     },
@@ -221,6 +231,9 @@ export const RAID_DUNGEONS: RaidDungeonDef[] = [
       phase3Threshold: 0.35,
       mpDrainPerTurn: 12,
       enrageTurn: 14,
+      hitTrueDmgPct: 0.05,
+      heavyTrueDmgPct: 0.14,
+      spdMult: 1.38,
     },
     mechanicsSummary: ['三阶段灭世', '护卫减伤30%', '每回合吸蓝12', '14回合天劫'],
     wipeHint: '魔鲸王 35% 血进入三阶段且第 14 回合后【天劫狂暴】！每回合吸取 12 魂力，务必带回魂丹/蓝银或海神领域，并尽快集火压血！',
@@ -245,30 +258,35 @@ export const RAID_DUNGEONS: RaidDungeonDef[] = [
     bgKey: 'bg_tower',
     lead: {
       beastId: 'anmo_xieshenhu',
-      level: 105,
+      level: 108,
       years: 1000000,
-      hpMult: 5.2,
-      atkMult: 2.25,
-      defMult: 1.62,
+      hpMult: 6.5,
+      atkMult: 2.75,
+      defMult: 1.75,
       telegraphName: '修罗毁灭神罚',
     },
     escorts: [
-      { beastId: 'duel_bosaixi', level: 98, years: 100000, hpMult: 2.15, atkMult: 1.65, defMult: 1.48 },
-      { beastId: 'duel_huliena', level: 98, years: 100000, hpMult: 2.15, atkMult: 1.65, defMult: 1.48 },
+      { beastId: 'duel_bosaixi', level: 102, years: 100000, hpMult: 2.6, atkMult: 1.95, defMult: 1.6 },
+      { beastId: 'duel_huliena', level: 102, years: 100000, hpMult: 2.6, atkMult: 1.95, defMult: 1.6 },
     ],
     mechanics: {
+      soloPressure: true,
+      controlImmune: true,
+      spdMult: 1.55,
+      hitTrueDmgPct: 0.08,
+      heavyTrueDmgPct: 0.18,
       escortDamageReduction: 0.3,
       twinEnrage: true,
-      shieldPct: 0.25,
+      shieldPct: 0.28,
       shieldEveryTurns: 3,
-      shieldReflectPct: 0.15,
+      shieldReflectPct: 0.18,
       phase3Threshold: 0.35,
-      inflictPlayerDot: { type: 'burn', pct: 0.06, turns: 2, everyTurns: 2 },
-      mpDrainPerTurn: 14,
-      enrageTurn: 14,
+      inflictPlayerDot: { type: 'burn', pct: 0.08, turns: 2, everyTurns: 2 },
+      mpDrainPerTurn: 16,
+      enrageTurn: 12,
     },
-    mechanicsSummary: ['三阶段灭世', '反伤盾25%', '护卫减伤+复仇狂暴', '吸蓝+灼烧'],
-    wipeHint: '全服最高难终极团本！请务必召满 2 名强力小队伙伴、攒武魂融合技、备齐佛怒唐莲/阎王帖、装备满星魂导器与十万年红环后再来开荒！',
+    mechanicsSummary: ['⚠禁单挑威压', '神威免控', '三阶段灭世', '真伤反伤盾28%'],
+    wipeHint: '终极团本自带【神界孤立威压】（无存活队友时我方伤害-65%、敌方攻+45%、每回合受14%真伤神罚且Boss回血）！请务必携带 2 名小队伙伴（如波赛西/奥斯卡/宁荣荣解毒续航 + 强攻打融合技破盾），格挡重击真伤！',
     firstClear: {
       coins: 8800,
       exp: 12000,

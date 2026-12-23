@@ -1728,6 +1728,9 @@ export class GameEngine {
       inst.hp = inst.maxHp;
       inst.atk = Math.round(inst.atk * unit.atkMult);
       if (unit.defMult) inst.defStat = Math.round(inst.defStat * unit.defMult);
+      if (raid.mechanics.spdMult && raid.mechanics.spdMult !== 1) {
+        inst.spd = Math.round(inst.spd * raid.mechanics.spdMult);
+      }
       if (unit.telegraphName) inst.telegraphSkillName = unit.telegraphName;
       return inst;
     };
@@ -1750,6 +1753,9 @@ export class GameEngine {
     battle.beast.hp = battle.beast.maxHp;
     battle.beast.atk = Math.round(battle.beast.atk * raid.lead.atkMult);
     if (raid.lead.defMult) battle.beast.defStat = Math.round(battle.beast.defStat * raid.lead.defMult);
+    if (raid.mechanics.spdMult && raid.mechanics.spdMult !== 1) {
+      battle.beast.spd = Math.round(battle.beast.spd * raid.mechanics.spdMult);
+    }
     if (raid.lead.telegraphName) battle.beast.telegraphSkillName = raid.lead.telegraphName;
     if (raid.mechanics.shieldPct) {
       const initShield = Math.round(battle.beast.maxHp * raid.mechanics.shieldPct);
@@ -1760,6 +1766,11 @@ export class GameEngine {
     battle.logs.push(
       `🔥【高难秘境·${raid.name}】（${raid.difficultyLabel}）开启！机制：${raid.mechanicsSummary.join(' · ')}！`
     );
+    if (raid.mechanics.soloPressure && !withSquad) {
+      battle.logs.push(
+        '⚠【神界孤立威压已触发！】单人挑战将承受伤害-65%、敌方攻+45%、每回合14%真伤神罚！点击右侧【召援】召唤小队伙伴即可破除！'
+      );
+    }
 
     this.battle = battle;
     sfx.playEncounter();
