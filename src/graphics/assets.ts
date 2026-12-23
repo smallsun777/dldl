@@ -49,6 +49,14 @@ const MARTIAL_SOUL_PNG_SET = new Set<string>([
   'landianbawanglong',
   'xiemoubaihu',
   'tiejian',
+  'rougutu',
+  'haitang',
+  'xiangchang',
+  'xuanwugui',
+  'panlonggun',
+  'xingchenluopan',
+  'pojunqiang',
+  'xuanshuangren',
 ]);
 
 const CORE_NPC_IDS = new Set<string>([

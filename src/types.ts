@@ -194,7 +194,8 @@ export type GameMode =
   | 'pets_forge'
   | 'tower'
   | 'party'
-  | 'battle_prep';
+  | 'battle_prep'
+  | 'saves';
 
 export type CompanionAssetKind = 'hero' | 'npc';
 
@@ -687,6 +688,9 @@ export interface BattleBeastInstance {
   lunge?: number;
   flashTimer?: number;
   deathFade?: number;
+  phase?: 1 | 2;
+  phase2Triggered?: boolean;
+  telegraphSkillName?: string;
 }
 
 export interface PendingRingDrop {

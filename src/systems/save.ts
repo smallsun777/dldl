@@ -1,10 +1,34 @@
 import { getCompanionById, syncUnlockedCompanions } from '../data/companions';
 import { getDomainById, syncUnlockedDomains } from '../data/domains';
-import { AvatarId, MainQuestStepId, PlayerState } from '../types';
-import { expForLevel, recalcStats } from './progression';
+import { AvatarId, MainQuestStepId, MapId, PlayerState } from '../types';
+import { expForLevel, getTitleByLevel, recalcStats } from './progression';
 import { createInitialStory } from './quest';
 
 const SAVE_KEY = 'dldl_pixel_rpg_save_v1';
+const AUTO_SAVE_META_KEY = 'dldl_pixel_rpg_save_auto_meta_v1';
+const SAVE_SLOTS_KEY = 'dldl_pixel_rpg_save_slots_v1';
+
+export type SaveSlotId = 1 | 2 | 3;
+
+export interface SaveSlotMeta {
+  slotId: 0 | SaveSlotId;
+  name: string;
+  level: number;
+  title: string;
+  martialSoulId: string | null;
+  secondarySoulId: string | null;
+  mapId: MapId;
+  ringsCount: number;
+  towerFloor: number;
+  coins: number;
+  avatarId: AvatarId;
+  savedAt: number;
+}
+
+export interface SaveSlotRecord {
+  meta: SaveSlotMeta;
+  player: PlayerState;
+}
 
 export function createInitialPlayer(
   name = '林渊',
@@ -184,12 +208,121 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
   return merged;
 }
 
-export function saveGame(player: PlayerState): void {
+export function buildSaveMeta(
+  slotId: 0 | SaveSlotId,
+  player: PlayerState,
+  savedAt = Date.now()
+): SaveSlotMeta {
+  return {
+    slotId,
+    name: player.name,
+    level: player.level,
+    title: getTitleByLevel(player.level, player.rings?.length ?? 0, player.douluoTitle),
+    martialSoulId: player.martialSoulId,
+    secondarySoulId: player.secondarySoulId,
+    mapId: player.mapId,
+    ringsCount: (player.rings?.length ?? 0) + (player.secondaryRings?.length ?? 0),
+    towerFloor: player.towerFloor ?? 0,
+    coins: player.coins ?? 0,
+    avatarId: player.avatarId ?? 'swordsman',
+    savedAt,
+  };
+}
+
+function readSlotsMap(): Partial<Record<SaveSlotId, SaveSlotRecord>> {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(player));
+    const raw = localStorage.getItem(SAVE_SLOTS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<Record<SaveSlotId, SaveSlotRecord>>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSlotsMap(map: Partial<Record<SaveSlotId, SaveSlotRecord>>): void {
+  try {
+    localStorage.setItem(SAVE_SLOTS_KEY, JSON.stringify(map));
   } catch {
     // Ignore storage quota errors
   }
+}
+
+export function listSaveSlots(): Array<{ slotId: SaveSlotId; record: SaveSlotRecord | null }> {
+  const map = readSlotsMap();
+  return ([1, 2, 3] as SaveSlotId[]).map((slotId) => ({
+    slotId,
+    record: map[slotId] ?? null,
+  }));
+}
+
+export function saveGame(player: PlayerState): void {
+  try {
+    const now = Date.now();
+    localStorage.setItem(SAVE_KEY, JSON.stringify(player));
+    localStorage.setItem(AUTO_SAVE_META_KEY, JSON.stringify(buildSaveMeta(0, player, now)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function saveToSlot(slotId: SaveSlotId, player: PlayerState): SaveSlotRecord {
+  const cloned = JSON.parse(JSON.stringify(player)) as PlayerState;
+  const now = Date.now();
+  const record: SaveSlotRecord = {
+    meta: buildSaveMeta(slotId, cloned, now),
+    player: cloned,
+  };
+  const map = readSlotsMap();
+  map[slotId] = record;
+  writeSlotsMap(map);
+  saveGame(cloned);
+  return record;
+}
+
+export function loadFromSlot(slotId: SaveSlotId): PlayerState | null {
+  try {
+    const map = readSlotsMap();
+    const rec = map[slotId];
+    if (!rec?.player || typeof rec.player.name !== 'string' || !rec.player.mapId) {
+      return null;
+    }
+    const loaded = normalizeLoadedPlayer(rec.player);
+    saveGame(loaded);
+    return loaded;
+  } catch {
+    return null;
+  }
+}
+
+export function deleteSaveSlot(slotId: SaveSlotId): void {
+  const map = readSlotsMap();
+  delete map[slotId];
+  writeSlotsMap(map);
+}
+
+export function getAutoSaveMeta(): SaveSlotMeta | null {
+  try {
+    const rawMeta = localStorage.getItem(AUTO_SAVE_META_KEY);
+    const rawSave = localStorage.getItem(SAVE_KEY);
+    if (!rawSave) return null;
+    if (rawMeta) {
+      const m = JSON.parse(rawMeta) as SaveSlotMeta;
+      if (m && typeof m.name === 'string' && typeof m.level === 'number') {
+        return { ...m, slotId: 0 };
+      }
+    }
+    const parsed = JSON.parse(rawSave) as PlayerState;
+    if (!parsed || typeof parsed.name !== 'string' || !parsed.mapId) return null;
+    return buildSaveMeta(0, parsed, 0);
+  } catch {
+    return null;
+  }
+}
+
+export function hasAnySaveSlot(): boolean {
+  const map = readSlotsMap();
+  return Boolean(map[1] || map[2] || map[3]);
 }
 
 export function loadGame(): PlayerState | null {
@@ -209,6 +342,7 @@ export function loadGame(): PlayerState | null {
 export function clearSave(): void {
   try {
     localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(AUTO_SAVE_META_KEY);
   } catch {
     // Ignore
   }

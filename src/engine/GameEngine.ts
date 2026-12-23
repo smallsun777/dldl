@@ -116,8 +116,14 @@ import {
 import {
   clearSave,
   createInitialPlayer,
+  deleteSaveSlot,
+  hasAnySaveSlot,
+  importSaveCode,
+  loadFromSlot,
   loadGame,
   saveGame,
+  SaveSlotId,
+  saveToSlot,
 } from '../systems/save';
 import {
   AllocatedStats,
@@ -234,8 +240,127 @@ export class GameEngine {
     this.initRoamingBeasts('sea_god_island');
   }
 
+  public saveModalReturnMode: 'title' | 'explore' = 'explore';
+
   public hasSavedGame(): boolean {
     return loadGame() !== null;
+  }
+
+  public hasAnySavedProgress(): boolean {
+    return loadGame() !== null || hasAnySaveSlot();
+  }
+
+  public openSaveModal(fromMode?: 'title' | 'explore'): void {
+    const src = fromMode ?? (this.mode === 'title' ? 'title' : 'explore');
+    if (this.mode !== 'explore' && this.mode !== 'title') return;
+    sfx.playUiClick();
+    this.saveModalReturnMode = src;
+    this.mode = 'saves';
+    this.onUiUpdate();
+  }
+
+  public closeSaveModal(): void {
+    if (this.mode !== 'saves') return;
+    sfx.playUiClick();
+    this.mode = this.saveModalReturnMode;
+    this.onUiUpdate();
+  }
+
+  public quickManualSave(): void {
+    saveGame(this.player);
+    sfx.playUiClick();
+    this.showBanner('已手动保存至自动存档！');
+    this.onUiUpdate();
+  }
+
+  public saveToSlotAction(slotId: SaveSlotId): void {
+    if (this.saveModalReturnMode === 'title') {
+      sfx.playFail();
+      this.showBanner('请先进入游戏后再写入存档槽。');
+      return;
+    }
+    saveToSlot(slotId, this.player);
+    sfx.playHeal();
+    this.showBanner(`已保存至存档槽 ${slotId}（${this.player.name} · Lv.${this.player.level}）！`);
+    this.onUiUpdate();
+  }
+
+  public loadFromSlotAction(slotId: SaveSlotId): void {
+    const loaded = loadFromSlot(slotId);
+    if (!loaded) {
+      sfx.playFail();
+      this.showBanner(`存档槽 ${slotId} 为空或已损坏。`);
+      return;
+    }
+    this.clearBattleFinishTimer();
+    this.battle = null;
+    this.dialogue = null;
+    this.pendingBattlePrep = null;
+    this.player = loaded;
+    this.snapVisualPosition();
+    this.initAllBeasts();
+    this.autoPath = [];
+    this.pendingArrivalInteract = null;
+    this.saveModalReturnMode = 'explore';
+    this.mode = 'explore';
+    sfx.playRingAbsorb();
+    this.showBanner(`已读取存档槽 ${slotId}（${loaded.name} · Lv.${loaded.level}）！`);
+    this.onUiUpdate();
+  }
+
+  public loadAutoSaveAction(): void {
+    const loaded = loadGame();
+    if (!loaded) {
+      sfx.playFail();
+      this.showBanner('暂无可用的自动存档。');
+      return;
+    }
+    this.clearBattleFinishTimer();
+    this.battle = null;
+    this.dialogue = null;
+    this.pendingBattlePrep = null;
+    this.player = loaded;
+    this.snapVisualPosition();
+    this.initAllBeasts();
+    this.autoPath = [];
+    this.pendingArrivalInteract = null;
+    this.saveModalReturnMode = 'explore';
+    this.mode = 'explore';
+    sfx.playRingAbsorb();
+    this.showBanner(`已读取自动存档（${loaded.name} · Lv.${loaded.level}）！`);
+    this.onUiUpdate();
+  }
+
+  public deleteSaveSlotAction(slotId: SaveSlotId): void {
+    deleteSaveSlot(slotId);
+    sfx.playUiClick();
+    this.showBanner(`已删除存档槽 ${slotId}。`);
+    this.onUiUpdate();
+  }
+
+  public importSaveCodeAction(code: string): boolean {
+    const imported = importSaveCode(code);
+    if (!imported) {
+      sfx.playFail();
+      this.showBanner('存档码无效，请检查是否完整复制。');
+      return false;
+    }
+    this.clearBattleFinishTimer();
+    this.battle = null;
+    this.dialogue = null;
+    this.pendingBattlePrep = null;
+    this.player = imported;
+    this.snapVisualPosition();
+    this.initAllBeasts();
+    this.autoPath = [];
+    this.pendingArrivalInteract = null;
+    saveGame(imported);
+    this.saveModalReturnMode = 'explore';
+    this.mode = 'explore';
+    sfx.playRingAbsorb();
+    this.showBanner(`存档导入成功！（${imported.name} · Lv.${imported.level}）`);
+    this.onUiUpdate();
+    return true;
   }
 
   public startNewGame(name: string, avatarId: AvatarId = 'swordsman'): void {
@@ -378,6 +503,10 @@ export class GameEngine {
   }
 
   public closeModalToExplore(): void {
+    if (this.mode === 'saves') {
+      this.closeSaveModal();
+      return;
+    }
     if (this.mode === 'battle_prep') {
       this.cancelBattlePrep();
       return;
@@ -1241,7 +1370,12 @@ export class GameEngine {
 
     sfx.setBgmMode(
       this.mode === 'battle'
-        ? 'battle'
+        ? this.battle &&
+          (this.battle.towerFloor ||
+            this.battle.tournamentMatchId ||
+            this.battle.enemies.some((e) => e.def.isBoss || e.phase === 2))
+          ? 'boss'
+          : 'battle'
         : this.mode === 'title'
           ? 'none'
           : 'explore'
@@ -1250,13 +1384,19 @@ export class GameEngine {
     if (this.mode === 'explore') {
       this.updateExplore(dt);
     } else if (this.mode === 'battle' && this.battle) {
-      this.updateBattleVisuals(dt * this.getBattleSpeedMult());
+      this.updateBattleVisuals(dt, dt * this.getBattleSpeedMult());
     }
   }
 
-  private updateBattleVisuals(dt: number): void {
+  private updateBattleVisuals(rawDt: number, dt: number): void {
     const b = this.battle;
     if (!b) return;
+    if (b.hitStopTimer > 0) {
+      b.hitStopTimer = Math.max(0, b.hitStopTimer - rawDt);
+      if (b.shakeTimer > 0) b.shakeTimer = Math.max(0, b.shakeTimer - rawDt * 0.5);
+      if (b.screenFlashTimer > 0) b.screenFlashTimer = Math.max(0, b.screenFlashTimer - rawDt * 0.4);
+      return;
+    }
     if (b.activeRingTimer > 0) {
       b.activeRingTimer = Math.max(0, b.activeRingTimer - dt);
       if (b.activeRingTimer === 0) {
@@ -2499,9 +2639,25 @@ export class GameEngine {
     }, delayMs);
   }
 
+  private flushBattleSpecialSfx(b: BattleState): void {
+    if (b.breakJustTriggered) {
+      b.breakJustTriggered = false;
+      sfx.playBreakInterrupt();
+    }
+    if (b.phase2JustTriggered) {
+      b.phase2JustTriggered = false;
+      sfx.playBossPhase2();
+    }
+    if (b.synergyJustTriggered) {
+      b.synergyJustTriggered = false;
+      sfx.playSynergyCombo();
+    }
+  }
+
   private afterPlayerAction(): void {
     const activeBattle = this.battle;
     if (!activeBattle) return;
+    this.flushBattleSpecialSfx(activeBattle);
 
     if (activeBattle.outcome === 'win') {
       this.scheduleBattleFinish(activeBattle, 'win');
@@ -2520,6 +2676,7 @@ export class GameEngine {
     const runEnemyStep = () => {
       if (this.battle !== activeBattle || this.mode !== 'battle' || activeBattle.outcome !== 'none') return;
       performEnemyTurn(this.player, activeBattle);
+      this.flushBattleSpecialSfx(activeBattle);
       const outcome = this.battle?.outcome;
       if (outcome === 'win') {
         this.scheduleBattleFinish(activeBattle, 'win');
@@ -2541,6 +2698,7 @@ export class GameEngine {
         return;
       }
       const res = performCompanionTurn(this.player, activeBattle, aliveIndices[step]);
+      this.flushBattleSpecialSfx(activeBattle);
       if (res === 'heal') sfx.playHeal();
       else if (res === 'skill') sfx.playSkill();
       else if (res === 'basic') sfx.playHit();
@@ -3901,6 +4059,23 @@ export class GameEngine {
         ctx.restore();
       }
 
+      // Boss Phase 2 pulsing crimson-gold enrage ground aura (zero shadowBlur)
+      if (!isDying && enemy.phase === 2) {
+        const p2Pulse = 1 + Math.sin(this.animTime * 8) * 0.08;
+        ctx.save();
+        ctx.strokeStyle = '#f43f5e';
+        ctx.beginPath();
+        ctx.ellipse(ex, egy, Math.round(68 * slot.scale * p2Pulse), Math.round(18 * slot.scale * p2Pulse), 0, 0, Math.PI * 2);
+        ctx.globalAlpha = fadeAlpha * 0.34;
+        ctx.lineWidth = 9;
+        ctx.stroke();
+        ctx.strokeStyle = '#fde047';
+        ctx.globalAlpha = fadeAlpha * 0.82;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Enemy Soul Rings (2-pass unblurred glow!)
       if (enemy.def.isHuman && enemy.def.fixedRings) {
         const rStep = enemy.def.fixedRings.length > 5 ? 10 : 14;
@@ -4001,12 +4176,12 @@ export class GameEngine {
       this.drawStatusBadges(ctx, ex, hpBarY + 15, enemy.statuses);
 
       // Classic MHXY underfoot shadowed nameplate
-      const nameColor = isFocused || enemy.def.isBoss ? '#fde047' : enemy.isElite ? '#fb923c' : '#f8fafc';
+      const nameColor = isFocused || enemy.def.isBoss || enemy.phase === 2 ? '#fde047' : enemy.isElite ? '#fb923c' : '#f8fafc';
       const shortEnemyName = enemy.def.name.split('·')[0].slice(0, 6);
       drawMhxyNameplate(
         ex,
         egy + 16,
-        `${enemy.def.isBoss ? '★' : enemy.isElite ? '✦' : ''}${shortEnemyName}`,
+        `${enemy.def.isBoss ? '★' : enemy.isElite ? '✦' : ''}${enemy.phase === 2 ? 'Ⅱ' : ''}${shortEnemyName}`,
         nameColor
       );
 
@@ -4026,20 +4201,22 @@ export class GameEngine {
 
       // Telegraphing warning badge cleanly above ▼ 集火
       if (isTele && !b.cutIn) {
-        const teleY = isFocused && enemyCount > 1 ? Math.max(100, hpBarY - 38) : Math.max(100, hpBarY - 22);
+        const teleY = isFocused && enemyCount > 1 ? Math.max(96, hpBarY - 38) : Math.max(96, hpBarY - 23);
+        const pulseA = 0.86 + Math.sin(this.animTime * 10) * 0.14;
         ctx.save();
-        ctx.fillStyle = 'rgba(185, 28, 28, 0.94)';
+        ctx.globalAlpha = pulseA;
+        ctx.fillStyle = 'rgba(185, 28, 28, 0.96)';
         ctx.beginPath();
-        ctx.roundRect(ex - 28, teleY, 56, 17, 5);
+        ctx.roundRect(ex - 48, teleY, 96, 18, 6);
         ctx.fill();
         ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.2;
         ctx.stroke();
         ctx.fillStyle = '#fef08a';
         ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('⚠ 蓄力', ex, teleY + 8.5);
+        ctx.fillText('⚠ 蓄力 · 可破招', ex, teleY + 9);
         ctx.restore();
       }
     }

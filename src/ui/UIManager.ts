@@ -61,7 +61,13 @@ import {
   getCurrentQuest,
   getQuestProgressSummary,
 } from '../systems/quest';
-import { exportSaveCode, importSaveCode, saveGame } from '../systems/save';
+import {
+  exportSaveCode,
+  getAutoSaveMeta,
+  hasAnySaveSlot,
+  listSaveSlots,
+  SaveSlotId,
+} from '../systems/save';
 import { evaluateRingLinkage, getSoulLinkProfile } from '../systems/soulLinkage';
 import { AllocatedStats, AvatarId, GearSlot, MapId, SoulBoneSlot } from '../types';
 
@@ -94,7 +100,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">8.0 · 山河群战篇</span>
+              <span class="brand-sub">13.0 · 封神绘卷</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -104,7 +110,7 @@ export class UIManager {
               <button id="btn-tower-top" class="btn-mini">🗼 试炼塔</button>
               <button id="btn-quests-top" class="btn-mini">📜 任务</button>
               <button id="btn-mute" class="btn-mini">🔊</button>
-              <button id="btn-save-io" class="btn-mini">💾</button>
+              <button id="btn-save-io" class="btn-mini">💾 存档</button>
               <button id="btn-reset" class="btn-mini danger">↺</button>
             </div>
           </div>
@@ -214,25 +220,22 @@ export class UIManager {
       }
     });
 
+    const unlockOnce = () => {
+      sfx.unlock();
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce);
+
     const saveIoBtn = this.root.querySelector('#btn-save-io') as HTMLButtonElement;
     saveIoBtn.addEventListener('click', () => {
-      const code = exportSaveCode(this.engine.player);
-      const input = window.prompt(
-        '【存档码分享/备份】下方为当前存档码（复制保存），或粘贴朋友的存档码点击确定导入：',
-        code
-      );
-      if (input && input.trim() !== code) {
-        const imported = importSaveCode(input);
-        if (imported) {
-          this.engine.player = imported;
-          this.engine.snapVisualPosition();
-          saveGame(imported);
-          this.engine.mode = 'explore';
-          this.engine.showBanner('存档导入成功！');
-          this.renderAll();
-        } else {
-          window.alert('存档码无效，请检查是否完整复制。');
-        }
+      if (this.engine.mode === 'saves') {
+        this.engine.closeSaveModal();
+      } else if (this.engine.mode === 'explore' || this.engine.mode === 'title') {
+        this.engine.openSaveModal(this.engine.mode);
+      } else {
+        this.engine.showBanner('请先结束当前界面再管理存档。');
       }
     });
 
@@ -569,6 +572,7 @@ export class UIManager {
           </div>
           <div class="modal-actions">
             ${hasSave ? `<button id="btn-continue" class="btn-primary">继续上次旅程</button>` : ''}
+            ${hasSave || hasAnySaveSlot() ? `<button id="btn-title-saves" class="btn-secondary">💾 存档槽</button>` : ''}
             <button id="btn-start-new" class="${hasSave ? 'btn-secondary' : 'btn-primary'}">开启新魂师之路</button>
           </div>
         </div>
@@ -589,7 +593,158 @@ export class UIManager {
       this.overlayEl.querySelector('#btn-continue')?.addEventListener('click', () => {
         this.engine.continueSavedGame();
       });
+      this.overlayEl.querySelector('#btn-title-saves')?.addEventListener('click', () => {
+        this.engine.openSaveModal('title');
+      });
       this.updatePreviews(0);
+      return;
+    }
+
+    if (mode === 'saves') {
+      this.overlayEl.classList.remove('battle-dock');
+      const fromExplore = this.engine.saveModalReturnMode === 'explore';
+      const autoMeta = getAutoSaveMeta();
+      const slots = listSaveSlots();
+      const fmtTime = (ts: number) => {
+        if (!ts) return '未记录时间';
+        const d = new Date(ts);
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      };
+      const soulLabel = (mId: string | null, sId: string | null) => {
+        const m = getMartialSoulById(mId)?.name ?? '未觉醒';
+        const s = sId ? getMartialSoulById(sId)?.name : null;
+        return s ? `${m} / ${s}` : m;
+      };
+      const mapLabel = (mapId: MapId) => MAPS[mapId]?.name ?? mapId;
+      const autoHtml = autoMeta
+        ? `
+          <div class="save-auto-strip">
+            <div class="save-auto-info">
+              <span class="save-auto-tag">自动存档</span>
+              <strong>${this.escapeHtml(autoMeta.name)}</strong>
+              <span>Lv.${autoMeta.level} · ${this.escapeHtml(autoMeta.title)}</span>
+              <span>${soulLabel(autoMeta.martialSoulId, autoMeta.secondarySoulId)} · ${mapLabel(autoMeta.mapId)}</span>
+              <span class="save-time">${fmtTime(autoMeta.savedAt)}</span>
+            </div>
+            <button id="btn-load-autosave" class="btn-mini">读取</button>
+          </div>
+        `
+        : `<div class="save-auto-strip empty"><span>自动存档：暂无记录</span></div>`;
+
+      const slotsHtml = slots
+        .map(({ slotId, record }) => {
+          if (!record) {
+            return `
+              <div class="save-slot-card save-slot-empty">
+                <div class="save-slot-badge">${slotId}</div>
+                <div class="save-slot-body">
+                  <div class="save-slot-title">存档槽 ${slotId} · 空</div>
+                  <div class="save-slot-sub">可在此独立保存一套武魂流派进度</div>
+                </div>
+                <div class="save-slot-actions">
+                  <button class="btn-mini btn-save-primary" data-save-slot="${slotId}" ${fromExplore ? '' : 'disabled'}>存入</button>
+                  <button class="btn-mini" data-load-slot="${slotId}" disabled>读取</button>
+                  <button class="btn-mini danger" data-del-slot="${slotId}" disabled>删除</button>
+                </div>
+              </div>
+            `;
+          }
+          const m = record.meta;
+          return `
+            <div class="save-slot-card">
+              <img class="save-slot-avatar" src="${getAvatarPortraitUrl(m.avatarId)}" alt="${this.escapeHtml(m.name)}" />
+              <div class="save-slot-body">
+                <div class="save-slot-title">
+                  <span class="save-slot-idx">槽 ${slotId}</span>
+                  <strong>${this.escapeHtml(m.name)}</strong>
+                  <span class="save-lv">Lv.${m.level} · ${this.escapeHtml(m.title)}</span>
+                </div>
+                <div class="save-slot-sub">
+                  ${soulLabel(m.martialSoulId, m.secondarySoulId)} · ${mapLabel(m.mapId)} · ${m.ringsCount}环 · 塔${m.towerFloor}层 · ${m.coins}币
+                </div>
+                <div class="save-time">${fmtTime(m.savedAt)}</div>
+              </div>
+              <div class="save-slot-actions">
+                <button class="btn-mini btn-save-primary" data-save-slot="${slotId}" ${fromExplore ? '' : 'disabled'}>覆盖</button>
+                <button class="btn-mini" data-load-slot="${slotId}">读取</button>
+                <button class="btn-mini danger" data-del-slot="${slotId}">删除</button>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      const exportCode = exportSaveCode(this.engine.player);
+      this.overlayEl.innerHTML = `
+        <div class="modal-card save-manager-modal">
+          <div class="shop-header">
+            <span>💾 存档管理 · 多槽位与备份</span>
+            ${fromExplore ? `<button id="btn-quick-save" class="btn-mini btn-save-primary">⚡ 立即保存</button>` : '<span class="coins-pill">标题界面</span>'}
+          </div>
+          ${autoHtml}
+          <div class="save-slots-list">${slotsHtml}</div>
+          <div class="save-code-row">
+            <input id="save-code-input" type="text" placeholder="粘贴朋友的存档码点击导入..." />
+            <button id="btn-copy-save-code" class="btn-mini">📋 复制存档码</button>
+            <button id="btn-import-save-code" class="btn-mini btn-save-primary">📥 导入</button>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-close-saves" class="btn-secondary">关闭 [Esc]</button>
+          </div>
+        </div>
+      `;
+
+      this.overlayEl.querySelector('#btn-quick-save')?.addEventListener('click', () => {
+        this.engine.quickManualSave();
+      });
+      this.overlayEl.querySelector('#btn-load-autosave')?.addEventListener('click', () => {
+        this.engine.loadAutoSaveAction();
+      });
+      this.overlayEl.querySelectorAll('[data-save-slot]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const slotId = Number((btn as HTMLElement).dataset.saveSlot) as SaveSlotId;
+          this.engine.saveToSlotAction(slotId);
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-load-slot]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const slotId = Number((btn as HTMLElement).dataset.loadSlot) as SaveSlotId;
+          this.engine.loadFromSlotAction(slotId);
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-del-slot]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const slotId = Number((btn as HTMLElement).dataset.delSlot) as SaveSlotId;
+          this.engine.deleteSaveSlotAction(slotId);
+        });
+      });
+      const codeInput = this.overlayEl.querySelector('#save-code-input') as HTMLInputElement | null;
+      this.overlayEl.querySelector('#btn-copy-save-code')?.addEventListener('click', () => {
+        if (codeInput) {
+          codeInput.value = exportCode;
+          codeInput.select();
+        }
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard
+            .writeText(exportCode)
+            .then(() => this.engine.showBanner('存档码已复制到剪贴板！'))
+            .catch(() => this.engine.showBanner('存档码已填入输入框，请按 Ctrl+C 复制。'));
+        } else {
+          this.engine.showBanner('存档码已填入输入框，请按 Ctrl+C 复制。');
+        }
+      });
+      this.overlayEl.querySelector('#btn-import-save-code')?.addEventListener('click', () => {
+        const val = codeInput?.value.trim() ?? '';
+        if (!val) {
+          this.engine.showBanner('请先在输入框中粘贴存档码。');
+          return;
+        }
+        this.engine.importSaveCodeAction(val);
+      });
+      this.overlayEl.querySelector('#btn-close-saves')?.addEventListener('click', () => {
+        this.engine.closeSaveModal();
+      });
       return;
     }
 

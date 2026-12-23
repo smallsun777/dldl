@@ -1,6 +1,6 @@
 import { VfxType } from '../types';
 
-type BgmMode = 'none' | 'explore' | 'battle';
+type BgmMode = 'none' | 'explore' | 'battle' | 'boss';
 
 // Classical Chinese pentatonic scale (D major/yu pentatonic: D E F# A B)
 const EXPLORE_MELODY = [
@@ -12,6 +12,14 @@ const EXPLORE_MELODY = [
 const BATTLE_MELODY = [
   293.66, 293.66, 369.99, 440.0, 493.88, 440.0, 369.99, 329.63,
   293.66, 440.0, 587.33, 493.88, 440.0, 369.99, 440.0, 587.33,
+];
+
+// Heroic D-minor pentatonic (D F G A C D5) for Boss / Tower / Tournament battles
+const BOSS_MELODY = [
+  293.66, 0, 349.23, 392.0, 440.0, 440.0, 523.25, 440.0,
+  587.33, 523.25, 440.0, 392.0, 349.23, 392.0, 440.0, 293.66,
+  293.66, 349.23, 440.0, 523.25, 587.33, 523.25, 698.46, 587.33,
+  523.25, 440.0, 392.0, 440.0, 349.23, 329.63, 293.66, 0,
 ];
 
 class SoundEngine {
@@ -117,6 +125,13 @@ class SoundEngine {
     src.stop(start + duration);
   }
 
+  public unlock(): void {
+    const ctx = this.ensureContext();
+    if (ctx && !this.muted && this.bgmMode !== 'none' && this.bgmTimer === null) {
+      this.startBgmTimer();
+    }
+  }
+
   public setMuted(mute: boolean): void {
     this.muted = mute;
     if (mute) {
@@ -145,7 +160,8 @@ class SoundEngine {
 
   private startBgmTimer(): void {
     if (typeof window === 'undefined' || this.bgmTimer !== null || this.muted) return;
-    const interval = this.bgmMode === 'battle' ? 240 : 520;
+    const interval =
+      this.bgmMode === 'boss' ? 195 : this.bgmMode === 'battle' ? 220 : 500;
     this.bgmTimer = window.setInterval(() => {
       if (this.muted || this.bgmMode === 'none') {
         this.stopBgmTimer();
@@ -157,20 +173,45 @@ class SoundEngine {
       if (this.bgmMode === 'explore') {
         const freq = EXPLORE_MELODY[this.bgmStep % EXPLORE_MELODY.length];
         if (freq > 0) {
-          // Soft guzheng pluck + subtle flute sustain every 4 beats
-          this.beep(freq, 0.42, 'triangle', 0.024, 0);
+          // Soft guzheng pluck + octave harmonic shimmer + bamboo-flute fifth sustain
+          this.beep(freq, 0.44, 'triangle', 0.022, 0);
+          this.beep(freq * 2, 0.16, 'sine', 0.008, 0.02);
           if (this.bgmStep % 4 === 0) {
-            this.beep(freq * 0.5, 0.9, 'sine', 0.016, 0);
+            this.beep(freq * 0.5, 0.95, 'sine', 0.017, 0);
+            this.beep(freq * 0.75, 0.8, 'sine', 0.01, 0.08);
           }
         }
       } else if (this.bgmMode === 'battle') {
         const freq = BATTLE_MELODY[this.bgmStep % BATTLE_MELODY.length];
         if (freq > 0) {
-          this.beep(freq, 0.16, 'triangle', 0.026, 0);
+          this.beep(freq, 0.16, 'triangle', 0.025, 0);
         }
-        // Subtle rhythmic war-drum bass pulse
         if (this.bgmStep % 2 === 0) {
-          this.beep(this.bgmStep % 4 === 0 ? 92 : 110, 0.12, 'sine', 0.032, 0);
+          this.sweep(this.bgmStep % 4 === 0 ? 115 : 132, 48, 0.11, 'sine', 0.032, 0);
+        } else {
+          this.noiseBurst(0.035, 0.014, 2400, 0);
+        }
+      } else if (this.bgmMode === 'boss') {
+        const freq = BOSS_MELODY[this.bgmStep % BOSS_MELODY.length];
+        if (freq > 0) {
+          this.beep(freq, 0.18, 'triangle', 0.028, 0);
+          if (this.bgmStep % 2 === 0) {
+            this.beep(freq * 0.5, 0.22, 'sawtooth', 0.011, 0);
+          }
+        }
+        // Heavy taiko pulse + low brass fifth drone + ceremonial gong shimmer
+        if (this.bgmStep % 2 === 0) {
+          this.sweep(this.bgmStep % 4 === 0 ? 120 : 140, 42, 0.14, 'sine', 0.038, 0);
+        } else {
+          this.noiseBurst(0.032, 0.016, 2200, 0);
+        }
+        if (this.bgmStep % 8 === 0) {
+          this.beep(146.83, 0.75, 'sawtooth', 0.012, 0);
+          this.beep(220.0, 0.75, 'triangle', 0.012, 0.02);
+        }
+        if (this.bgmStep % 16 === 0) {
+          this.noiseBurst(0.28, 0.025, 900, 0);
+          this.beep(293.66, 0.45, 'triangle', 0.028, 0);
         }
       }
       this.bgmStep += 1;
@@ -258,6 +299,19 @@ class SoundEngine {
     this.noiseBurst(0.14, 0.1, 2400, 0);
     this.sweep(1320, 320, 0.18, 'sawtooth', 0.085, 0.02);
     this.beep(880, 0.22, 'triangle', 0.075, 0.08);
+  }
+
+  playBossPhase2(): void {
+    this.noiseBurst(0.32, 0.1, 680, 0);
+    this.sweep(110, 55, 0.48, 'sawtooth', 0.11, 0);
+    this.sweep(293.66, 440, 0.36, 'triangle', 0.09, 0.08);
+    this.beep(587.33, 0.42, 'triangle', 0.075, 0.18);
+  }
+
+  playSynergyCombo(): void {
+    this.beep(659.25, 0.11, 'triangle', 0.075, 0);
+    this.beep(987.77, 0.14, 'sine', 0.075, 0.05);
+    this.beep(1318.5, 0.2, 'triangle', 0.065, 0.1);
   }
 
   playSkillByVfx(vfxType: VfxType, _soulId?: string | null, isBurst = false): void {

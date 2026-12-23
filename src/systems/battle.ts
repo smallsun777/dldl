@@ -123,6 +123,10 @@ export interface BattleState {
   enemyFlashTimer: number;
   shakeTimer: number;
   screenFlashTimer: number;
+  hitStopTimer: number;
+  breakJustTriggered?: boolean;
+  phase2JustTriggered?: boolean;
+  synergyJustTriggered?: boolean;
   playerLunge: number;
   enemyLunge: number;
   floatingTexts: FloatingText[];
@@ -168,6 +172,8 @@ export function createBattleBeast(
     lunge: 0,
     flashTimer: 0,
     deathFade: 1,
+    phase: 1,
+    phase2Triggered: false,
   };
 }
 
@@ -273,6 +279,7 @@ export function createBattleState(
     enemyFlashTimer: 0,
     shakeTimer: 0,
     screenFlashTimer: 0,
+    hitStopTimer: 0,
     playerLunge: 0,
     enemyLunge: 0,
     floatingTexts: [],
@@ -457,6 +464,141 @@ function getVulnMult(enemy: BattleBeastInstance): number {
   return v ? 1 + v.value : 1.0;
 }
 
+export function getEnemyTelegraphSkillName(enemy: BattleBeastInstance): string {
+  if (enemy.telegraphSkillName) return enemy.telegraphSkillName;
+  const map: Record<string, string> = {
+    titian_juyuan: '泰坦苍穹破',
+    anmo_xieshenhu: '邪神灭世雷',
+    qiannian_guihu: '幽魂厉啸破',
+    duel_huliena: '狐魅噬魂诀',
+    duel_bosaixi: '海神惊涛怒',
+    duel_dugubo: '碧磷蛇皇毒阵',
+    duel_zhaowuji: '大力金刚掌',
+    duel_lingfeng: '疾风斩月破',
+    tour_huowu: '抗拒火环·爆',
+    tour_shuibinger: '冰雪飘零·封',
+    tour_fengxiaotian: '疾风魔狼连斩',
+    chiyan_huofenghuang: '炽焰焚天羽',
+    jifeng_langwang: '啸月狼王破',
+  };
+  return map[enemy.def.id] ?? (enemy.def.isHuman ? '终极魂技蓄力' : '狂暴兽王重击');
+}
+
+function checkBossPhaseTransition(
+  battle: BattleState,
+  enemy: BattleBeastInstance
+): boolean {
+  const eligible =
+    (enemy.def.isBoss || Boolean(battle.towerFloor) || Boolean(battle.tournamentMatchId)) &&
+    enemy.maxHp >= 500;
+  if (!eligible || enemy.hp <= 0 || enemy.phase2Triggered) return false;
+  if (enemy.hp > enemy.maxHp * 0.55) return false;
+
+  enemy.phase = 2;
+  enemy.phase2Triggered = true;
+  enemy.atk = Math.round(enemy.atk * 1.14);
+  enemy.statuses = enemy.statuses.filter((s) => s.type !== 'bind');
+  enemy.cooldownTurn = 2;
+  const sigName = getEnemyTelegraphSkillName(enemy);
+  enemy.telegraphSkillName = sigName;
+
+  battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.085);
+  battle.shakeTimer = Math.max(battle.shakeTimer, 0.36);
+  battle.screenFlashTimer = 0.24;
+  battle.phase2JustTriggered = true;
+  battle.cutIn = {
+    label: enemy.def.isHuman ? '★ 首领二阶段 · 武魂真身解放' : '★ 兽王二阶段 · 血脉狂暴',
+    skillName: sigName,
+    accentColor: '#f43f5e',
+    isResonanceBurst: true,
+    elapsed: 0,
+    duration: 1.15,
+  };
+  spawnVfxParticles(battle, 'fire', 236, 108);
+  spawnVfxParticles(battle, 'light', 236, 108);
+  const eIdx = Math.max(0, battle.enemies.indexOf(enemy));
+  addFloating(battle, '★二阶段狂暴! 蓄力预警!', 176 - eIdx * 10, 62 + eIdx * 12, '#fb7185');
+  pushLog(
+    battle,
+    `★【${enemy.def.name}】进入二阶段狂暴！攻击 +14% 并立刻蓄力【${sigName}】——快用控制技/魂骨技破招或防御格挡！`
+  );
+  return true;
+}
+
+function applyStatusSynergy(
+  battle: BattleState,
+  target: BattleBeastInstance,
+  opts: {
+    vfxType: VfxType;
+    hits: number;
+    powerMult: number;
+    isBone: boolean;
+    anyCrit: boolean;
+    skipBurn?: boolean;
+    skipPoison?: boolean;
+  },
+  baseDmg: number
+): string {
+  if (target.hp <= 0 || baseDmg <= 0) return '';
+  const notes: string[] = [];
+  const eIdx = Math.max(0, battle.enemies.indexOf(target));
+  const fx = 196 - eIdx * 10;
+  const fy = 82 + eIdx * 12;
+
+  const burn = hasStatus(target.statuses, 'burn');
+  if (
+    burn &&
+    !opts.skipBurn &&
+    (opts.anyCrit || opts.vfxType === 'fire' || opts.vfxType === 'light' || opts.vfxType === 'hammer')
+  ) {
+    const bonus = Math.max(10, Math.round(baseDmg * 0.24));
+    target.hp = Math.max(0, target.hp - bonus);
+    spawnVfxParticles(battle, 'fire', 236, 108);
+    addFloating(battle, `🔥炽炎引爆-${bonus}`, fx, fy, '#fb923c');
+    battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.06);
+    battle.synergyJustTriggered = true;
+    notes.push(`🔥炽炎引爆 +${bonus}`);
+  }
+
+  const poison = hasStatus(target.statuses, 'poison');
+  if (
+    target.hp > 0 &&
+    poison &&
+    !opts.skipPoison &&
+    (opts.hits > 1 || opts.isBone || opts.vfxType === 'pierce' || opts.vfxType === 'shadow')
+  ) {
+    const bonus = Math.max(10, Math.round(baseDmg * 0.2));
+    target.hp = Math.max(0, target.hp - bonus);
+    poison.turns = Math.min(4, poison.turns + 1);
+    spawnVfxParticles(battle, 'poison', 236, 108);
+    addFloating(battle, `☠淬毒蚀骨-${bonus}`, fx, fy - 14, '#4ade80');
+    battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.06);
+    battle.synergyJustTriggered = true;
+    notes.push(`☠淬毒蚀骨 +${bonus}(毒+1回合)`);
+  }
+
+  const bind = hasStatus(target.statuses, 'bind');
+  if (
+    target.hp > 0 &&
+    bind &&
+    (opts.isBone ||
+      opts.vfxType === 'hammer' ||
+      opts.vfxType === 'slash' ||
+      opts.vfxType === 'pierce' ||
+      opts.powerMult >= 1.35)
+  ) {
+    const bonus = Math.max(12, Math.round(baseDmg * 0.22));
+    target.hp = Math.max(0, target.hp - bonus);
+    upsertStatus(target.statuses, { type: 'vulnerable', turns: 1, value: 0.2 });
+    addFloating(battle, `💥破防重击-${bonus}`, fx, fy + 14, '#fde047');
+    battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.06);
+    battle.synergyJustTriggered = true;
+    notes.push(`💥破防重击 +${bonus}(易伤)`);
+  }
+
+  return notes.length > 0 ? `【联动·${notes.join(' · ')}】` : '';
+}
+
 function tryBreakInterrupt(
   player: PlayerState,
   battle: BattleState,
@@ -465,17 +607,21 @@ function tryBreakInterrupt(
 ): boolean {
   if (!isEnemyUnitTelegraphing(target) || target.hp <= 0) return false;
   target.cooldownTurn = 0;
+  const staggerDmg = Math.max(12, Math.round(target.maxHp * 0.08));
+  target.hp = Math.max(0, target.hp - staggerDmg);
   upsertStatus(target.statuses, { type: 'bind', turns: 1, value: 0 });
   upsertStatus(target.statuses, { type: 'vulnerable', turns: 2, value: 0.35 });
   player.mp = Math.min(player.maxMp, player.mp + 12);
   battle.soulResonance = Math.min(3, battle.soulResonance + 1);
+  battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.085);
+  battle.breakJustTriggered = true;
   battle.screenFlashTimer = 0.22;
   battle.shakeTimer = Math.max(battle.shakeTimer, 0.3);
   const eIdx = Math.max(0, battle.enemies.indexOf(target));
-  addFloating(battle, '⚡破招打断! 易伤+35%', 188 - eIdx * 10, 74 + eIdx * 12, '#fde047');
+  addFloating(battle, `⚡破招! -${staggerDmg} 易伤+35%`, 182 - eIdx * 10, 74 + eIdx * 12, '#fde047');
   pushLog(
     battle,
-    `⚡【破招成功！】你以【${sourceLabel}】打断了 ${target.def.name} 的蓄力重击！目标定身并进入【破招易伤 +35%】，回复 12 MP 与 1 层共鸣！`
+    `⚡【破招成功！】你以【${sourceLabel}】打断了 ${target.def.name} 的蓄力重击！造成 ${staggerDmg} 崩解伤害，定身并【易伤 +35%】，回复 12 MP 与 1 层共鸣！`
   );
   return true;
 }
@@ -758,7 +904,18 @@ export function performPlayerBasicAttack(
   battle.playerLunge = 18;
   battle.enemyFlashTimer = 0.25;
   battle.shakeTimer = 0.18;
-  if (isCrit) battle.screenFlashTimer = 0.12;
+  if (isCrit) {
+    battle.screenFlashTimer = 0.12;
+    battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.045);
+  }
+  const basicSynergy = isCrit
+    ? applyStatusSynergy(
+        battle,
+        target,
+        { vfxType: 'slash', hits: 1, powerMult: 1, isBone: false, anyCrit: true },
+        dmg
+      )
+    : '';
   spawnVfxParticles(battle, 'slash', 236, 108);
   battle.vfxAnims.push({
     vfxType: 'slash',
@@ -786,9 +943,10 @@ export function performPlayerBasicAttack(
   }
   pushLog(
     battle,
-    `你使用【${atkName}】攻击 ${target.def.name}，造成 ${dmg} 点伤害并回复 8 魂力（共鸣 ${battle.soulResonance}/3）${stealNote}。`
+    `你使用【${atkName}】攻击 ${target.def.name}，造成 ${dmg} 点伤害并回复 8 魂力（共鸣 ${battle.soulResonance}/3）${stealNote}${basicSynergy}。`
   );
 
+  if (target.hp > 0) checkBossPhaseTransition(battle, target);
   if (!checkAllEnemiesDefeated(battle)) {
     performPetAssist(player, battle);
   }
@@ -898,7 +1056,7 @@ export function chooseAutoBattleAction(
     const breakSkill = getPlayerBattleSkills(player, battle).find(
       (s) =>
         s.skill.target === 'enemy' &&
-        (s.skill.effectType === 'bind' || s.skill.effectType === 'poison') &&
+        (s.kind === 'bone' || s.skill.effectType === 'bind' || s.skill.effectType === 'poison') &&
         player.mp >= (s.effectiveMpCost ?? s.skill.mpCost)
     );
     if (breakSkill) return { type: 'skill', entry: breakSkill };
@@ -1318,6 +1476,7 @@ export function performPlayerSkill(
   const primaryTarget = getFocusedEnemy(battle);
   const isAoeHit = Boolean(skill.isAoe || isResonanceBurst);
   const targets = isAoeHit ? getAliveEnemies(battle) : [primaryTarget];
+  let synergyNote = '';
 
   for (let tIdx = 0; tIdx < targets.length; tIdx++) {
     const tgt = targets[tIdx];
@@ -1354,9 +1513,29 @@ export function performPlayerSkill(
     totalDmg += tgtDmg;
     if (
       tgt.hp > 0 &&
-      (skill.effectType === 'bind' || skill.effectType === 'poison' || isResonanceBurst)
+      (entry.kind === 'bone' || skill.effectType === 'bind' || skill.effectType === 'poison' || isResonanceBurst)
     ) {
       tryBreakInterrupt(player, battle, tgt, skill.name);
+    }
+    if (tgt.hp > 0) {
+      const sNote = applyStatusSynergy(
+        battle,
+        tgt,
+        {
+          vfxType: skill.vfxType,
+          hits,
+          powerMult: skill.powerMultiplier,
+          isBone: entry.kind === 'bone',
+          anyCrit,
+          skipBurn: evalRes?.mechanic === 'flame_detonate',
+          skipPoison: evalRes?.mechanic === 'venom_burst',
+        },
+        tgtDmg
+      );
+      if (sNote && tIdx === 0) synergyNote = sNote;
+    }
+    if (tgt.hp > 0) {
+      checkBossPhaseTransition(battle, tgt);
     }
     if (tIdx > 0) {
       addFloating(battle, `-${tgtDmg}`, 248, 86 + tIdx * 16, '#fda4af');
@@ -1366,6 +1545,11 @@ export function performPlayerSkill(
   battle.playerLunge = isResonanceBurst ? 28 : 22;
   battle.enemyFlashTimer = 0.3;
   battle.shakeTimer = isResonanceBurst ? 0.35 : 0.25;
+  if (isResonanceBurst) {
+    battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.085);
+  } else if (anyCrit) {
+    battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.045);
+  }
   spawnVfxParticles(battle, isResonanceBurst ? 'light' : skill.vfxType, 236, 108);
   if (isResonanceBurst && evalRes) {
     addFloating(battle, `★真身联动·${evalRes.resonanceTitle}!`, 176, 92, '#fde047');
@@ -1463,7 +1647,7 @@ export function performPlayerSkill(
       : '';
   pushLog(
     battle,
-    `${headPrefix}施展${entry.ringIndex ? `第${entry.ringIndex}魂技` : ''}【${skill.name}】，造成 ${totalDmg} 伤害${statusNote}${linkageNote}`
+    `${headPrefix}施展${entry.ringIndex ? `第${entry.ringIndex}魂技` : ''}【${skill.name}】，造成 ${totalDmg} 伤害${statusNote}${synergyNote}${linkageNote}`
   );
 
   if (!checkAllEnemiesDefeated(battle)) {
@@ -1558,6 +1742,7 @@ export function performHiddenWeapon(
           value: Math.max(6, Math.round(atk * def.statusEffect.valueMult)),
         });
       }
+      checkBossPhaseTransition(battle, tgt);
     }
   }
   battle.playerLunge = 20;
@@ -1673,6 +1858,7 @@ export function performDomainExpansion(
       );
       tgt.hp = Math.max(0, tgt.hp - dmg);
       tgt.flashTimer = 0.3;
+      if (tgt.hp > 0) checkBossPhaseTransition(battle, tgt);
       shockSum += dmg;
     }
     battle.enemyFlashTimer = 0.3;
@@ -1836,6 +2022,7 @@ export function performCompanionTurn(
       battle,
       `队友【${comp.def.name}】施展【${skill.name}】攻击 ${target.def.name}，造成 ${totalDmg} 伤害${extra}！`
     );
+    if (target.hp > 0) checkBossPhaseTransition(battle, target);
     checkAllEnemiesDefeated(battle);
     return 'skill';
   }
@@ -1913,6 +2100,7 @@ export function performFusionSkill(
   battle.enemyFlashTimer = 0.42;
   battle.shakeTimer = 0.42;
   battle.screenFlashTimer = 0.3;
+  battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.085);
 
   battle.cutIn = {
     label: `★ 武魂融合技 · ${labelNames}`,
@@ -1989,6 +2177,7 @@ export function performFusionSkill(
           value: Math.max(8, Math.round(combinedAtk * def.statusEffect.valueMult)),
         });
       }
+      checkBossPhaseTransition(battle, tgt);
     }
   }
   addFloating(
@@ -2142,13 +2331,16 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
 
     actor.cooldownTurn += 1;
     const useHeavy = actor.cooldownTurn % 3 === 0;
+    const heavySkillName = getEnemyTelegraphSkillName(actor);
     const damagePlayer = (mult: number, noteTag?: string): number => {
       const enemyAtkDebuff = battle.activeDomain?.def.enemyAtkDebuff ?? 0;
       const effEnemyAtk = Math.round(actor.atk * (1 - enemyAtkDebuff));
       const { dmg, isCrit } = computeDamage(effEnemyAtk, pDef, mult * packScale, actor.crit);
       let remainingDmg = dmg;
+      const isPerfectBlock = Boolean(guard && useHeavy);
       if (guard) {
-        remainingDmg = Math.max(1, Math.round(remainingDmg * (1 - guard.value)));
+        const blockRatio = isPerfectBlock ? 0.62 : guard.value;
+        remainingDmg = Math.max(1, Math.round(remainingDmg * (1 - blockRatio)));
       }
       const shield = hasStatus(battle.playerStatuses, 'shield');
       if (shield && shield.value > 0) {
@@ -2163,7 +2355,9 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
       battle.playerFlashTimer = 0.25;
       addFloating(
         battle,
-        remainingDmg === 0 ? '护盾抵挡!' : `${guard ? '格挡!' : isCrit ? '痛击!' : ''}-${remainingDmg}`,
+        remainingDmg === 0
+          ? '护盾抵挡!'
+          : `${isPerfectBlock ? '完美格挡!' : guard ? '格挡!' : isCrit ? '痛击!' : ''}-${remainingDmg}`,
         noteTag ? 76 : 66,
         78,
         remainingDmg === 0 ? '#facc15' : guard ? '#7dd3fc' : '#ef4444'
@@ -2193,7 +2387,7 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
         const ch = damageCompanion(c, 0.72);
         return `${c.def.name}-${ch}${c.hp === 0 ? '(退场)' : ''}`;
       });
-      pushLog(battle, `${actor.def.name}发动范围重击！你受 ${pHit} 伤害（${cNotes.join('，')}）！`);
+      pushLog(battle, `${actor.def.name}发动范围重击【${heavySkillName}】！你受 ${pHit} 伤害（${cNotes.join('，')}）！`);
     } else if (!useHeavy && aliveComps.some((c) => c.hp > 0) && Math.random() < (guard ? 0.1 : 0.3)) {
       const valid = aliveComps.filter((c) => c.hp > 0);
       const targetComp = valid[Math.floor(Math.random() * valid.length)];
@@ -2201,7 +2395,7 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
       spawnVfxParticles(battle, 'slash', 56, 126);
       pushLog(battle, `${actor.def.name}突袭队友【${targetComp.def.name}】，造成 ${ch} 伤害！`);
     } else {
-      const mult = useHeavy ? 1.32 : 1.0;
+      const mult = useHeavy ? (actor.phase === 2 ? 1.42 : 1.32) : 1.0;
       const remainingDmg = damagePlayer(mult);
       spawnVfxParticles(battle, useHeavy ? 'fire' : 'slash', 84, 118);
       battle.vfxAnims.push({
@@ -2212,7 +2406,7 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
         elapsed: 0,
         duration: useHeavy ? 0.65 : 0.38,
       });
-      pushLog(battle, `${actor.def.name}${useHeavy ? '狂暴蓄力重击' : '发起攻击'}，对你造成 ${remainingDmg} 点伤害！`);
+      pushLog(battle, `${actor.def.name}${useHeavy ? `施展蓄力重击【${heavySkillName}】` : '发起攻击'}，对你造成 ${remainingDmg} 点伤害！`);
     }
   }
 
