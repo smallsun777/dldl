@@ -1,6 +1,6 @@
 import { getPartyPassiveTotals } from '../data/companions';
-import { getGearEffectiveStats } from '../data/equipment';
-import { getMartialSoulById } from '../data/martialSouls';
+import { getEquippedAffixBonuses, getGearEffectiveStats } from '../data/equipment';
+import { getMartialSoulById, getSoulEvolutionDef } from '../data/martialSouls';
 import { getSoulBoneById, SOUL_BONES } from '../data/soulBones';
 import { rollSoulExclusiveRingSkill } from '../data/soulExclusiveSkills';
 import { getSoulSkillById } from '../data/soulSkills';
@@ -240,6 +240,7 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
   const soul = getMartialSoulById(player.martialSoulId);
   const bones = getEquippedBoneTotals(player);
   const gear = getEquippedGearTotals(player);
+  const affix = getEquippedAffixBonuses(player);
   const party = getPartyPassiveTotals(player);
   const alloc = player.allocStats ?? { str: 0, vit: 0, agi: 0, spi: 0 };
   const permHp = player.permBonusHp ?? 0;
@@ -299,7 +300,7 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
       bones.hp +
       gear.hp +
       allocHp) *
-      (1 + party.hpPct)
+      (1 + party.hpPct + (affix.setVenom2 ? 0.12 : 0))
   );
   player.maxMp = Math.round(
     (soul.baseStats.mp + lvSteps * soul.growthPerLevel.mp) * twinMult +
@@ -317,7 +318,7 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
       bones.atk +
       gear.atk +
       allocAtk) *
-      (1 + party.atkPct)
+      (1 + party.atkPct + (affix.setBreaker2 ? 0.1 : 0))
   );
   player.baseDef = Math.round(
     ((soul.baseStats.def + lvSteps * soul.growthPerLevel.def) * twinMult +
@@ -333,17 +334,27 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
       rankBonusSpd +
       bones.spd +
       gear.spd +
-      allocSpd
+      allocSpd +
+      (affix.setSwift2 ? 18 : 0)
   );
   player.critRate = Math.min(
-    0.8,
+    0.85,
     soul.baseStats.crit +
       player.rings.length * 0.02 +
       secRings.length * 0.01 +
       bones.crit +
       allocCrit +
-      party.crit
+      party.crit +
+      affix.crit +
+      (player.soulEvolved ? 0.04 : 0)
   );
+  if (player.soulEvolved) {
+    player.maxHp = Math.round(player.maxHp * 1.12);
+    player.maxMp = Math.round(player.maxMp * 1.12);
+    player.baseAtk = Math.round(player.baseAtk * 1.12);
+    player.baseDef = Math.round(player.baseDef * 1.12);
+    player.baseSpd = Math.round(player.baseSpd * 1.12);
+  }
   if (player.godRingUnlocked || player.level >= 100) {
     player.maxHp = Math.round(player.maxHp * 1.18);
     player.maxMp = Math.round(player.maxMp * 1.18);
@@ -767,5 +778,35 @@ export function refineSoulRing(
     evolved,
     unlockedDualSkill,
     message: `第 ${ring.ringIndex} 魂环淬炼成功！年限 +${addYears} → ${ring.years} 年（魂技威力 +5%）${evolveTxt}${dualTxt}`,
+  };
+}
+
+export function evolveMartialSoul(player: PlayerState): { ok: boolean; message: string } {
+  if (!player.awakened || !player.martialSoulId) {
+    return { ok: false, message: '尚未觉醒武魂！' };
+  }
+  if (player.soulEvolved) {
+    return { ok: false, message: '武魂血脉已完成二次觉醒进化！' };
+  }
+  if (player.level < 40 || player.rings.length < 4) {
+    return { ok: false, message: '需达到 Lv.40 且拥有至少 4 枚魂环才可开启血脉进化！' };
+  }
+  if ((player.items['ring_crystal'] ?? 0) < 2) {
+    return { ok: false, message: '需要消耗 2 枚【神赐灵晶】（当前不足）。' };
+  }
+  if (player.coins < 500) {
+    return { ok: false, message: '需要消耗 500 魂币（当前不足）。' };
+  }
+  const evo = getSoulEvolutionDef(player.martialSoulId);
+  if (!evo) {
+    return { ok: false, message: '未找到该武魂的血脉进化信息。' };
+  }
+  player.items['ring_crystal'] -= 2;
+  player.coins -= 500;
+  player.soulEvolved = true;
+  recalcStats(player, true);
+  return {
+    ok: true,
+    message: `✦ 血脉二次觉醒成功！武魂进化为【${evo.evolvedName}】（${evo.passiveTitle}）！全属性 +12%，暴击 +4%！`,
   };
 }

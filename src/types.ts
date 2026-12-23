@@ -144,6 +144,14 @@ export interface OwnedPet {
 
 export type GearSlot = 'weapon' | 'armor' | 'accessory';
 
+export type GearSetId = 'set_swift' | 'set_breaker' | 'set_venom';
+
+export interface GearAffix {
+  key: 'atk' | 'def' | 'hp' | 'spd' | 'mp' | 'crit' | 'break' | 'dot';
+  label: string;
+  value: number; // flat for atk/def/hp/spd/mp, decimal for crit/break/dot
+}
+
 export interface GearDef {
   id: string;
   name: string;
@@ -170,6 +178,19 @@ export interface OwnedGear {
   baseHp: number;
   baseSpd: number;
   baseMp: number;
+  affixes?: GearAffix[];
+  setId?: GearSetId;
+}
+
+export interface RogueRunState {
+  active: boolean;
+  floor: number;
+  bestFloor: number;
+  blessings: string[];
+  pendingChoices: string[];
+  hpPct: number;
+  mpPct: number;
+  kills: number;
 }
 
 export interface AllocatedStats {
@@ -196,7 +217,8 @@ export type GameMode =
   | 'party'
   | 'battle_prep'
   | 'saves'
-  | 'encounter';
+  | 'encounter'
+  | 'rogue_pick';
 
 export type GodhoodPath = 'sea_god' | 'asura_god';
 
@@ -301,7 +323,8 @@ export type StatusEffectType =
   | 'shield'
   | 'possess'
   | 'guard'
-  | 'vulnerable';
+  | 'vulnerable'
+  | 'haste';
 
 export interface StatusEffect {
   type: StatusEffectType;
@@ -502,6 +525,8 @@ export interface PlayerState {
   raidClears?: Record<string, number>;
   raidAttempts?: Record<string, number>;
   raidBestHpPct?: Record<string, number>;
+  soulEvolved?: boolean;
+  rogueRun?: RogueRunState;
 }
 
 export interface HiddenWeaponDef {

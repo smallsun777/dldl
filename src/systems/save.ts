@@ -64,6 +64,9 @@ export function createInitialPlayer(
       god_exp_pill: 0,
       heart_pill: 0,
       mental_pill: 0,
+      cleanse_pill: 1,
+      haste_pill: 1,
+      resonance_pill: 0,
       soul_seal: 2,
       enhance_stone: 1,
       rebirth_pill: 0,
@@ -115,6 +118,17 @@ export function createInitialPlayer(
     raidClears: {},
     raidAttempts: {},
     raidBestHpPct: {},
+    soulEvolved: false,
+    rogueRun: {
+      active: false,
+      floor: 0,
+      bestFloor: 0,
+      blessings: [],
+      pendingChoices: [],
+      hpPct: 1,
+      mpPct: 1,
+      kills: 0,
+    },
   };
 }
 
@@ -225,6 +239,39 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
     raidClears: parsed.raidClears ? { ...parsed.raidClears } : {},
     raidAttempts: parsed.raidAttempts ? { ...parsed.raidAttempts } : {},
     raidBestHpPct: parsed.raidBestHpPct ? { ...parsed.raidBestHpPct } : {},
+    soulEvolved: Boolean(parsed.soulEvolved),
+    rogueRun: parsed.rogueRun
+      ? {
+          active: Boolean(parsed.rogueRun.active),
+          floor: typeof parsed.rogueRun.floor === 'number' ? parsed.rogueRun.floor : 0,
+          bestFloor:
+            typeof parsed.rogueRun.bestFloor === 'number' ? parsed.rogueRun.bestFloor : 0,
+          blessings: Array.isArray(parsed.rogueRun.blessings)
+            ? [...parsed.rogueRun.blessings]
+            : [],
+          pendingChoices: Array.isArray(parsed.rogueRun.pendingChoices)
+            ? [...parsed.rogueRun.pendingChoices]
+            : [],
+          hpPct:
+            typeof parsed.rogueRun.hpPct === 'number'
+              ? Math.max(0.05, Math.min(1, parsed.rogueRun.hpPct))
+              : 1,
+          mpPct:
+            typeof parsed.rogueRun.mpPct === 'number'
+              ? Math.max(0, Math.min(1, parsed.rogueRun.mpPct))
+              : 1,
+          kills: typeof parsed.rogueRun.kills === 'number' ? parsed.rogueRun.kills : 0,
+        }
+      : {
+          active: false,
+          floor: 0,
+          bestFloor: 0,
+          blessings: [],
+          pendingChoices: [],
+          hpPct: 1,
+          mpPct: 1,
+          kills: 0,
+        },
   };
   syncUnlockedCompanions(merged);
   syncUnlockedDomains(merged);

@@ -15,14 +15,18 @@ import {
 } from '../data/endgame';
 import {
   GEAR_DEFS,
+  GEAR_SETS,
+  getActiveGearSetSummary,
   getEnhanceRate,
   getGearEffectiveStats,
+  getGearSetDef,
   getGearSlotLabel,
 } from '../data/equipment';
+import { getRogueBlessingById } from '../data/roguelike';
 import { HIDDEN_WEAPONS, getHiddenWeaponById } from '../data/hiddenWeapons';
 import { ITEMS, getItemById } from '../data/items';
 import { MAPS } from '../data/maps';
-import { getMartialSoulById } from '../data/martialSouls';
+import { getMartialSoulById, getSoulEvolutionDef } from '../data/martialSouls';
 import { getPetDefById } from '../data/pets';
 import { BOUNTY_QUESTS, MAIN_QUEST_ORDER, MAIN_QUESTS } from '../data/quests';
 import { ARENA_TIERS, getSoulBeastById, SOUL_BEASTS } from '../data/soulBeasts';
@@ -93,7 +97,7 @@ export class UIManager {
   private petsForgeTab: 'pets' | 'forge' | 'weapons' = 'pets';
   private arenaTab: 'ladder' | 'tournament' = 'ladder';
   private questTab: 'story' | 'bounty' | 'bestiary' = 'story';
-  private towerTab: 'tower' | 'raid' | 'hell' | 'god' = 'tower';
+  private towerTab: 'tower' | 'raid' | 'rogue' | 'hell' | 'god' = 'tower';
   private godPath: GodhoodPath = 'sea_god';
   private shopQty: 1 | 5 | 10 = 1;
   private lastMode = '';
@@ -111,7 +115,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">16.0 · 竞速回合</span>
+              <span class="brand-sub">17.0 · 肉鸽神装</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -881,6 +885,31 @@ export class UIManager {
             ${bones.mpRegen > 0 ? `<div class="safe">魂骨被动：每回合回复 ${bones.mpRegen} MP</div>` : ''}
             ${bones.lifesteal > 0 ? `<div class="safe">魂骨被动：造成伤害 ${Math.round(bones.lifesteal * 100)}% 吸血</div>` : ''}
           </div>
+          ${(() => {
+            const evo = getSoulEvolutionDef(p.martialSoulId);
+            if (!evo) return '';
+            const canEvo =
+              p.awakened &&
+              !p.soulEvolved &&
+              p.level >= 40 &&
+              p.rings.length >= 4 &&
+              (p.items['ring_crystal'] ?? 0) >= 2 &&
+              p.coins >= 500;
+            return `
+              <div class="evo-soul-card ${p.soulEvolved ? 'evolved' : ''}" style="border-color:${p.soulEvolved ? evo.accentColor : 'rgba(148,163,184,0.3)'}">
+                <div class="evo-soul-head">
+                  <span style="color:${evo.accentColor};font-weight:700;">${p.soulEvolved ? `✦ 已进化：${evo.evolvedName}` : `血脉进化 → ${evo.evolvedName}`}</span>
+                  <span class="evo-tag">${evo.passiveTitle}</span>
+                </div>
+                <div class="evo-soul-desc">${evo.passiveDesc}</div>
+                ${
+                  p.soulEvolved
+                    ? ''
+                    : `<button id="btn-evolve-soul" class="btn-evo-soul" ${canEvo ? '' : 'disabled'}>✦ 血脉二次觉醒进化（Lv.40+·4环·2灵晶+500币）</button>`
+                }
+              </div>
+            `;
+          })()}
         `;
       } else if (this.charTab === 'bones') {
         const slots: SoulBoneSlot[] = ['torso', 'arm', 'leg', 'external'];
@@ -1026,6 +1055,9 @@ export class UIManager {
         </div>
       `;
 
+      this.overlayEl.querySelector('#btn-evolve-soul')?.addEventListener('click', () => {
+        this.engine.evolveSoulAction();
+      });
       this.overlayEl.querySelectorAll('[data-ctab]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.charTab = (btn as HTMLElement).dataset.ctab as 'stats' | 'bones' | 'domains' | 'rings';
@@ -1301,6 +1333,19 @@ export class UIManager {
         `;
       } else if (this.petsForgeTab === 'forge') {
         const stones = p.items['enhance_stone'] ?? 0;
+        const setSummary = getActiveGearSetSummary(p);
+        const setStrip =
+          setSummary.badges.length > 0
+            ? setSummary.badges
+                .map(
+                  (b) =>
+                    `<span class="gear-set-pill active" style="border-color:${b.def.accentColor};color:${b.def.accentColor}">${b.def.name}(${b.count}/3) · ${b.tier === 3 ? b.def.threePieceDesc : b.def.twoPieceDesc}</span>`
+                )
+                .join('')
+            : GEAR_SETS.map(
+                (s) =>
+                  `<span class="gear-set-pill" style="color:${s.accentColor}">${s.name}(${setSummary.counts[s.id]}/3)</span>`
+              ).join('');
         const slots: GearSlot[] = ['weapon', 'armor', 'accessory'];
         const eqSummary = slots
           .map((sl) => {
@@ -1314,14 +1359,20 @@ export class UIManager {
             const eff = getGearEffectiveStats(g);
             const rate = Math.round(getEnhanceRate(g.enhanceLevel) * 100);
             const cost = 30 + g.enhanceLevel * 20;
+            const setDef = getGearSetDef(g.setId);
+            const affixHtml = g.affixes?.length
+              ? `<div class="gear-affix-row">${g.affixes.map((a) => `<span class="gear-affix-chip">${a.label}</span>`).join('')}</div>`
+              : '';
             return `
               <div class="bounty-row ${isEq ? 'ready' : ''}">
                 <div class="bounty-main">
                   <div class="bounty-title">
                     <span class="bounty-tag rep">${getGearSlotLabel(g.slot)}</span>
+                    ${setDef ? `<span class="gear-set-tag" style="border-color:${setDef.accentColor};color:${setDef.accentColor}">${setDef.name.slice(0, 2)}</span>` : ''}
                     ${g.name} <strong class="bounty-prog">+${g.enhanceLevel}</strong>
                   </div>
                   <div class="bounty-desc">攻+${eff.atk} 防+${eff.def} HP+${eff.hp} 速+${eff.spd} MP+${eff.mp}</div>
+                  ${affixHtml}
                 </div>
                 <div class="bounty-act row-btns">
                   <button class="btn-mini" data-gear-enh="${g.uid}" ${g.enhanceLevel >= 9 ? 'disabled' : ''}>强化(${rate}%·${cost}币)</button>
@@ -1348,7 +1399,9 @@ export class UIManager {
             <span>强化石：<strong class="safe">${stones}</strong> · 魂币：<strong>${p.coins}</strong></span>
             <div class="gear-eq-row">${eqSummary}</div>
           </div>
-          <div class="bounty-list" style="max-height: 205px;">
+          <div class="gear-set-strip">${setStrip}</div>
+          <button id="btn-forge-random-gear" class="btn-forge-random" ${p.coins < 380 || stones < 2 ? 'disabled' : ''}>🎲 秘境锻造 · 随机词条套装神装（380币 + 2强化石）</button>
+          <div class="bounty-list" style="max-height: 175px;">
             ${ownedRows ? `<div class="qb-section-title">已有魂导器（可强化至 +9）</div>${ownedRows}` : ''}
             <div class="qb-section-title">铁匠锻造坊 · 打造新魂导器</div>
             ${shopRows}
@@ -1422,10 +1475,56 @@ export class UIManager {
       this.overlayEl.querySelectorAll('[data-gear-enh]').forEach((btn) => {
         btn.addEventListener('click', () => this.engine.enhanceGear((btn as HTMLElement).dataset.gearEnh!));
       });
+      this.overlayEl.querySelector('#btn-forge-random-gear')?.addEventListener('click', () => {
+        this.engine.forgeRandomAffixGearAction();
+      });
       this.overlayEl.querySelectorAll('[data-buy-gear]').forEach((btn) => {
         btn.addEventListener('click', () => this.engine.buyGear((btn as HTMLElement).dataset.buyGear!));
       });
       this.overlayEl.querySelector('#btn-close-pf')?.addEventListener('click', () => {
+        this.engine.closeModalToExplore();
+      });
+      return;
+    }
+
+    if (mode === 'rogue_pick') {
+      this.overlayEl.classList.remove('battle-dock');
+      const run = this.engine.player.rogueRun;
+      const choices = (run?.pendingChoices ?? [])
+        .map((id) => getRogueBlessingById(id))
+        .filter((x): x is NonNullable<typeof x> => Boolean(x));
+      const cards = choices
+        .map(
+          (b) => `
+            <button class="rogue-card" data-rogue-pick="${b.id}" style="border-color:${b.accentColor}">
+              <div class="rogue-card-icon">${b.icon}</div>
+              <div class="rogue-card-title" style="color:${b.accentColor}">${b.name}</div>
+              <div class="rogue-card-rarity">${b.rarity}</div>
+              <div class="rogue-card-short">${b.shortDesc}</div>
+              <div class="rogue-card-desc">${b.description}</div>
+            </button>
+          `
+        )
+        .join('');
+      this.overlayEl.innerHTML = `
+        <div class="modal-card rogue-pick-modal">
+          <div class="shop-header">
+            <span>🌀 星斗秘境赐福 · 三选一（已通第 ${run?.floor ?? 1} 层）</span>
+            <span class="coins-pill">持有 ${run?.blessings.length ?? 0} 项 · 最高 ${run?.bestFloor ?? 0} 层</span>
+          </div>
+          <div class="qb-section-title">血蓝继承：HP ${Math.round((run?.hpPct ?? 1) * 100)}% · MP ${Math.round((run?.mpPct ?? 1) * 100)}% — 选择一项赐福立刻踏入第 ${(run?.floor ?? 0) + 1} 层！</div>
+          <div class="rogue-card-grid">${cards}</div>
+          <div class="modal-actions">
+            <button id="btn-rogue-leave" class="btn-secondary">暂离休整（保留进度）</button>
+          </div>
+        </div>
+      `;
+      this.overlayEl.querySelectorAll('[data-rogue-pick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.pickRogueBlessing((btn as HTMLElement).dataset.roguePick!);
+        });
+      });
+      this.overlayEl.querySelector('#btn-rogue-leave')?.addEventListener('click', () => {
         this.engine.closeModalToExplore();
       });
       return;
@@ -1578,12 +1677,14 @@ export class UIManager {
       const godStage = p.godhoodPath === activeGodPath ? (p.godTrialStage ?? 0) : 0;
 
       const clearedRaids = RAID_DUNGEONS.filter((r) => (p.raidClears?.[r.id] ?? 0) > 0).length;
+      const rogueBest = p.rogueRun?.bestFloor ?? 0;
       const tTabs = `
-        <div class="tab-bar">
-          <button class="tab-btn ${this.towerTab === 'tower' ? 'active' : ''}" data-ttab="tower">🗼 试炼塔 (${p.towerFloor}/20)</button>
-          <button class="tab-btn ${this.towerTab === 'raid' ? 'active' : ''}" data-ttab="raid">🔥 秘境 (${clearedRaids}/5)</button>
-          <button class="tab-btn ${this.towerTab === 'hell' ? 'active' : ''}" data-ttab="hell">🩸 地狱路 (${hellCleared}/3)</button>
-          <button class="tab-btn ${this.towerTab === 'god' ? 'active' : ''}" data-ttab="god">👑 成神考</button>
+        <div class="tab-bar tower-tab-bar">
+          <button class="tab-btn ${this.towerTab === 'tower' ? 'active' : ''}" data-ttab="tower">🗼 试炼(${p.towerFloor})</button>
+          <button class="tab-btn ${this.towerTab === 'raid' ? 'active' : ''}" data-ttab="raid">🔥 团本(${clearedRaids}/5)</button>
+          <button class="tab-btn ${this.towerTab === 'rogue' ? 'active' : ''}" data-ttab="rogue">🌀 肉鸽(${rogueBest}层)</button>
+          <button class="tab-btn ${this.towerTab === 'hell' ? 'active' : ''}" data-ttab="hell">🩸 地狱(${hellCleared}/3)</button>
+          <button class="tab-btn ${this.towerTab === 'god' ? 'active' : ''}" data-ttab="god">👑 成神</button>
         </div>
       `;
 
@@ -1662,6 +1763,40 @@ export class UIManager {
           <div class="qb-section-title" style="color:#fda4af;">高难秘境团本：多重机制（护卫减伤 / 逆鳞反伤盾 / 双王狂暴 / 三阶段 / 天劫限时），建议备足丹药暗器并召唤小队！</div>
           <div class="bounty-list" style="max-height: 245px;">${rows}</div>
         `;
+      } else if (this.towerTab === 'rogue') {
+        const run = p.rogueRun;
+        const ownedBlessings = (run?.blessings ?? [])
+          .map((id) => getRogueBlessingById(id))
+          .filter((x): x is NonNullable<typeof x> => Boolean(x));
+        const blessingHtml = ownedBlessings.length
+          ? ownedBlessings
+              .map(
+                (b) =>
+                  `<span class="rogue-owned-chip" style="border-color:${b.accentColor};color:${b.accentColor}">${b.icon} ${b.name}</span>`
+              )
+              .join('')
+          : '<span class="qb-sub">尚无赐福，通关每层可 3 选 1 叠加斗罗流派赐福！</span>';
+        tBody = `
+          <div class="quest-board-current">
+            <div><strong>🌀 星斗无尽秘境（肉鸽爬塔） · 历史最高第 ${rogueBest} 层</strong></div>
+            <div class="qb-sub">每层通关恢复少量血蓝并触发【3选1赐福】；每 3 层遭遇强力首领，必掉【词条套装神装】与【神赐灵晶】！</div>
+            <div class="bounty-reward" style="margin-top:4px;">${
+              run?.active
+                ? `当前进度：第 ${run.floor} 层 · HP ${Math.round(run.hpPct * 100)}% / MP ${Math.round(run.mpPct * 100)}% · 击杀 ${run.kills} 只`
+                : '状态：未开启新一轮挑战（开战全满血蓝）'
+            }</div>
+          </div>
+          <div class="qb-section-title">本轮已持有赐福（${ownedBlessings.length}/16）：</div>
+          <div class="rogue-owned-wrap">${blessingHtml}</div>
+          ${run?.active ? `<div style="margin-top:8px;"><button id="btn-rogue-abandon" class="btn-mini">放弃当前进度并重开</button></div>` : ''}
+        `;
+        footerAction = `<button id="btn-go-rogue" class="btn-primary">${
+          run?.active
+            ? run.pendingChoices.length > 0
+              ? '✨ 选择本层赐福'
+              : `🌀 继续第 ${run.floor} 层`
+            : '🌀 开启星斗无尽秘境'
+        }</button>`;
       } else if (this.towerTab === 'hell') {
         const rows = HELL_ROAD_STAGES.map((st) => {
           const cleared = hellCleared >= st.stage;
@@ -1744,9 +1879,15 @@ export class UIManager {
 
       this.overlayEl.querySelectorAll('[data-ttab]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.towerTab = (btn as HTMLElement).dataset.ttab as 'tower' | 'raid' | 'hell' | 'god';
+          this.towerTab = (btn as HTMLElement).dataset.ttab as 'tower' | 'raid' | 'rogue' | 'hell' | 'god';
           this.renderOverlay();
         });
+      });
+      this.overlayEl.querySelector('#btn-go-rogue')?.addEventListener('click', () => {
+        this.engine.startOrContinueRogueRun();
+      });
+      this.overlayEl.querySelector('#btn-rogue-abandon')?.addEventListener('click', () => {
+        this.engine.abandonRogueRun();
       });
       this.overlayEl.querySelectorAll('[data-raid-id]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2387,6 +2528,10 @@ export class UIManager {
       } else if (this.battleSubmenu === 'items') {
         const hpCount = this.engine.player.items['hp_potion'] ?? 0;
         const mpCount = this.engine.player.items['mp_potion'] ?? 0;
+        const cleanseCount = this.engine.player.items['cleanse_pill'] ?? 0;
+        const hasteCount = this.engine.player.items['haste_pill'] ?? 0;
+        const resCount = this.engine.player.items['resonance_pill'] ?? 0;
+        const hasDot = b.playerStatuses.some((s) => s.type === 'poison' || s.type === 'burn');
         const hwBtns = HIDDEN_WEAPONS.filter(
           (w) => (this.engine.player.hiddenWeapons[w.id] ?? 0) > 0
         )
@@ -2407,6 +2552,15 @@ export class UIManager {
               </button>
               <button class="bat-item-btn" data-item="mp_potion" ${!isPlayerTurn || mpCount <= 0 ? 'disabled' : ''}>
                 回魂丹（+50%魂力） ×${mpCount}
+              </button>
+              <button class="bat-item-btn ${hasDot && cleanseCount > 0 ? 'bat-item-urgent' : ''}" data-item="cleanse_pill" ${!isPlayerTurn || cleanseCount <= 0 ? 'disabled' : ''}>
+                ${hasDot ? '⚠ ' : ''}清心解毒丹（驱毒灼+22%HP） ×${cleanseCount}
+              </button>
+              <button class="bat-item-btn" data-item="haste_pill" ${!isPlayerTurn || hasteCount <= 0 ? 'disabled' : ''}>
+                疾风提速散（速+45%·抢先手） ×${hasteCount}
+              </button>
+              <button class="bat-item-btn" data-item="resonance_pill" ${!isPlayerTurn || resCount <= 0 ? 'disabled' : ''}>
+                凝魂共鸣露（融合+35·+25%MP） ×${resCount}
               </button>
               ${hwBtns}
             </div>
@@ -2515,7 +2669,12 @@ export class UIManager {
       });
       this.overlayEl.querySelectorAll('.bat-item-btn[data-item]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const id = (btn as HTMLElement).dataset.item as 'hp_potion' | 'mp_potion';
+          const id = (btn as HTMLElement).dataset.item as
+            | 'hp_potion'
+            | 'mp_potion'
+            | 'cleanse_pill'
+            | 'haste_pill'
+            | 'resonance_pill';
           this.battleSubmenu = 'root';
           this.engine.battleActionItem(id);
         });

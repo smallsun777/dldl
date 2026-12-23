@@ -569,3 +569,182 @@ export function getMartialSoulById(id: string | null): MartialSoulDef | undefine
   if (!id) return undefined;
   return MARTIAL_SOULS.find((s) => s.id === id);
 }
+
+export type SoulEvolutionEffect = 'revive' | 'crit_burst' | 'regen' | 'shield_break' | 'status_amp';
+
+export interface SoulEvolutionDef {
+  soulId: string;
+  evolvedName: string;
+  effect: SoulEvolutionEffect;
+  passiveTitle: string;
+  passiveDesc: string;
+  accentColor: string;
+}
+
+const SOUL_EVOLUTIONS: Record<string, SoulEvolutionDef> = {
+  lanyincao: {
+    soulId: 'lanyincao',
+    evolvedName: '蓝银皇',
+    effect: 'revive',
+    passiveTitle: '野火春生',
+    passiveDesc: '每场战斗限 1 次，致命受击时以 40% 最大生命浴生复原！全属性 +12%。',
+    accentColor: '#38bdf8',
+  },
+  tiejian: {
+    soulId: 'tiejian',
+    evolvedName: '玄铁重剑',
+    effect: 'shield_break',
+    passiveTitle: '重锋破障',
+    passiveDesc: '破盾/破招伤害额外 +28%，全属性 +12%，暴击 +4%。',
+    accentColor: '#cbd5e1',
+  },
+  rougutu: {
+    soulId: 'rougutu',
+    evolvedName: '瞬移柔骨神兔',
+    effect: 'revive',
+    passiveTitle: '虚空瞬身',
+    passiveDesc: '每场战斗限 1 次，致命受击时规避并回复 40% 最大生命！全属性 +12%。',
+    accentColor: '#f472b6',
+  },
+  youminglingmao: {
+    soulId: 'youminglingmao',
+    evolvedName: '幽冥神猫',
+    effect: 'crit_burst',
+    passiveTitle: '影杀绝息',
+    passiveDesc: '暴击伤害额外 +25%，全属性 +12%，暴击 +4%。',
+    accentColor: '#a78bfa',
+  },
+  xiangchang: {
+    soulId: 'xiangchang',
+    evolvedName: '食神圣肠',
+    effect: 'regen',
+    passiveTitle: '食神供奉',
+    passiveDesc: '每回合自动恢复 5% 最大生命与 6 魂力，全属性 +12%。',
+    accentColor: '#fb923c',
+  },
+  xuanshuangren: {
+    soulId: 'xuanshuangren',
+    evolvedName: '极冰霜月刃',
+    effect: 'crit_burst',
+    passiveTitle: '霜华绽裂',
+    passiveDesc: '暴击伤害额外 +25%，全属性 +12%，暴击 +4%。',
+    accentColor: '#67e8f9',
+  },
+  xiemoubaihu: {
+    soulId: 'xiemoubaihu',
+    evolvedName: '幽冥白虎王',
+    effect: 'shield_break',
+    passiveTitle: '虎威裂甲',
+    passiveDesc: '破盾/破招伤害额外 +28%，全属性 +12%，暴击 +4%。',
+    accentColor: '#f8fafc',
+  },
+  qibaoliulita: {
+    soulId: 'qibaoliulita',
+    evolvedName: '九宝琉璃塔',
+    effect: 'regen',
+    passiveTitle: '九宝护脉',
+    passiveDesc: '每回合自动恢复 5% 最大生命与 6 魂力，全属性 +12%。',
+    accentColor: '#fbbf24',
+  },
+  panlonggun: {
+    soulId: 'panlonggun',
+    evolvedName: '金龙破天棍',
+    effect: 'shield_break',
+    passiveTitle: '千钧震岳',
+    passiveDesc: '破盾/破招伤害额外 +28%，全属性 +12%，暴击 +4%。',
+    accentColor: '#eab308',
+  },
+  pojunqiang: {
+    soulId: 'pojunqiang',
+    evolvedName: '破魂龙胆枪',
+    effect: 'crit_burst',
+    passiveTitle: '一枪破军',
+    passiveDesc: '暴击伤害额外 +25%，全属性 +12%，暴击 +4%。',
+    accentColor: '#38bdf8',
+  },
+  xuanwugui: {
+    soulId: 'xuanwugui',
+    evolvedName: '北溟真玄武',
+    effect: 'regen',
+    passiveTitle: '玄甲生息',
+    passiveDesc: '每回合自动恢复 5% 最大生命与 6 魂力，全属性 +12%。',
+    accentColor: '#2dd4bf',
+  },
+  yaomeihu: {
+    soulId: 'yaomeihu',
+    evolvedName: '九尾天狐圣体',
+    effect: 'status_amp',
+    passiveTitle: '幻焰蚀心',
+    passiveDesc: '中毒/灼烧与联动伤害额外 +30%，全属性 +12%。',
+    accentColor: '#f43f5e',
+  },
+  xiehuofenghuang: {
+    soulId: 'xiehuofenghuang',
+    evolvedName: '十首烈阳火凤',
+    effect: 'revive',
+    passiveTitle: '涅槃重生',
+    passiveDesc: '每场战斗限 1 次，致命受击时涅槃复原 40% 最大生命！全属性 +12%。',
+    accentColor: '#f97316',
+  },
+  haotianchui: {
+    soulId: 'haotianchui',
+    evolvedName: '大须弥昊天锤',
+    effect: 'shield_break',
+    passiveTitle: '炸环崩盾',
+    passiveDesc: '破盾/破招伤害额外 +28%，全属性 +12%，暴击 +4%。',
+    accentColor: '#ef4444',
+  },
+  qishajian: {
+    soulId: 'qishajian',
+    evolvedName: '太虚七杀神剑',
+    effect: 'crit_burst',
+    passiveTitle: '人剑合一',
+    passiveDesc: '暴击伤害额外 +25%，全属性 +12%，暴击 +4%。',
+    accentColor: '#93c5fd',
+  },
+  landianbawanglong: {
+    soulId: 'landianbawanglong',
+    evolvedName: '光明雷霆圣龙',
+    effect: 'shield_break',
+    passiveTitle: '龙化碎甲',
+    passiveDesc: '破盾/破招伤害额外 +28%，全属性 +12%，暴击 +4%。',
+    accentColor: '#3b82f6',
+  },
+  haitang: {
+    soulId: 'haitang',
+    evolvedName: '十瓣圣海棠',
+    effect: 'regen',
+    passiveTitle: '海棠不谢',
+    passiveDesc: '每回合自动恢复 5% 最大生命与 6 魂力，全属性 +12%。',
+    accentColor: '#f9a8d4',
+  },
+  bilinshehuang: {
+    soulId: 'bilinshehuang',
+    evolvedName: '翡翠碧磷毒皇',
+    effect: 'status_amp',
+    passiveTitle: '万毒归宗',
+    passiveDesc: '中毒/灼烧与联动伤害额外 +30%，全属性 +12%。',
+    accentColor: '#22c55e',
+  },
+  xingchenluopan: {
+    soulId: 'xingchenluopan',
+    evolvedName: '诸天星辰圣盘',
+    effect: 'status_amp',
+    passiveTitle: '星陨引爆',
+    passiveDesc: '中毒/灼烧与联动伤害额外 +30%，全属性 +12%。',
+    accentColor: '#818cf8',
+  },
+  liuyizhitian: {
+    soulId: 'liuyizhitian',
+    evolvedName: '神圣六翼天尊',
+    effect: 'revive',
+    passiveTitle: '圣光复苏',
+    passiveDesc: '每场战斗限 1 次，致命受击时沐浴圣光复原 40% 最大生命！全属性 +12%。',
+    accentColor: '#fde047',
+  },
+};
+
+export function getSoulEvolutionDef(soulId: string | null | undefined): SoulEvolutionDef | undefined {
+  if (!soulId) return undefined;
+  return SOUL_EVOLUTIONS[soulId];
+}

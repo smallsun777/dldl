@@ -78,6 +78,27 @@ export const ITEMS: ItemDef[] = [
     category: 'forge',
     description: '在【角色 → 魂环淬炼】中提升已有魂环年限（黄→紫→黑→十万年红环），晋升红环可觉醒第二魂技！',
   },
+  {
+    id: 'cleanse_pill',
+    name: '清心解毒丹',
+    price: 60,
+    category: 'battle',
+    description: '战斗中立即驱散自身中毒与灼烧，并恢复 22% 最大生命值，对付团本持续伤害必备！',
+  },
+  {
+    id: 'haste_pill',
+    name: '疾风提速散',
+    price: 75,
+    category: 'battle',
+    description: '服下后速度临时 +45%，持续 3 回合，可直接改变回合出手顺序抢占先机！',
+  },
+  {
+    id: 'resonance_pill',
+    name: '凝魂共鸣露',
+    price: 95,
+    category: 'battle',
+    description: '立刻 +35 武魂融合共鸣能量，并恢复 25% 最大魂力，加速释放合击绝技！',
+  },
 ];
 
 export function getItemById(id: string): ItemDef | undefined {

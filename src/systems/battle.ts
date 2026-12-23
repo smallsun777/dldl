@@ -9,7 +9,8 @@ import { getRaidDungeonById } from '../data/dungeons';
 import { getGodSkillForPath } from '../data/endgame';
 import { chooseEnemySkill, getEnemySkillKit } from '../data/enemySkills';
 import { getHiddenWeaponById } from '../data/hiddenWeapons';
-import { getMartialSoulById } from '../data/martialSouls';
+import { getEquippedAffixBonuses } from '../data/equipment';
+import { getMartialSoulById, getSoulEvolutionDef } from '../data/martialSouls';
 import { createOwnedPet, getPetDefForBeast } from '../data/pets';
 import { getSoulBeastById } from '../data/soulBeasts';
 import { getSoulBoneById } from '../data/soulBones';
@@ -149,11 +150,63 @@ export interface BattleState {
   godTrial?: { path: GodhoodPath; stage: number };
   raidDungeonId?: string;
   raidEnraged?: boolean;
+  rogueFloor?: number;
+  rogueBlessings?: string[];
+  playerRevived?: boolean;
   encounterBonus?: { id: string; coins: number; itemId?: string; itemCount?: number };
   turnQueue: TurnOrderEntry[];
   turnQueueCursor: number;
   currentActorId: string | null;
   actedIdsThisRound: string[];
+}
+
+function hasBlessing(battle: BattleState | null | undefined, id: string): boolean {
+  return Boolean(battle?.rogueBlessings?.includes(id));
+}
+
+function getEvolutionEffect(player: PlayerState) {
+  if (!player.soulEvolved) return undefined;
+  return getSoulEvolutionDef(getActiveMartialSoulId(player))?.effect;
+}
+
+export function getEffectivePlayerSpd(player: PlayerState, battle?: BattleState | null): number {
+  const affix = getEquippedAffixBonuses(player);
+  let mult = 1;
+  if (affix.setSwift3) mult += 0.15;
+  if (battle) {
+    const haste = hasStatus(battle.playerStatuses, 'haste');
+    if (haste) mult += haste.value || 0.45;
+    if (hasBlessing(battle, 'bl_speed_surge')) mult += 0.35;
+  }
+  return Math.max(1, Math.round(player.baseSpd * mult));
+}
+
+function tryTriggerSoulRevive(player: PlayerState, battle: BattleState): boolean {
+  if (player.hp > 0 || battle.playerRevived) return false;
+  if (getEvolutionEffect(player) !== 'revive') return false;
+  battle.playerRevived = true;
+  const evo = getSoulEvolutionDef(getActiveMartialSoulId(player));
+  const heal = Math.max(1, Math.round(player.maxHp * 0.4));
+  player.hp = heal;
+  battle.playerStatuses = battle.playerStatuses.filter((s) => s.type !== 'poison' && s.type !== 'burn');
+  battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.085);
+  battle.screenFlashTimer = 0.28;
+  battle.shakeTimer = Math.max(battle.shakeTimer, 0.3);
+  battle.cutIn = {
+    label: `✦ 血脉绝境觉醒 · ${evo?.passiveTitle ?? '涅槃重生'}`,
+    skillName: evo?.evolvedName ?? '武魂复苏',
+    accentColor: evo?.accentColor ?? '#fde047',
+    isResonanceBurst: true,
+    elapsed: 0,
+    duration: 1.15,
+  };
+  spawnVfxParticles(battle, 'light', 84, 118);
+  addFloating(battle, `✦血脉复苏! +${heal}`, 52, 74, evo?.accentColor ?? '#fde047');
+  pushLog(
+    battle,
+    `✦【${evo?.passiveTitle ?? '血脉复苏'}！】濒死之际武魂血脉爆发，净化异常并以 ${heal} 点生命重返战场！`
+  );
+  return true;
 }
 
 export function createBattleBeast(
@@ -167,7 +220,9 @@ export function createBattleBeast(
   const yearFactor = 1 + Math.min(0.45, Math.log10(Math.max(10, years)) * 0.08);
   const eliteHpMult = isElite && !def.isBoss && !def.isHuman ? 1.2 : 1.0;
   const eliteAtkMult = isElite && !def.isBoss && !def.isHuman ? 1.12 : 1.0;
-  const roleHpMult = def.isBoss ? 1.5 : def.isHuman ? 1.4 : 1.22;
+  const roleHpMult = def.isBoss ? 2.1 : def.isHuman ? 1.75 : 1.22;
+  const roleAtkMult = def.isBoss || def.isHuman ? 1.26 : 1.06;
+  const roleDefMult = def.isBoss || def.isHuman ? 1.38 : 1.25;
   const maxHp = Math.round((def.baseStats.hp + lvOffset * 26) * yearFactor * eliteHpMult * roleHpMult);
   return {
     def,
@@ -176,8 +231,8 @@ export function createBattleBeast(
     color: getRingColor(years),
     hp: maxHp,
     maxHp,
-    atk: Math.round((def.baseStats.atk + lvOffset * 3.1) * yearFactor * eliteAtkMult * 1.06),
-    defStat: Math.round((def.baseStats.def + lvOffset * 2.1) * 1.25),
+    atk: Math.round((def.baseStats.atk + lvOffset * 3.1) * yearFactor * eliteAtkMult * roleAtkMult),
+    defStat: Math.round((def.baseStats.def + lvOffset * 2.1) * roleDefMult),
     spd: Math.round(def.baseStats.spd + lvOffset * 1.4),
     crit: def.baseStats.crit + (isElite ? 0.04 : 0),
     statuses: [],
@@ -462,7 +517,7 @@ export function getBattleTurnOrder(
       id: 'player',
       name: player.name,
       kind: 'player',
-      spd: player.baseSpd,
+      spd: getEffectivePlayerSpd(player, battle),
       color: '#fde047',
     },
   ];
@@ -554,17 +609,33 @@ export function applyRaidDamageToEnemy(
   battle: BattleState,
   target: BattleBeastInstance,
   rawDmg: number,
-  opts?: { armorPen?: number; isBreaker?: boolean }
+  opts?: { armorPen?: number; isBreaker?: boolean; isFusion?: boolean }
 ): number {
   if (target.hp <= 0 || rawDmg <= 0) return 0;
-  if (!battle.raidDungeonId) {
+  if (!battle.raidDungeonId && (target.shield ?? 0) <= 0) {
     target.hp = Math.max(0, target.hp - rawDmg);
     return rawDmg;
   }
 
-  const raid = getRaidDungeonById(battle.raidDungeonId);
-  const escRed = getRaidEscortReduction(battle, target);
-  let effDmg = escRed > 0 ? Math.max(4, Math.round(rawDmg * (1 - escRed))) : rawDmg;
+  const raid = battle.raidDungeonId ? getRaidDungeonById(battle.raidDungeonId) : undefined;
+  let effDmg = rawDmg;
+  if (battle.raidDungeonId) {
+    const escRed = getRaidEscortReduction(battle, target);
+    if (escRed > 0) effDmg = Math.max(4, Math.round(rawDmg * (1 - escRed)));
+
+    // Cap single non-fusion hit vs Raid Boss to 18% maxHp so bosses cannot be burst down in 2-3 hits
+    if (!opts?.isFusion && target === battle.enemies[0]) {
+      const cap = Math.max(20, Math.round(target.maxHp * 0.18));
+      if (effDmg > cap) effDmg = cap;
+    }
+  }
+
+  const affix = getEquippedAffixBonuses(player);
+  const evoBreak = getEvolutionEffect(player) === 'shield_break' ? 0.28 : 0;
+  const breakBonus =
+    affix.breakDmg +
+    (hasBlessing(battle, 'bl_shield_breaker') ? 0.45 : 0) +
+    evoBreak;
 
   const curShield = target.shield ?? 0;
   if (curShield > 0) {
@@ -575,7 +646,8 @@ export function applyRaidDamageToEnemy(
       addFloating(battle, `反伤-${refDmg}`, 72, 102, '#fb7185');
       pushLog(battle, `⚠ 逆鳞反伤！你受到 ${refDmg} 点反震伤害！`);
     }
-    const breakerMult = opts?.isBreaker || (opts?.armorPen ?? 0) >= 0.3 ? 1.8 : 1.0;
+    const baseBreakerMult = opts?.isBreaker || (opts?.armorPen ?? 0) >= 0.3 ? 1.8 : 1.0;
+    const breakerMult = baseBreakerMult * (1 + breakBonus);
     const shieldHit = Math.round(effDmg * breakerMult);
     const eIdx = Math.max(0, battle.enemies.indexOf(target));
     if (shieldHit >= curShield) {
@@ -744,10 +816,12 @@ function applyStatusSynergy(
     anyCrit: boolean;
     skipBurn?: boolean;
     skipPoison?: boolean;
+    dotMult?: number;
   },
   baseDmg: number
 ): string {
   if (target.hp <= 0 || baseDmg <= 0) return '';
+  const dm = opts.dotMult ?? 1;
   const notes: string[] = [];
   const eIdx = Math.max(0, battle.enemies.indexOf(target));
   const fx = 196 - eIdx * 10;
@@ -759,7 +833,7 @@ function applyStatusSynergy(
     !opts.skipBurn &&
     (opts.anyCrit || opts.vfxType === 'fire' || opts.vfxType === 'light' || opts.vfxType === 'hammer')
   ) {
-    const bonus = Math.max(10, Math.round(baseDmg * 0.24));
+    const bonus = Math.max(10, Math.round(baseDmg * 0.24 * dm));
     target.hp = Math.max(0, target.hp - bonus);
     spawnVfxParticles(battle, 'fire', 236, 108);
     addFloating(battle, `🔥炽炎引爆-${bonus}`, fx, fy, '#fb923c');
@@ -775,7 +849,7 @@ function applyStatusSynergy(
     !opts.skipPoison &&
     (opts.hits > 1 || opts.isBone || opts.vfxType === 'pierce' || opts.vfxType === 'shadow')
   ) {
-    const bonus = Math.max(10, Math.round(baseDmg * 0.2));
+    const bonus = Math.max(10, Math.round(baseDmg * 0.2 * dm));
     target.hp = Math.max(0, target.hp - bonus);
     poison.turns = Math.min(4, poison.turns + 1);
     spawnVfxParticles(battle, 'poison', 236, 108);
@@ -795,7 +869,7 @@ function applyStatusSynergy(
       opts.vfxType === 'pierce' ||
       opts.powerMult >= 1.35)
   ) {
-    const bonus = Math.max(12, Math.round(baseDmg * 0.22));
+    const bonus = Math.max(12, Math.round(baseDmg * 0.22 * dm));
     target.hp = Math.max(0, target.hp - bonus);
     upsertStatus(target.statuses, { type: 'vulnerable', turns: 1, value: 0.2 });
     addFloating(battle, `💥破防重击-${bonus}`, fx, fy + 14, '#fde047');
@@ -927,7 +1001,9 @@ export function getPlayerBattleSkills(
     });
   }
 
-  const mpDiscountMult = possessActive ? (hasTrueBody ? 0.7 : 0.8) : 1.0;
+  const mpDiscountMult =
+    (possessActive ? (hasTrueBody ? 0.7 : 0.8) : 1.0) *
+    (hasBlessing(battle, 'bl_mp_flow') ? 0.85 : 1.0);
   for (const ring of activeRings) {
     const evalRes = evaluateRingLinkage(
       activeSoulId,
@@ -1127,21 +1203,23 @@ function computeDamage(
   atk: number,
   def: number,
   multiplier: number,
-  critRate: number
+  critRate: number,
+  critMult = 1.38
 ): { dmg: number; isCrit: boolean } {
   const isCrit = Math.random() < critRate;
   const variance = 0.92 + Math.random() * 0.16;
   const mitigation = 100 / (100 + Math.max(0, def) * 1.15);
   const raw = atk * multiplier * mitigation * 1.12 * variance;
   const baseDmg = Math.max(4, raw);
-  const dmg = Math.max(4, Math.round(isCrit ? baseDmg * 1.38 : baseDmg));
+  const dmg = Math.max(4, Math.round(isCrit ? baseDmg * critMult : baseDmg));
   return { dmg, isCrit };
 }
 
 function getEffectivePlayerAtk(player: PlayerState, battle: BattleState): number {
   const possess = hasStatus(battle.playerStatuses, 'possess');
   const domainPct = battle.activeDomain?.def.atkPct ?? 0;
-  return Math.round(player.baseAtk * (1 + (possess ? possess.value : 0) + domainPct));
+  const edgePct = hasBlessing(battle, 'bl_atk_edge') ? 0.18 : 0;
+  return Math.round(player.baseAtk * (1 + (possess ? possess.value : 0) + domainPct) * (1 + edgePct));
 }
 
 function getEffectivePlayerDef(player: PlayerState, battle: BattleState): number {
@@ -1150,18 +1228,89 @@ function getEffectivePlayerDef(player: PlayerState, battle: BattleState): number
   return Math.round(player.baseDef * (1 + (possess ? possess.value : 0) + domainPct));
 }
 
-function getEffectiveEnemyDef(battle: BattleState, extraArmorPen = 0): number {
+function getPlayerArmorPen(player: PlayerState, battle: BattleState, extraArmorPen = 0): number {
   const domainDebuff = battle.activeDomain?.def.enemyDefDebuff ?? 0;
-  const totalPen = Math.min(0.85, domainDebuff + extraArmorPen);
+  const affix = getEquippedAffixBonuses(player);
+  const pen =
+    domainDebuff +
+    extraArmorPen +
+    (hasBlessing(battle, 'bl_armor_pen') ? 0.2 : 0) +
+    (affix.setBreaker3 ? 0.12 : 0);
+  return Math.min(0.85, pen);
+}
+
+function getEffectiveEnemyDef(battle: BattleState, extraArmorPen = 0, player?: PlayerState): number {
+  const totalPen = player
+    ? getPlayerArmorPen(player, battle, extraArmorPen)
+    : Math.min(0.85, (battle.activeDomain?.def.enemyDefDebuff ?? 0) + extraArmorPen);
   return Math.round(battle.beast.defStat * (1 - totalPen));
 }
 
 function getEffectivePlayerCrit(player: PlayerState, battle: BattleState, bonus = 0): number {
-  return player.critRate + (battle.activeDomain?.def.critBonus ?? 0) + bonus;
+  return (
+    player.critRate +
+    (battle.activeDomain?.def.critBonus ?? 0) +
+    (hasBlessing(battle, 'bl_crit_eye') ? 0.14 : 0) +
+    bonus
+  );
+}
+
+function getEffectiveCritMult(player: PlayerState, battle: BattleState): number {
+  return (
+    1.38 +
+    (hasBlessing(battle, 'bl_crit_eye') ? 0.22 : 0) +
+    (getEvolutionEffect(player) === 'crit_burst' ? 0.25 : 0)
+  );
+}
+
+function getDotSynergyMult(player: PlayerState, battle: BattleState): number {
+  const affix = getEquippedAffixBonuses(player);
+  return (
+    1 +
+    affix.dotDmg +
+    (hasBlessing(battle, 'bl_status_amp') ? 0.4 : 0) +
+    (getEvolutionEffect(player) === 'status_amp' ? 0.3 : 0)
+  );
+}
+
+function getPlayerSituationMult(
+  player: PlayerState,
+  battle: BattleState,
+  target: BattleBeastInstance,
+  opts?: { isComboOrBone?: boolean; isFusion?: boolean }
+): number {
+  let mult = 1;
+  if (hasBlessing(battle, 'bl_exec_blade') && target.hp / Math.max(1, target.maxHp) <= 0.4) {
+    mult *= 1.35;
+  }
+  if (opts?.isComboOrBone && hasBlessing(battle, 'bl_combo_rhythm')) {
+    mult *= 1.26;
+  }
+  if (opts?.isFusion && hasBlessing(battle, 'bl_resonance_fast')) {
+    mult *= 1.2;
+  }
+  const affix = getEquippedAffixBonuses(player);
+  if (affix.setSwift3 && getEffectivePlayerSpd(player, battle) > target.spd) {
+    mult *= 1.15;
+  }
+  if (
+    isEnemyUnitTelegraphing(target) &&
+    (hasBlessing(battle, 'bl_shield_breaker') || getEvolutionEffect(player) === 'shield_break')
+  ) {
+    mult *= 1 + (hasBlessing(battle, 'bl_shield_breaker') ? 0.45 : 0) + (getEvolutionEffect(player) === 'shield_break' ? 0.28 : 0);
+  }
+  return mult;
 }
 
 function getEffectiveLifesteal(player: PlayerState, battle: BattleState): number {
-  return getEquippedBoneTotals(player).lifesteal + (battle.activeDomain?.def.lifesteal ?? 0);
+  const raw =
+    getEquippedBoneTotals(player).lifesteal +
+    (battle.activeDomain?.def.lifesteal ?? 0) +
+    (hasBlessing(battle, 'bl_vampiric') ? 0.1 : 0);
+  if (battle.raidDungeonId && raw > 0) {
+    return raw * (hasBlessing(battle, 'bl_vampiric') ? 0.75 : 0.5);
+  }
+  return raw;
 }
 
 function pushLog(battle: BattleState, line: string): void {
@@ -1182,9 +1331,10 @@ export function performPlayerBasicAttack(
   const target = getFocusedEnemy(battle);
   const { dmg, isCrit } = computeDamage(
     atk,
-    getEffectiveEnemyDef(battle),
-    bones.damageMult * getVulnMult(target),
-    getEffectivePlayerCrit(player, battle)
+    getEffectiveEnemyDef(battle, 0, player),
+    bones.damageMult * getVulnMult(target) * getPlayerSituationMult(player, battle, target),
+    getEffectivePlayerCrit(player, battle),
+    getEffectiveCritMult(player, battle)
   );
 
   target.flashTimer = 0.25;
@@ -1203,7 +1353,14 @@ export function performPlayerBasicAttack(
     ? applyStatusSynergy(
         battle,
         target,
-        { vfxType: 'slash', hits: 1, powerMult: 1, isBone: false, anyCrit: true },
+        {
+          vfxType: 'slash',
+          hits: 1,
+          powerMult: 1,
+          isBone: false,
+          anyCrit: true,
+          dotMult: getDotSynergyMult(player, battle),
+        },
         dmg
       )
     : '';
@@ -1406,17 +1563,30 @@ export function performPlayerGuard(
     value: 0.45,
   });
   const mpGain = 22;
-  const hpGain = Math.max(5, Math.round(player.maxHp * 0.1));
+  const affix = getEquippedAffixBonuses(player);
+  const hpRatio =
+    0.1 +
+    (hasBlessing(battle, 'bl_cleanse_guard') ? 0.18 : 0) +
+    (affix.setVenom3 ? 0.1 : 0);
+  const hpGain = Math.max(5, Math.round(player.maxHp * hpRatio));
   player.mp = Math.min(player.maxMp, player.mp + mpGain);
   player.hp = Math.min(player.maxHp, player.hp + hpGain);
   let purified = false;
-  for (const s of battle.playerStatuses) {
-    if (s.type === 'poison' || s.type === 'burn') {
-      s.turns -= 1;
-      purified = true;
+  if (hasBlessing(battle, 'bl_cleanse_guard')) {
+    const before = battle.playerStatuses.length;
+    battle.playerStatuses = battle.playerStatuses.filter(
+      (s) => s.type !== 'poison' && s.type !== 'burn'
+    );
+    purified = battle.playerStatuses.length < before;
+  } else {
+    for (const s of battle.playerStatuses) {
+      if (s.type === 'poison' || s.type === 'burn') {
+        s.turns -= 1;
+        purified = true;
+      }
     }
+    battle.playerStatuses = battle.playerStatuses.filter((s) => s.turns > 0);
   }
-  battle.playerStatuses = battle.playerStatuses.filter((s) => s.turns > 0);
   addFusionEnergy(battle, 15);
   spawnVfxParticles(battle, 'shield', 84, 118);
   addFloating(battle, `防御 +${mpGain}MP`, 52, 78, '#facc15');
@@ -1801,8 +1971,12 @@ export function performPlayerSkill(
   for (let tIdx = 0; tIdx < targets.length; tIdx++) {
     const tgt = targets[tIdx];
     const tDef = Math.round(
-      tgt.defStat * (1 - Math.min(0.85, (battle.activeDomain?.def.enemyDefDebuff ?? 0) + armorPen))
+      tgt.defStat * (1 - getPlayerArmorPen(player, battle, armorPen))
     );
+    const sitMult = getPlayerSituationMult(player, battle, tgt, {
+      isComboOrBone: hits > 1 || entry.kind === 'bone',
+    });
+    const critMult = getEffectiveCritMult(player, battle);
     const splashScale = tIdx === 0 ? 1.0 : 0.85;
     let tgtDmg = 0;
     for (let i = 0; i < hits; i++) {
@@ -1821,15 +1995,17 @@ export function performPlayerSkill(
           bones.damageMult *
           furyBonus *
           resonanceMult *
+          sitMult *
           splashScale *
           getVulnMult(tgt),
-        critChance
+        critChance,
+        critMult
       );
       tgtDmg += dmg;
       if (isCrit) anyCrit = true;
     }
     applyRaidDamageToEnemy(player, battle, tgt, tgtDmg, {
-      armorPen,
+      armorPen: getPlayerArmorPen(player, battle, armorPen),
       isBreaker: entry.kind === 'bone' || entry.kind === 'god' || isResonanceBurst,
     });
     tgt.flashTimer = 0.3;
@@ -1852,6 +2028,7 @@ export function performPlayerSkill(
           anyCrit,
           skipBurn: evalRes?.mechanic === 'flame_detonate',
           skipPoison: evalRes?.mechanic === 'venom_burst',
+          dotMult: getDotSynergyMult(player, battle),
         },
         tgtDmg
       );
@@ -1982,7 +2159,7 @@ export function performPlayerSkill(
 export function performPlayerItem(
   player: PlayerState,
   battle: BattleState,
-  itemId: 'hp_potion' | 'mp_potion'
+  itemId: 'hp_potion' | 'mp_potion' | 'cleanse_pill' | 'haste_pill' | 'resonance_pill'
 ): boolean {
   if ((player.items[itemId] ?? 0) <= 0) {
     pushLog(battle, '该丹药数量不足！');
@@ -1996,12 +2173,37 @@ export function performPlayerItem(
     spawnVfxParticles(battle, 'light', 84, 118);
     addFloating(battle, `+${heal} HP`, 66, 78, '#4ade80');
     pushLog(battle, `服下【金疮药】，恢复了 ${heal} 点生命！`);
-  } else {
+  } else if (itemId === 'mp_potion') {
     const mpHeal = Math.round(player.maxMp * 0.5);
     player.mp = Math.min(player.maxMp, player.mp + mpHeal);
     spawnVfxParticles(battle, 'pierce', 84, 118);
     addFloating(battle, `+${mpHeal} MP`, 66, 78, '#38bdf8');
     pushLog(battle, `服下【回魂丹】，恢复了 ${mpHeal} 点魂力！`);
+  } else if (itemId === 'cleanse_pill') {
+    battle.playerStatuses = battle.playerStatuses.filter(
+      (s) => s.type !== 'poison' && s.type !== 'burn'
+    );
+    const heal = Math.round(player.maxHp * 0.22);
+    player.hp = Math.min(player.maxHp, player.hp + heal);
+    spawnVfxParticles(battle, 'light', 84, 118);
+    addFloating(battle, `净化 +${heal}HP`, 58, 78, '#34d399');
+    pushLog(battle, `服下【清心解毒丹】！立即驱散中毒与灼烧，并恢复 ${heal} 点生命！`);
+  } else if (itemId === 'haste_pill') {
+    upsertStatus(battle.playerStatuses, {
+      type: 'haste',
+      turns: 3,
+      value: 0.45,
+    });
+    spawnVfxParticles(battle, 'pierce', 84, 118);
+    addFloating(battle, '疾风 速+45%!', 56, 78, '#38bdf8');
+    pushLog(battle, `服下【疾风提速散】！速度临时 +45%（3 回合），下回合将抢占出手先机！`);
+  } else {
+    const mpHeal = Math.round(player.maxMp * 0.25);
+    player.mp = Math.min(player.maxMp, player.mp + mpHeal);
+    addFusionEnergy(battle, 35);
+    spawnVfxParticles(battle, 'shadow', 84, 118);
+    addFloating(battle, `共鸣+35 +${mpHeal}MP`, 52, 78, '#c084fc');
+    pushLog(battle, `服下【凝魂共鸣露】！融合能量 +35% 并恢复 ${mpHeal} 点魂力！`);
   }
   return true;
 }
@@ -2033,13 +2235,13 @@ export function performHiddenWeapon(
   let anyCrit = false;
   for (let tIdx = 0; tIdx < hwTargets.length; tIdx++) {
     const tgt = hwTargets[tIdx];
-    const tDef = Math.round(
-      tgt.defStat * (1 - Math.min(0.85, (battle.activeDomain?.def.enemyDefDebuff ?? 0) + def.armorPen))
-    );
+    const tPen = getPlayerArmorPen(player, battle, def.armorPen);
+    const tDef = Math.round(tgt.defStat * (1 - tPen));
     const tExec = Boolean(def.executeBonus) && tgt.hp / Math.max(1, tgt.maxHp) <= 0.4;
     const tMult =
       def.powerMultiplier *
       (tExec ? 1 + (def.executeBonus ?? 0) : 1) *
+      getPlayerSituationMult(player, battle, tgt, { isComboOrBone: true }) *
       (tIdx === 0 ? 1.0 : 0.85) *
       getVulnMult(tgt);
     let tgtDmg = 0;
@@ -2048,13 +2250,14 @@ export function performHiddenWeapon(
         atk,
         tDef,
         tMult,
-        getEffectivePlayerCrit(player, battle, def.bonusCrit ?? 0)
+        getEffectivePlayerCrit(player, battle, def.bonusCrit ?? 0),
+        getEffectiveCritMult(player, battle)
       );
       tgtDmg += dmg;
       if (isCrit) anyCrit = true;
     }
     applyRaidDamageToEnemy(player, battle, tgt, tgtDmg, {
-      armorPen: def.armorPen,
+      armorPen: tPen,
       isBreaker: true,
     });
     tgt.flashTimer = 0.34;
@@ -2207,7 +2410,7 @@ export function performDomainExpansion(
 }
 
 export function attemptFlee(player: PlayerState, battle: BattleState): boolean {
-  const chance = player.baseSpd >= battle.beast.spd ? 0.92 : 0.72;
+  const chance = getEffectivePlayerSpd(player, battle) >= battle.beast.spd ? 0.92 : 0.72;
   if (Math.random() < chance) {
     battle.outcome = 'fled';
     battle.turn = 'over';
@@ -2479,7 +2682,8 @@ export function performFusionSkill(
   const fTargets = getAliveEnemies(battle);
   for (let tIdx = 0; tIdx < fTargets.length; tIdx++) {
     const tgt = fTargets[tIdx];
-    const tDef = Math.round(tgt.defStat * (1 - (def.armorPen ?? 0)));
+    const tPen = getPlayerArmorPen(player, battle, def.armorPen ?? 0);
+    const tDef = Math.round(tgt.defStat * (1 - tPen));
     let tgtDmg = 0;
     for (let i = 0; i < hits; i++) {
       const { dmg, isCrit } = computeDamage(
@@ -2487,16 +2691,19 @@ export function performFusionSkill(
         tDef,
         def.powerMultiplier *
           fusionMentalMult *
+          getPlayerSituationMult(player, battle, tgt, { isFusion: true }) *
           (tIdx === 0 ? 1.0 : 0.85) *
           getVulnMult(tgt),
-        player.critRate + (def.bonusCrit ?? 0.15)
+        getEffectivePlayerCrit(player, battle, def.bonusCrit ?? 0.15),
+        getEffectiveCritMult(player, battle)
       );
       tgtDmg += dmg;
       if (isCrit) anyCrit = true;
     }
     applyRaidDamageToEnemy(player, battle, tgt, tgtDmg, {
-      armorPen: def.armorPen ?? 0,
+      armorPen: tPen,
       isBreaker: true,
+      isFusion: true,
     });
     tgt.flashTimer = 0.42;
     totalDmg += tgtDmg;
@@ -2592,23 +2799,25 @@ function tickRoundEnvironment(
   keepGuard: boolean
 ): void {
   // Tick player DoT (from raid bosses or enemy skills)
+  const dotRedMult = hasBlessing(battle, 'bl_iron_will') ? 0.84 : 1.0;
   for (const s of battle.playerStatuses) {
     if (s.type === 'poison' || s.type === 'burn') {
-      player.hp = Math.max(0, player.hp - s.value);
+      const dotDmg = Math.max(1, Math.round(s.value * dotRedMult));
+      player.hp = Math.max(0, player.hp - dotDmg);
       addFloating(
         battle,
-        `-${s.value} ${s.type === 'poison' ? '毒' : '灼'}`,
+        `-${dotDmg} ${s.type === 'poison' ? '毒' : '灼'}`,
         68,
         92,
         s.type === 'poison' ? '#4ade80' : '#f97316'
       );
       pushLog(
         battle,
-        `你受到${s.type === 'poison' ? '剧毒' : '灼烧'}持续伤害 ${s.value} 点！`
+        `你受到${s.type === 'poison' ? '剧毒' : '灼烧'}持续伤害 ${dotDmg} 点！`
       );
     }
   }
-  if (player.hp <= 0) {
+  if (player.hp <= 0 && !tryTriggerSoulRevive(player, battle)) {
     battle.outcome = 'lose';
     battle.turn = 'over';
     return;
@@ -2746,20 +2955,22 @@ function tickRoundEnvironment(
   }
 
   // Tick DoT across ALL alive enemies
+  const enemyDotMult = getDotSynergyMult(player, battle);
   for (const tgt of getAliveEnemies(battle)) {
     for (const s of tgt.statuses) {
       if (s.type === 'poison' || s.type === 'burn') {
-        tgt.hp = Math.max(0, tgt.hp - s.value);
+        const dotVal = Math.max(1, Math.round(s.value * enemyDotMult));
+        tgt.hp = Math.max(0, tgt.hp - dotVal);
         addFloating(
           battle,
-          `-${s.value} ${s.type === 'poison' ? '毒' : '灼'}`,
+          `-${dotVal} ${s.type === 'poison' ? '毒' : '灼'}`,
           222,
           114,
           s.type === 'poison' ? '#4ade80' : '#f97316'
         );
         pushLog(
           battle,
-          `${tgt.def.name}受到${s.type === 'poison' ? '毒素' : '灼烧'}伤害 ${s.value} 点。`
+          `${tgt.def.name}受到${s.type === 'poison' ? '毒素' : '灼烧'}伤害 ${dotVal} 点。`
         );
       }
     }
@@ -2875,8 +3086,21 @@ export function performSingleEnemyTurn(
   const damagePlayer = (mult: number, noteTag?: string): number => {
     const enemyAtkDebuff = battle.activeDomain?.def.enemyAtkDebuff ?? 0;
     const effEnemyAtk = Math.round(actor.atk * (1 - enemyAtkDebuff));
-    const { dmg, isCrit } = computeDamage(effEnemyAtk, pDef, mult * packScale, actor.crit);
+    // Hardcore Boss/Raid DEF penetration so bosses always deal meaningful threat
+    let enemyPen = 0;
+    if (battle.raidDungeonId) {
+      enemyPen = actor === battle.enemies[0] ? 0.38 : 0.24;
+    } else if (actor.def.isBoss || actor.def.isHuman) {
+      enemyPen = 0.24;
+    }
+    if (useHeavy) enemyPen += 0.12;
+    enemyPen = Math.min(0.7, enemyPen);
+    const effPDef = Math.round(pDef * (1 - enemyPen));
+    const { dmg, isCrit } = computeDamage(effEnemyAtk, effPDef, mult * packScale, actor.crit);
     let remainingDmg = dmg;
+    if (hasBlessing(battle, 'bl_iron_will')) {
+      remainingDmg = Math.max(1, Math.round(remainingDmg * 0.84));
+    }
     const isPerfectBlock = Boolean(guard && useHeavy);
     if (guard) {
       const blockRatio = isPerfectBlock ? 0.62 : guard.value;
@@ -2892,6 +3116,11 @@ export function performSingleEnemyTurn(
       }
     }
     player.hp = Math.max(0, player.hp - remainingDmg);
+    if (remainingDmg > 0 && hasBlessing(battle, 'bl_thorns') && actor.hp > 0) {
+      const thorns = Math.max(6, Math.round(remainingDmg * 0.18));
+      actor.hp = Math.max(0, actor.hp - thorns);
+      addFloating(battle, `反震-${thorns}`, eFloatX, eFloatY + 18, '#e879f9');
+    }
     battle.playerFlashTimer = 0.25;
     addFloating(
       battle,
@@ -3038,10 +3267,11 @@ export function performSingleEnemyTurn(
     `${actor.def.name}${useHeavy ? '释放重击' : '施展'}【${skillName}】${hits > 1 ? `(${hits}连)` : ''}，对你造成 ${totalPlayerDmg} 点伤害${tail}！`
   );
 
-  if (player.hp <= 0) {
+  if (player.hp <= 0 && !tryTriggerSoulRevive(player, battle)) {
     battle.outcome = 'lose';
     battle.turn = 'over';
   }
+  if (battle.outcome === 'none') checkAllEnemiesDefeated(battle);
   return { acted: true, vfxType, isHeavy: useHeavy, skillName, hasCutIn };
 }
 
@@ -3053,9 +3283,28 @@ export function endBattleRound(player: PlayerState, battle: BattleState): void {
   const activePartyMpRegen = battle.companions
     .filter((c) => c.hp > 0)
     .reduce((sum, c) => sum + (c.def.passiveBonus.mpRegen ?? 0), 0);
-  const regen = bones.mpRegen + activePartyMpRegen;
+  const evoRegen = getEvolutionEffect(player) === 'regen';
+  const regen =
+    bones.mpRegen +
+    activePartyMpRegen +
+    (hasBlessing(battle, 'bl_mp_flow') ? 14 : 0) +
+    (evoRegen ? 6 : 0);
   if (regen > 0) {
     player.mp = Math.min(player.maxMp, player.mp + regen);
+  }
+  let hpRegen = 0;
+  if (hasBlessing(battle, 'bl_regen_spring')) {
+    hpRegen += Math.round(player.maxHp * 0.06);
+  }
+  if (evoRegen) {
+    hpRegen += Math.round(player.maxHp * 0.05);
+  }
+  if (hpRegen > 0) {
+    player.hp = Math.min(player.maxHp, player.hp + hpRegen);
+    addFloating(battle, `+${hpRegen}HP`, 48, 86, '#4ade80');
+  }
+  if (hasBlessing(battle, 'bl_resonance_fast')) {
+    addFusionEnergy(battle, 8);
   }
   battle.roundNumber += 1;
 }

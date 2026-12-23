@@ -3022,3 +3022,218 @@ kbd {
   border: 1px solid #38bdf8;
   color: #bae6fd;
 }
+
+/* === v17.0: Roguelike Endless Realm, Gear Affixes & Sets, Bloodline Evolution === */
+.tower-tab-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.tower-tab-bar .tab-btn {
+  padding: 5px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.rogue-pick-modal {
+  max-width: 720px;
+}
+
+.rogue-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.rogue-card {
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.94), rgba(15, 23, 42, 0.96));
+  border: 1.5px solid #475569;
+  border-radius: 10px;
+  padding: 12px 10px;
+  text-align: center;
+  cursor: pointer;
+  color: #f8fafc;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.rogue-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.rogue-card-icon {
+  font-size: 26px;
+  line-height: 1.1;
+}
+
+.rogue-card-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.rogue-card-rarity {
+  font-size: 10px;
+  color: #cbd5e1;
+  background: rgba(51, 65, 85, 0.7);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.rogue-card-short {
+  font-size: 12px;
+  font-weight: 600;
+  color: #fef08a;
+  margin-top: 2px;
+}
+
+.rogue-card-desc {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+
+.rogue-owned-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+  max-height: 110px;
+  overflow-y: auto;
+}
+
+.rogue-owned-chip {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #64748b;
+  background: rgba(15, 23, 42, 0.8);
+}
+
+.evo-soul-card {
+  margin-top: 7px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.76);
+}
+
+.evo-soul-card.evolved {
+  background: linear-gradient(90deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.92));
+}
+
+.evo-soul-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+}
+
+.evo-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(250, 204, 21, 0.16);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.evo-soul-desc {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+.btn-evo-soul {
+  width: 100%;
+  margin-top: 5px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #f59e0b;
+  background: linear-gradient(90deg, rgba(217, 119, 6, 0.35), rgba(180, 83, 9, 0.35));
+  color: #fef3c7;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-evo-soul:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.gear-set-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.gear-set-pill {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(100, 116, 139, 0.45);
+  background: rgba(15, 23, 42, 0.65);
+}
+
+.gear-set-pill.active {
+  background: rgba(30, 41, 59, 0.92);
+  font-weight: 600;
+}
+
+.btn-forge-random {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #a855f7;
+  background: linear-gradient(90deg, rgba(107, 33, 168, 0.45), rgba(14, 116, 144, 0.45));
+  color: #f3e8ff;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-forge-random:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.gear-set-tag {
+  font-size: 9.5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  margin-right: 2px;
+}
+
+.gear-affix-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.gear-affix-chip {
+  font-size: 9.5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #bae6fd;
+}
+
+.bat-item-urgent {
+  border-color: #34d399 !important;
+  background: rgba(16, 185, 129, 0.22) !important;
+  color: #a7f3d0 !important;
+  font-weight: 700;
+}
