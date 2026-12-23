@@ -111,7 +111,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">15.0 · 秘境团本</span>
+              <span class="brand-sub">16.0 · 竞速回合</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>

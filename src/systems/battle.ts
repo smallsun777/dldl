@@ -7,6 +7,7 @@ import {
 import { getDomainById, getEffectiveDomainDef } from '../data/domains';
 import { getRaidDungeonById } from '../data/dungeons';
 import { getGodSkillForPath } from '../data/endgame';
+import { chooseEnemySkill, getEnemySkillKit } from '../data/enemySkills';
 import { getHiddenWeaponById } from '../data/hiddenWeapons';
 import { getMartialSoulById } from '../data/martialSouls';
 import { createOwnedPet, getPetDefForBeast } from '../data/pets';
@@ -149,6 +150,10 @@ export interface BattleState {
   raidDungeonId?: string;
   raidEnraged?: boolean;
   encounterBonus?: { id: string; coins: number; itemId?: string; itemCount?: number };
+  turnQueue: TurnOrderEntry[];
+  turnQueueCursor: number;
+  currentActorId: string | null;
+  actedIdsThisRound: string[];
 }
 
 export function createBattleBeast(
@@ -302,6 +307,10 @@ export function createBattleState(
     activeDomain: null,
     domainUsed: false,
     tournamentMatchId: tournamentOpts?.matchId,
+    turnQueue: [],
+    turnQueueCursor: 0,
+    currentActorId: null,
+    actedIdsThisRound: [],
   };
 }
 
@@ -355,6 +364,18 @@ export function summonPartyIntoBattle(
   battle.fusionEnergy = 25;
   battle.activeFusionDef = fusion?.def ?? null;
   battle.activeFusionPartnerIds = fusion?.partnerIds ?? [];
+  if (battle.turnQueue.length > 0) {
+    battle.companions.forEach((c, idx) => {
+      battle.turnQueue.push({
+        id: `c_${c.def.id}`,
+        name: c.def.name,
+        kind: 'companion',
+        spd: c.spd,
+        color: c.def.color,
+        index: idx,
+      });
+    });
+  }
 
   spawnVfxParticles(battle, 'light', 64, 128);
   battle.vfxAnims.push({
@@ -428,6 +449,7 @@ export interface TurnOrderEntry {
   kind: 'player' | 'companion' | 'enemy';
   spd: number;
   color: string;
+  index?: number;
   isFocused?: boolean;
 }
 
@@ -444,16 +466,17 @@ export function getBattleTurnOrder(
       color: '#fde047',
     },
   ];
-  for (const c of battle.companions) {
-    if (c.hp <= 0) continue;
+  battle.companions.forEach((c, idx) => {
+    if (c.hp <= 0) return;
     list.push({
       id: `c_${c.def.id}`,
       name: c.def.name,
       kind: 'companion',
       spd: c.spd,
       color: c.def.color,
+      index: idx,
     });
-  }
+  });
   battle.enemies.forEach((e, idx) => {
     if (e.hp <= 0) return;
     list.push({
@@ -462,10 +485,33 @@ export function getBattleTurnOrder(
       kind: 'enemy',
       spd: e.spd,
       color: isEnemyUnitTelegraphing(e) ? '#f87171' : '#cbd5e1',
+      index: idx,
       isFocused: idx === battle.targetEnemyIndex,
     });
   });
-  return list.sort((a, b) => b.spd - a.spd);
+  const kindRank = (k: TurnOrderEntry['kind']) => (k === 'player' ? 0 : k === 'companion' ? 1 : 2);
+  return list.sort((a, b) => {
+    if (b.spd !== a.spd) return b.spd - a.spd;
+    const kr = kindRank(a.kind) - kindRank(b.kind);
+    if (kr !== 0) return kr;
+    return (a.index ?? 0) - (b.index ?? 0);
+  });
+}
+
+export function initRoundTurnQueue(
+  player: PlayerState,
+  battle: BattleState
+): TurnOrderEntry[] {
+  const queue = getBattleTurnOrder(player, battle);
+  battle.turnQueue = queue;
+  battle.turnQueueCursor = 0;
+  battle.actedIdsThisRound = [];
+  battle.currentActorId = null;
+  return queue;
+}
+
+export function clearPlayerGuard(battle: BattleState): void {
+  battle.playerStatuses = battle.playerStatuses.filter((s) => s.type !== 'guard');
 }
 
 function getVulnMult(enemy: BattleBeastInstance): number {
@@ -2531,15 +2577,35 @@ export function performFusionSkill(
   return true;
 }
 
-export function performEnemyTurn(player: PlayerState, battle: BattleState): void {
-  if (battle.outcome !== 'none') return;
+export interface SingleEnemyTurnResult {
+  acted: boolean;
+  bound?: boolean;
+  vfxType: VfxType;
+  isHeavy: boolean;
+  skillName: string;
+  hasCutIn: boolean;
+}
 
-  // Tick player DoT (from raid bosses) then decrement buff/debuff turns
+function tickRoundEnvironment(
+  player: PlayerState,
+  battle: BattleState,
+  keepGuard: boolean
+): void {
+  // Tick player DoT (from raid bosses or enemy skills)
   for (const s of battle.playerStatuses) {
     if (s.type === 'poison' || s.type === 'burn') {
       player.hp = Math.max(0, player.hp - s.value);
-      addFloating(battle, `-${s.value} ${s.type === 'poison' ? '毒' : '灼'}`, 68, 92, s.type === 'poison' ? '#4ade80' : '#f97316');
-      pushLog(battle, `你受到${s.type === 'poison' ? '剧毒' : '灼烧'}持续伤害 ${s.value} 点！`);
+      addFloating(
+        battle,
+        `-${s.value} ${s.type === 'poison' ? '毒' : '灼'}`,
+        68,
+        92,
+        s.type === 'poison' ? '#4ade80' : '#f97316'
+      );
+      pushLog(
+        battle,
+        `你受到${s.type === 'poison' ? '剧毒' : '灼烧'}持续伤害 ${s.value} 点！`
+      );
     }
   }
   if (player.hp <= 0) {
@@ -2548,8 +2614,9 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
     return;
   }
 
-  // Tick player buffs & debuffs
+  // Tick player buffs & debuffs (keep guard until player's own turn when running turn queue)
   for (const s of battle.playerStatuses) {
+    if (keepGuard && s.type === 'guard') continue;
     s.turns -= 1;
   }
   battle.playerStatuses = battle.playerStatuses.filter((s) => s.turns > 0);
@@ -2559,7 +2626,8 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
     const raid = getRaidDungeonById(battle.raidDungeonId);
     if (raid) {
       const m = raid.mechanics;
-      const leadAlive = battle.enemies[0]?.hp > 0 ? battle.enemies[0] : getAliveEnemies(battle)[0];
+      const leadAlive =
+        battle.enemies[0]?.hp > 0 ? battle.enemies[0] : getAliveEnemies(battle)[0];
       if (
         leadAlive &&
         m.shieldPct &&
@@ -2572,10 +2640,19 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
         leadAlive.shield = sVal;
         spawnVfxParticles(battle, 'shield', 236, 108);
         addFloating(battle, `逆鳞盾+${sVal}`, 196, 74, '#38bdf8');
-        pushLog(battle, `🛡 秘境首领 ${leadAlive.def.name} 刷新了 ${sVal} 点【逆鳞护盾】！快用破招技/暗器击碎它！`);
+        pushLog(
+          battle,
+          `🛡 秘境首领 ${leadAlive.def.name} 刷新了 ${sVal} 点【逆鳞护盾】！快用破招技/暗器击碎它！`
+        );
       }
-      if (m.inflictPlayerDot && battle.roundNumber % m.inflictPlayerDot.everyTurns === 0) {
-        const dotVal = Math.max(15, Math.round(player.maxHp * m.inflictPlayerDot.pct));
+      if (
+        m.inflictPlayerDot &&
+        battle.roundNumber % m.inflictPlayerDot.everyTurns === 0
+      ) {
+        const dotVal = Math.max(
+          15,
+          Math.round(player.maxHp * m.inflictPlayerDot.pct)
+        );
         upsertStatus(battle.playerStatuses, {
           type: m.inflictPlayerDot.type,
           turns: m.inflictPlayerDot.turns,
@@ -2590,7 +2667,9 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
         );
         pushLog(
           battle,
-          `⚠ 秘境压迫！你被施加【${m.inflictPlayerDot.type === 'poison' ? '剧毒' : '灼烧'}】（每回合 -${dotVal} HP，格挡可净化减回合）！`
+          `⚠ 秘境压迫！你被施加【${
+            m.inflictPlayerDot.type === 'poison' ? '剧毒' : '灼烧'
+          }】（每回合 -${dotVal} HP，格挡可净化减回合）！`
         );
       }
       if (m.mpDrainPerTurn && m.mpDrainPerTurn > 0) {
@@ -2601,7 +2680,11 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
           pushLog(battle, `深海吸魂！你被吸取了 ${drain} 点魂力。`);
         }
       }
-      if (m.enrageTurn && battle.roundNumber >= m.enrageTurn && !battle.raidEnraged) {
+      if (
+        m.enrageTurn &&
+        battle.roundNumber >= m.enrageTurn &&
+        !battle.raidEnraged
+      ) {
         battle.raidEnraged = true;
         for (const e of getAliveEnemies(battle)) {
           e.atk = Math.round(e.atk * 1.85);
@@ -2617,7 +2700,10 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
           elapsed: 0,
           duration: 1.25,
         };
-        pushLog(battle, `☠【天劫狂暴！】已达第 ${m.enrageTurn} 回合，所有秘境首领进入毁灭狂暴（攻击 +85%）！`);
+        pushLog(
+          battle,
+          `☠【天劫狂暴！】已达第 ${m.enrageTurn} 回合，所有秘境首领进入毁灭狂暴（攻击 +85%）！`
+        );
       }
     }
   }
@@ -2630,7 +2716,10 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
       for (const tgt of getAliveEnemies(battle)) {
         const dotDmg = Math.max(
           8,
-          Math.min(Math.round(getEffectivePlayerAtk(player, battle) * 1.15), Math.round(tgt.maxHp * d.dotPct))
+          Math.min(
+            Math.round(getEffectivePlayerAtk(player, battle) * 1.15),
+            Math.round(tgt.maxHp * d.dotPct)
+          )
         );
         tgt.hp = Math.max(0, tgt.hp - dotDmg);
         domSum += dotDmg;
@@ -2675,113 +2764,313 @@ export function performEnemyTurn(player: PlayerState, battle: BattleState): void
       }
     }
   }
-  if (checkAllEnemiesDefeated(battle)) return;
+  checkAllEnemiesDefeated(battle);
+}
+
+export function performSingleEnemyTurn(
+  player: PlayerState,
+  battle: BattleState,
+  enemyIndex: number
+): SingleEnemyTurnResult {
+  const actor = battle.enemies[enemyIndex];
+  if (!actor || actor.hp <= 0 || battle.outcome !== 'none' || player.hp <= 0) {
+    return {
+      acted: false,
+      vfxType: 'slash',
+      isHeavy: false,
+      skillName: '',
+      hasCutIn: false,
+    };
+  }
+
+  const bound = hasStatus(actor.statuses, 'bind');
+  for (const s of actor.statuses) {
+    s.turns -= 1;
+  }
+  actor.statuses = actor.statuses.filter((s) => s.turns > 0);
+
+  if (bound) {
+    addFloating(battle, `${actor.def.name.slice(0, 3)}定身`, 206 - enemyIndex * 10, 126, '#c084fc');
+    pushLog(battle, `${actor.def.name}被控制定身，本回合无法行动！`);
+    return {
+      acted: false,
+      bound: true,
+      vfxType: 'vine',
+      isHeavy: false,
+      skillName: '定身',
+      hasCutIn: false,
+    };
+  }
 
   const guard = hasStatus(battle.playerStatuses, 'guard');
   const aliveComps = battle.companions.filter((c) => c.hp > 0);
   const pDef = getEffectivePlayerDef(player, battle);
-  const actingEnemies = getAliveEnemies(battle);
-  const packScale = actingEnemies.length >= 2 ? 0.78 : 1.0;
+  const aliveCount = getAliveEnemies(battle).length;
+  const packScale = aliveCount >= 2 ? 0.78 : 1.0;
 
-  for (const actor of actingEnemies) {
-    if (player.hp <= 0) break;
-    const bound = hasStatus(actor.statuses, 'bind');
-    for (const s of actor.statuses) {
-      s.turns -= 1;
+  actor.cooldownTurn += 1;
+  const useHeavy = actor.cooldownTurn % 3 === 0;
+  const kit = getEnemySkillKit(actor);
+  const chosenSkill = chooseEnemySkill(actor, useHeavy);
+  const skillName = chosenSkill ? chosenSkill.name : kit.basicName;
+  const vfxType: VfxType = chosenSkill?.vfxType ?? 'slash';
+  const eFloatX = 204 - enemyIndex * 14;
+  const eFloatY = 74 + enemyIndex * 10;
+
+  actor.lunge = 18;
+  battle.enemyLunge = 18;
+  battle.shakeTimer = chosenSkill?.isHeavy ? 0.28 : 0.18;
+  addFusionEnergy(battle, 10);
+
+  // Support / Shield / Self-heal Enemy Skill
+  if (chosenSkill?.isSupport) {
+    const notes: string[] = [];
+    if (chosenSkill.selfShieldPct) {
+      const shVal = Math.max(25, Math.round(actor.maxHp * chosenSkill.selfShieldPct));
+      actor.maxShield = Math.max(actor.maxShield ?? 0, shVal);
+      actor.shield = (actor.shield ?? 0) + shVal;
+      notes.push(`获得 ${shVal} 护盾`);
     }
-    actor.statuses = actor.statuses.filter((s) => s.turns > 0);
-
-    if (bound) {
-      addFloating(battle, `${actor.def.name.slice(0, 3)}定身`, 206, 126, '#c084fc');
-      pushLog(battle, `${actor.def.name}被控制定身，本回合无法攻击！`);
-      continue;
+    if (chosenSkill.selfHealPct) {
+      const hVal = Math.max(15, Math.round(actor.maxHp * chosenSkill.selfHealPct));
+      actor.hp = Math.min(actor.maxHp, actor.hp + hVal);
+      notes.push(`恢复 ${hVal} 生命`);
     }
+    spawnVfxParticles(battle, chosenSkill.vfxType, 236, 108);
+    battle.vfxAnims.push({
+      vfxType: chosenSkill.vfxType,
+      target: 'enemy',
+      color: '#fde047',
+      isBurst: false,
+      elapsed: 0,
+      duration: 0.56,
+    });
+    addFloating(battle, `【${skillName}】`, eFloatX, eFloatY, '#7dd3fc');
+    pushLog(battle, `${actor.def.name}施展【${skillName}】，${notes.join('并')}！`);
+    return {
+      acted: true,
+      vfxType,
+      isHeavy: false,
+      skillName,
+      hasCutIn: false,
+    };
+  }
 
-    actor.cooldownTurn += 1;
-    const useHeavy = actor.cooldownTurn % 3 === 0;
-    const heavySkillName = getEnemyTelegraphSkillName(actor);
-    const damagePlayer = (mult: number, noteTag?: string): number => {
-      const enemyAtkDebuff = battle.activeDomain?.def.enemyAtkDebuff ?? 0;
-      const effEnemyAtk = Math.round(actor.atk * (1 - enemyAtkDebuff));
-      const { dmg, isCrit } = computeDamage(effEnemyAtk, pDef, mult * packScale, actor.crit);
-      let remainingDmg = dmg;
-      const isPerfectBlock = Boolean(guard && useHeavy);
-      if (guard) {
-        const blockRatio = isPerfectBlock ? 0.62 : guard.value;
-        remainingDmg = Math.max(1, Math.round(remainingDmg * (1 - blockRatio)));
+  let hasCutIn = false;
+  if (
+    chosenSkill?.cutIn &&
+    (actor.def.isBoss || actor.def.isHuman || Boolean(battle.raidDungeonId))
+  ) {
+    hasCutIn = true;
+    battle.cutIn = {
+      label: `★ ${actor.def.isHuman ? '魂师绝技' : '首领绝技'} · ${actor.def.name.split('·')[0]}`,
+      skillName,
+      accentColor: '#f43f5e',
+      isResonanceBurst: false,
+      elapsed: 0,
+      duration: 0.92,
+    };
+  }
+
+  const damagePlayer = (mult: number, noteTag?: string): number => {
+    const enemyAtkDebuff = battle.activeDomain?.def.enemyAtkDebuff ?? 0;
+    const effEnemyAtk = Math.round(actor.atk * (1 - enemyAtkDebuff));
+    const { dmg, isCrit } = computeDamage(effEnemyAtk, pDef, mult * packScale, actor.crit);
+    let remainingDmg = dmg;
+    const isPerfectBlock = Boolean(guard && useHeavy);
+    if (guard) {
+      const blockRatio = isPerfectBlock ? 0.62 : guard.value;
+      remainingDmg = Math.max(1, Math.round(remainingDmg * (1 - blockRatio)));
+    }
+    const shield = hasStatus(battle.playerStatuses, 'shield');
+    if (shield && shield.value > 0) {
+      const absorbed = Math.min(shield.value, remainingDmg);
+      shield.value -= absorbed;
+      remainingDmg -= absorbed;
+      if (shield.value <= 0) {
+        battle.playerStatuses = battle.playerStatuses.filter((s) => s.type !== 'shield');
       }
-      const shield = hasStatus(battle.playerStatuses, 'shield');
-      if (shield && shield.value > 0) {
-        const absorbed = Math.min(shield.value, remainingDmg);
-        shield.value -= absorbed;
-        remainingDmg -= absorbed;
-        if (shield.value <= 0) {
-          battle.playerStatuses = battle.playerStatuses.filter((s) => s.type !== 'shield');
+    }
+    player.hp = Math.max(0, player.hp - remainingDmg);
+    battle.playerFlashTimer = 0.25;
+    addFloating(
+      battle,
+      remainingDmg === 0
+        ? '护盾抵挡!'
+        : `${isPerfectBlock ? '完美格挡!' : guard ? '格挡!' : isCrit ? '痛击!' : ''}-${remainingDmg}`,
+      noteTag ? 76 : 66,
+      78,
+      remainingDmg === 0 ? '#facc15' : guard ? '#7dd3fc' : '#ef4444'
+    );
+    return remainingDmg;
+  };
+
+  const damageCompanion = (comp: BattleCompanionInstance, mult: number): number => {
+    const { dmg } = computeDamage(
+      actor.atk,
+      comp.defStat,
+      mult * packScale * (guard ? 0.8 : 1.0),
+      actor.crit * 0.75
+    );
+    comp.hp = Math.max(0, comp.hp - dmg);
+    comp.flashTimer = 0.25;
+    const idx = battle.companions.indexOf(comp);
+    addFloating(
+      battle,
+      comp.hp === 0 ? `${comp.def.name}退场!` : `${comp.def.name}-${dmg}`,
+      idx === 0 ? 32 : 58,
+      idx === 0 ? 114 : 136,
+      '#fb7185'
+    );
+    return dmg;
+  };
+
+  const phaseBonus = actor.phase === 3 ? 1.15 : actor.phase === 2 ? 1.08 : 1.0;
+  const isAoe = Boolean(chosenSkill?.isAoe || (useHeavy && aliveComps.length > 0));
+  const hits = chosenSkill?.hitCount ?? 1;
+  let totalPlayerDmg = 0;
+  const extraNotes: string[] = [];
+
+  if (chosenSkill) {
+    addFloating(battle, `【${skillName}】`, eFloatX, eFloatY, '#fde047');
+  }
+
+  if (isAoe && aliveComps.length > 0) {
+    const baseMult = (chosenSkill?.powerMultiplier ?? 0.78) * 0.74 * phaseBonus;
+    for (let h = 0; h < hits; h++) {
+      totalPlayerDmg += damagePlayer(baseMult, 'aoe');
+    }
+    const cNotes = aliveComps
+      .filter((c) => c.hp > 0)
+      .map((c) => {
+        let ch = 0;
+        for (let h = 0; h < hits; h++) {
+          ch += damageCompanion(c, baseMult * 0.92);
         }
-      }
-      player.hp = Math.max(0, player.hp - remainingDmg);
-      battle.playerFlashTimer = 0.25;
-      addFloating(
-        battle,
-        remainingDmg === 0
-          ? '护盾抵挡!'
-          : `${isPerfectBlock ? '完美格挡!' : guard ? '格挡!' : isCrit ? '痛击!' : ''}-${remainingDmg}`,
-        noteTag ? 76 : 66,
-        78,
-        remainingDmg === 0 ? '#facc15' : guard ? '#7dd3fc' : '#ef4444'
-      );
-      return remainingDmg;
-    };
-
-    const damageCompanion = (comp: BattleCompanionInstance, mult: number): number => {
-      const { dmg } = computeDamage(actor.atk, comp.defStat, mult * packScale * (guard ? 0.8 : 1.0), actor.crit * 0.75);
-      comp.hp = Math.max(0, comp.hp - dmg);
-      comp.flashTimer = 0.25;
-      const idx = battle.companions.indexOf(comp);
-      addFloating(battle, comp.hp === 0 ? `${comp.def.name}退场!` : `${comp.def.name}-${dmg}`, idx === 0 ? 32 : 58, idx === 0 ? 114 : 136, '#fb7185');
-      return dmg;
-    };
-
-    actor.lunge = 18;
-    battle.enemyLunge = 18;
-    battle.shakeTimer = 0.2;
-    addFusionEnergy(battle, 10);
-
-    if (useHeavy && aliveComps.length > 0) {
-      spawnVfxParticles(battle, 'fire', 92, 122);
-      battle.vfxAnims.push({ vfxType: 'fire', target: 'player', color: '#ef4444', isBurst: true, elapsed: 0, duration: 0.65 });
-      const pHit = damagePlayer(0.78, 'aoe');
-      const cNotes = aliveComps.filter((c) => c.hp > 0).map((c) => {
-        const ch = damageCompanion(c, 0.72);
         return `${c.def.name}-${ch}${c.hp === 0 ? '(退场)' : ''}`;
       });
-      pushLog(battle, `${actor.def.name}发动范围重击【${heavySkillName}】！你受 ${pHit} 伤害（${cNotes.join('，')}）！`);
-    } else if (!useHeavy && aliveComps.some((c) => c.hp > 0) && Math.random() < (guard ? 0.1 : 0.3)) {
-      const valid = aliveComps.filter((c) => c.hp > 0);
-      const targetComp = valid[Math.floor(Math.random() * valid.length)];
-      const ch = damageCompanion(targetComp, 0.96);
-      spawnVfxParticles(battle, 'slash', 56, 126);
-      pushLog(battle, `${actor.def.name}突袭队友【${targetComp.def.name}】，造成 ${ch} 伤害！`);
-    } else {
-      const mult = useHeavy ? (actor.phase === 2 ? 1.42 : 1.32) : 1.0;
-      const remainingDmg = damagePlayer(mult);
-      spawnVfxParticles(battle, useHeavy ? 'fire' : 'slash', 84, 118);
-      battle.vfxAnims.push({
-        vfxType: useHeavy ? 'fire' : 'slash',
-        target: 'player',
-        color: useHeavy ? '#ef4444' : '#fca5a5',
-        isBurst: useHeavy,
-        elapsed: 0,
-        duration: useHeavy ? 0.65 : 0.38,
-      });
-      pushLog(battle, `${actor.def.name}${useHeavy ? `施展蓄力重击【${heavySkillName}】` : '发起攻击'}，对你造成 ${remainingDmg} 点伤害！`);
+    spawnVfxParticles(battle, vfxType, 92, 122);
+    battle.vfxAnims.push({
+      vfxType,
+      target: 'player',
+      color: VFX_COLOR_MAP[vfxType] ?? '#ef4444',
+      isBurst: useHeavy,
+      hitCount: hits,
+      elapsed: 0,
+      duration: useHeavy ? 0.65 : 0.48,
+    });
+    if (cNotes.length > 0) extraNotes.push(`队友受击：${cNotes.join('，')}`);
+  } else if (!useHeavy && !chosenSkill?.isAoe && aliveComps.some((c) => c.hp > 0) && Math.random() < (guard ? 0.1 : 0.3)) {
+    const valid = aliveComps.filter((c) => c.hp > 0);
+    const targetComp = valid[Math.floor(Math.random() * valid.length)];
+    const baseMult = (chosenSkill?.powerMultiplier ?? 0.96) * phaseBonus;
+    let ch = 0;
+    for (let h = 0; h < hits; h++) {
+      ch += damageCompanion(targetComp, baseMult);
     }
+    spawnVfxParticles(battle, vfxType, 56, 126);
+    battle.vfxAnims.push({
+      vfxType,
+      target: 'player',
+      color: VFX_COLOR_MAP[vfxType] ?? '#fca5a5',
+      isBurst: false,
+      elapsed: 0,
+      duration: 0.42,
+    });
+    pushLog(
+      battle,
+      `${actor.def.name}施展【${skillName}】突袭队友【${targetComp.def.name}】，造成 ${ch} 伤害！`
+    );
+    return { acted: true, vfxType, isHeavy: useHeavy, skillName, hasCutIn };
+  } else {
+    const baseMult = (chosenSkill?.powerMultiplier ?? 1.0) * phaseBonus;
+    for (let h = 0; h < hits; h++) {
+      totalPlayerDmg += damagePlayer(baseMult);
+    }
+    spawnVfxParticles(battle, vfxType, 84, 118);
+    battle.vfxAnims.push({
+      vfxType,
+      target: 'player',
+      color: VFX_COLOR_MAP[vfxType] ?? (useHeavy ? '#ef4444' : '#fca5a5'),
+      isBurst: useHeavy,
+      hitCount: hits,
+      elapsed: 0,
+      duration: useHeavy ? 0.65 : 0.44,
+    });
   }
 
-  if (guard) {
-    battle.playerStatuses = battle.playerStatuses.filter((s) => s.type !== 'guard');
+  // Secondary skill effects (self-shield, self-heal, mpDrain, poison/burn on player)
+  if (chosenSkill?.selfShieldPct && actor.hp > 0) {
+    const shVal = Math.max(20, Math.round(actor.maxHp * chosenSkill.selfShieldPct));
+    actor.maxShield = Math.max(actor.maxShield ?? 0, shVal);
+    actor.shield = (actor.shield ?? 0) + shVal;
+    extraNotes.push(`获盾+${shVal}`);
+  }
+  if (chosenSkill?.selfHealPct && actor.hp > 0) {
+    const hVal = Math.max(12, Math.round(actor.maxHp * chosenSkill.selfHealPct));
+    actor.hp = Math.min(actor.maxHp, actor.hp + hVal);
+    extraNotes.push(`回血+${hVal}`);
+  }
+  if (chosenSkill?.mpDrain && player.mp > 0) {
+    const drain = Math.min(player.mp, chosenSkill.mpDrain);
+    player.mp -= drain;
+    addFloating(battle, `-${drain}MP`, 74, 112, '#38bdf8');
+    extraNotes.push(`吸蓝${drain}`);
+  }
+  if (
+    chosenSkill?.inflictStatus &&
+    player.hp > 0 &&
+    Math.random() < chosenSkill.inflictStatus.chance
+  ) {
+    const inf = chosenSkill.inflictStatus;
+    const dotVal = Math.max(8, Math.round(player.maxHp * inf.pct));
+    upsertStatus(battle.playerStatuses, {
+      type: inf.type,
+      turns: inf.turns,
+      value: dotVal,
+    });
+    extraNotes.push(inf.type === 'poison' ? '施加【剧毒】' : '施加【灼烧】');
   }
 
+  const tail = extraNotes.length > 0 ? `（${extraNotes.join(' · ')}）` : '';
+  pushLog(
+    battle,
+    `${actor.def.name}${useHeavy ? '释放重击' : '施展'}【${skillName}】${hits > 1 ? `(${hits}连)` : ''}，对你造成 ${totalPlayerDmg} 点伤害${tail}！`
+  );
+
+  if (player.hp <= 0) {
+    battle.outcome = 'lose';
+    battle.turn = 'over';
+  }
+  return { acted: true, vfxType, isHeavy: useHeavy, skillName, hasCutIn };
+}
+
+export function endBattleRound(player: PlayerState, battle: BattleState): void {
+  if (battle.outcome !== 'none') return;
+  tickRoundEnvironment(player, battle, true);
+  if (battle.outcome !== 'none') return;
+  const bones = getEquippedBoneTotals(player);
+  const activePartyMpRegen = battle.companions
+    .filter((c) => c.hp > 0)
+    .reduce((sum, c) => sum + (c.def.passiveBonus.mpRegen ?? 0), 0);
+  const regen = bones.mpRegen + activePartyMpRegen;
+  if (regen > 0) {
+    player.mp = Math.min(player.maxMp, player.mp + regen);
+  }
+  battle.roundNumber += 1;
+}
+
+export function performEnemyTurn(player: PlayerState, battle: BattleState): void {
+  if (battle.outcome !== 'none') return;
+  tickRoundEnvironment(player, battle, false);
+  if (battle.outcome !== 'none') return;
+
+  for (let i = 0; i < battle.enemies.length; i++) {
+    if (player.hp <= 0 || battle.outcome !== 'none') break;
+    performSingleEnemyTurn(player, battle, i);
+  }
+
+  clearPlayerGuard(battle);
   if (player.hp <= 0) {
     battle.outcome = 'lose';
     battle.turn = 'over';

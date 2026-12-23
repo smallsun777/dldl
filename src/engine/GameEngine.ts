@@ -76,23 +76,26 @@ import {
   BattleState,
   canUseFusionSkill,
   chooseAutoBattleAction,
+  clearPlayerGuard,
   createBattleBeast,
   createBattleState,
   cycleBattleTarget,
+  endBattleRound,
   getBattleTurnOrder,
   getFocusedEnemy,
   getPlayerBattleSkills,
+  initRoundTurnQueue,
   isEnemyTelegraphingHeavy,
   isEnemyUnitTelegraphing,
   performCompanionTurn,
   performDomainExpansion,
-  performEnemyTurn,
   performFusionSkill,
   performHiddenWeapon,
   performPlayerBasicAttack,
   performPlayerGuard,
   performPlayerItem,
   performPlayerSkill,
+  performSingleEnemyTurn,
   selectBattleTarget,
   summonPartyIntoBattle,
 } from '../systems/battle';
@@ -222,6 +225,7 @@ export class GameEngine {
   private autoPath: GridPoint[] = [];
   private pendingArrivalInteract: { x: number; y: number } | null = null;
   private battleFinishTimer: number | null = null;
+  private battleStepTimer: number | null = null;
   private hoverTile: { x: number; y: number } | null = null;
   private hoverEntityLabel: string | null = null;
   private minimapRect: { x: number; y: number; w: number; h: number } | null = null;
@@ -669,10 +673,7 @@ export class GameEngine {
       false,
       escorts
     );
-    this.mode = 'battle';
-    this.clearMovement();
-    this.onUiUpdate();
-    this.maybeTriggerAutoBattleTurn();
+    this.beginBattleLoop(this.battle);
   }
 
   public cancelBattlePrep(): void {
@@ -844,10 +845,7 @@ export class GameEngine {
       false,
       escorts
     );
-    this.mode = 'battle';
-    this.clearMovement();
-    this.onUiUpdate();
-    this.maybeTriggerAutoBattleTurn();
+    this.beginBattleLoop(this.battle);
   }
 
   public openQuestBoard(): void {
@@ -1242,10 +1240,7 @@ export class GameEngine {
 
     this.battle = battle;
     sfx.playEncounter();
-    this.mode = 'battle';
-    this.clearMovement();
-    this.onUiUpdate();
-    this.maybeTriggerAutoBattleTurn();
+    this.beginBattleLoop(battle);
   }
 
   public startHellRoadStage(stageNum: number): void {
@@ -1288,10 +1283,7 @@ export class GameEngine {
     }
     this.battle.logs.push('🩸【杀戮之都·地狱路禁令】本场战斗封禁所有普通魂环技！请以魂骨技、本命技、暗器与领域制胜！');
     sfx.playEncounter();
-    this.mode = 'battle';
-    this.clearMovement();
-    this.onUiUpdate();
-    this.maybeTriggerAutoBattleTurn();
+    this.beginBattleLoop(this.battle);
   }
 
   public startGodTrialStage(path: GodhoodPath, stageNum: number): void {
@@ -1327,10 +1319,7 @@ export class GameEngine {
     }
     this.battle.logs.push(`👑【${st.title}】神考开启！击败强敌迎接百级神祇之路！`);
     sfx.playEncounter();
-    this.mode = 'battle';
-    this.clearMovement();
-    this.onUiUpdate();
-    this.maybeTriggerAutoBattleTurn();
+    this.beginBattleLoop(this.battle);
   }
 
   public claimTournamentTrophy(): void {
@@ -1407,9 +1396,7 @@ export class GameEngine {
       };
       this.battle.logs.push(`★【奇遇战·${enc.title}】胜利可额外获 ${ch.battle.bonusCoins} 魂币！`);
       sfx.playEncounter();
-      this.mode = 'battle';
-      this.onUiUpdate();
-      this.maybeTriggerAutoBattleTurn();
+      this.beginBattleLoop(this.battle);
       return;
     }
 
@@ -1577,9 +1564,7 @@ export class GameEngine {
       floorNum,
       this.player
     );
-    this.mode = 'battle';
-    this.clearMovement();
-    this.onUiUpdate();
+    this.beginBattleLoop(this.battle);
   }
 
   public claimBounty(bountyId: string): void {
@@ -2827,10 +2812,7 @@ export class GameEngine {
       Boolean(roaming.isElite),
       extraEnemies
     );
-    this.mode = 'battle';
-    this.clearMovement();
-    this.onUiUpdate();
-    this.maybeTriggerAutoBattleTurn();
+    this.beginBattleLoop(this.battle);
   }
 
   public startDuelBattle(opponentId: string): void {
@@ -2861,10 +2843,7 @@ export class GameEngine {
       undefined,
       this.player
     );
-    this.mode = 'battle';
-    this.clearMovement();
-    this.onUiUpdate();
-    this.maybeTriggerAutoBattleTurn();
+    this.beginBattleLoop(this.battle);
   }
 
   public getBattleSkills(): AvailableSkillEntry[] {
@@ -3041,14 +3020,145 @@ export class GameEngine {
     this.afterPlayerAction();
   }
 
+  private clearBattleStepTimer(): void {
+    if (this.battleStepTimer !== null) {
+      window.clearTimeout(this.battleStepTimer);
+      this.battleStepTimer = null;
+    }
+  }
+
   private clearBattleFinishTimer(): void {
+    this.clearBattleStepTimer();
     if (this.battleFinishTimer !== null) {
       window.clearTimeout(this.battleFinishTimer);
       this.battleFinishTimer = null;
     }
   }
 
+  private beginBattleLoop(battle: BattleState): void {
+    this.clearBattleFinishTimer();
+    this.battle = battle;
+    this.mode = 'battle';
+    this.clearMovement();
+    initRoundTurnQueue(this.player, battle);
+    const first = battle.turnQueue[0];
+    if (!first || first.kind === 'player') {
+      battle.turnQueueCursor = first ? 1 : 0;
+      battle.currentActorId = 'player';
+      battle.turn = 'player';
+      this.onUiUpdate();
+      this.maybeTriggerAutoBattleTurn();
+      return;
+    }
+    battle.turn = 'busy';
+    this.onUiUpdate();
+    this.battleStepTimer = window.setTimeout(() => {
+      this.battleStepTimer = null;
+      this.advanceBattleQueue(battle);
+    }, Math.round(420 / this.getBattleSpeedMult()));
+  }
+
+  private advanceBattleQueue(activeBattle: BattleState): void {
+    if (
+      this.battle !== activeBattle ||
+      this.mode !== 'battle' ||
+      activeBattle.outcome !== 'none'
+    ) {
+      return;
+    }
+
+    const spd = this.getBattleSpeedMult();
+    while (activeBattle.turnQueueCursor < activeBattle.turnQueue.length) {
+      const entry = activeBattle.turnQueue[activeBattle.turnQueueCursor];
+      activeBattle.turnQueueCursor += 1;
+
+      if (entry.kind === 'companion') {
+        const comp = activeBattle.companions[entry.index ?? -1];
+        if (!comp || comp.hp <= 0) continue;
+        activeBattle.currentActorId = entry.id;
+        activeBattle.turn = 'busy';
+        const res = performCompanionTurn(this.player, activeBattle, entry.index ?? 0);
+        this.flushBattleSpecialSfx(activeBattle);
+        if (res === 'heal') sfx.playHeal();
+        else if (res === 'skill') sfx.playSkill();
+        else if (res === 'basic') sfx.playHit();
+        activeBattle.actedIdsThisRound.push(entry.id);
+        const afterCompOutcome = activeBattle.outcome as BattleState['outcome'];
+        if (afterCompOutcome === 'win') {
+          this.scheduleBattleFinish(activeBattle, 'win');
+          return;
+        }
+        this.onUiUpdate();
+        this.battleStepTimer = window.setTimeout(() => {
+          this.battleStepTimer = null;
+          this.advanceBattleQueue(activeBattle);
+        }, Math.round(540 / spd));
+        return;
+      }
+
+      if (entry.kind === 'enemy') {
+        const enemy = activeBattle.enemies[entry.index ?? -1];
+        if (!enemy || enemy.hp <= 0) continue;
+        activeBattle.currentActorId = entry.id;
+        activeBattle.turn = 'busy';
+        const res = performSingleEnemyTurn(this.player, activeBattle, entry.index ?? 0);
+        this.flushBattleSpecialSfx(activeBattle);
+        if (res.acted) {
+          sfx.playSkillByVfx(res.vfxType, null, res.isHeavy);
+        } else {
+          sfx.playUiClick();
+        }
+        activeBattle.actedIdsThisRound.push(entry.id);
+        const afterEnemyOutcome = activeBattle.outcome as BattleState['outcome'];
+        if (afterEnemyOutcome === 'win') {
+          this.scheduleBattleFinish(activeBattle, 'win');
+          return;
+        }
+        if (afterEnemyOutcome === 'lose') {
+          this.scheduleBattleFinish(activeBattle, 'lose');
+          return;
+        }
+        this.onUiUpdate();
+        const delayMs = res.hasCutIn ? 860 : res.bound ? 380 : 600;
+        this.battleStepTimer = window.setTimeout(() => {
+          this.battleStepTimer = null;
+          this.advanceBattleQueue(activeBattle);
+        }, Math.round(delayMs / spd));
+        return;
+      }
+
+      // Player turn
+      clearPlayerGuard(activeBattle);
+      activeBattle.currentActorId = 'player';
+      activeBattle.turn = 'player';
+      this.onUiUpdate();
+      this.maybeTriggerAutoBattleTurn();
+      return;
+    }
+
+    // End of round: tick DoTs, domain, raid timers, regenerate MP, then rebuild next round queue
+    endBattleRound(this.player, activeBattle);
+    this.flushBattleSpecialSfx(activeBattle);
+    const afterRoundOutcome = activeBattle.outcome as BattleState['outcome'];
+    if (afterRoundOutcome === 'win') {
+      this.scheduleBattleFinish(activeBattle, 'win');
+      return;
+    }
+    if (afterRoundOutcome === 'lose') {
+      this.scheduleBattleFinish(activeBattle, 'lose');
+      return;
+    }
+    initRoundTurnQueue(this.player, activeBattle);
+    activeBattle.turn = 'busy';
+    this.onUiUpdate();
+    this.battleStepTimer = window.setTimeout(() => {
+      this.battleStepTimer = null;
+      this.advanceBattleQueue(activeBattle);
+    }, Math.round(340 / spd));
+  }
+
   private scheduleBattleFinish(activeBattle: BattleState, result: 'win' | 'lose'): void {
+    this.clearBattleStepTimer();
     if (this.battle !== activeBattle || this.battleFinishTimer !== null) return;
     activeBattle.turn = 'over';
     this.onUiUpdate();
@@ -3080,6 +3190,9 @@ export class GameEngine {
   private afterPlayerAction(): void {
     const activeBattle = this.battle;
     if (!activeBattle) return;
+    if (!activeBattle.actedIdsThisRound.includes('player')) {
+      activeBattle.actedIdsThisRound.push('player');
+    }
     this.flushBattleSpecialSfx(activeBattle);
 
     if (activeBattle.outcome === 'win') {
@@ -3091,54 +3204,12 @@ export class GameEngine {
     this.onUiUpdate();
 
     const spd = this.getBattleSpeedMult();
-    const aliveIndices: number[] = [];
-    for (let i = 0; i < activeBattle.companions.length; i++) {
-      if (activeBattle.companions[i].hp > 0) aliveIndices.push(i);
-    }
-
-    const runEnemyStep = () => {
-      if (this.battle !== activeBattle || this.mode !== 'battle' || activeBattle.outcome !== 'none') return;
-      performEnemyTurn(this.player, activeBattle);
-      this.flushBattleSpecialSfx(activeBattle);
-      const outcome = this.battle?.outcome;
-      if (outcome === 'win') {
-        this.scheduleBattleFinish(activeBattle, 'win');
-        return;
-      }
-      if (outcome === 'lose') {
-        this.scheduleBattleFinish(activeBattle, 'lose');
-        return;
-      }
-      sfx.playHit();
-      this.onUiUpdate();
-      this.maybeTriggerAutoBattleTurn();
-    };
-
-    const runCompanionStep = (step: number) => {
-      if (this.battle !== activeBattle || this.mode !== 'battle' || activeBattle.outcome !== 'none') return;
-      if (step >= aliveIndices.length) {
-        window.setTimeout(runEnemyStep, Math.round(320 / spd));
-        return;
-      }
-      const res = performCompanionTurn(this.player, activeBattle, aliveIndices[step]);
-      this.flushBattleSpecialSfx(activeBattle);
-      if (res === 'heal') sfx.playHeal();
-      else if (res === 'skill') sfx.playSkill();
-      else if (res === 'basic') sfx.playHit();
-
-      if (this.battle?.outcome === 'win') {
-        this.scheduleBattleFinish(activeBattle, 'win');
-        return;
-      }
-      this.onUiUpdate();
-      window.setTimeout(() => runCompanionStep(step + 1), Math.round(240 / spd));
-    };
-
-    if (aliveIndices.length > 0) {
-      window.setTimeout(() => runCompanionStep(0), Math.round(260 / spd));
-    } else {
-      window.setTimeout(runEnemyStep, Math.round(420 / spd));
-    }
+    const delayMs = Math.round((activeBattle.cutIn ? 860 : 620) / spd);
+    this.clearBattleStepTimer();
+    this.battleStepTimer = window.setTimeout(() => {
+      this.battleStepTimer = null;
+      this.advanceBattleQueue(activeBattle);
+    }, delayMs);
   }
 
   private handleBattleVictory(): void {
@@ -5290,14 +5361,24 @@ export class GameEngine {
     ctx.font = 'bold 14px "STKaiti", "KaiTi", "Microsoft YaHei", serif';
     ctx.textAlign = 'center';
     ctx.fillText(`第 ${b.roundNumber} 回合`, 368, 23);
-    ctx.fillStyle = b.turn === 'player' ? '#4ade80' : '#fca5a5';
+    const activeQueueEntry = b.turnQueue.find((e) => e.id === b.currentActorId);
+    const turnLabel =
+      b.turn === 'player'
+        ? '● 轮到你出手'
+        : b.turn === 'over'
+          ? '● 战斗结算'
+          : activeQueueEntry
+            ? `● ${activeQueueEntry.name.slice(0, 4)} 出手`
+            : '● 交锋中';
+    ctx.fillStyle = b.turn === 'player' ? '#4ade80' : '#fde047';
     ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
-    ctx.fillText(b.turn === 'player' ? '● 待令' : '● 交锋中', 368, 37);
+    ctx.fillText(turnLabel, 368, 37);
     ctx.restore();
 
     // Speed Turn-Order Strip (x: 224, y: 49, w: 286, h: 22)
     if (!b.cutIn) {
-      const order = getBattleTurnOrder(this.player, b).slice(0, 5);
+      const sourceOrder = b.turnQueue.length > 0 ? b.turnQueue : getBattleTurnOrder(this.player, b);
+      const order = sourceOrder.slice(0, 5);
       const rx = 224;
       const ry = 49;
       const rw = 286;
@@ -5317,12 +5398,17 @@ export class GameEngine {
       let cx = rx + 20;
       for (let i = 0; i < order.length; i++) {
         const entry = order[i];
-        const tag = `${entry.name.slice(0, 3)}${entry.kind === 'enemy' && entry.isFocused ? '★' : ''}`;
+        const isActing = entry.id === b.currentActorId;
+        const alreadyActed = !isActing && b.actedIdsThisRound.includes(entry.id);
+        const tag = `${isActing ? '▶' : ''}${entry.name.slice(0, 3)}${entry.kind === 'enemy' && entry.isFocused ? '★' : ''}`;
         ctx.font = 'bold 9px "Microsoft YaHei", sans-serif';
-        const tw = Math.min(48, Math.ceil(ctx.measureText(tag).width) + 8);
+        const tw = Math.min(54, Math.ceil(ctx.measureText(tag).width) + 8);
         if (cx + tw > rx + rw - 4) break;
-        ctx.fillStyle =
-          entry.kind === 'player'
+        ctx.save();
+        ctx.globalAlpha = alreadyActed ? 0.42 : 1;
+        ctx.fillStyle = isActing
+          ? 'rgba(234, 179, 8, 0.55)'
+          : entry.kind === 'player'
             ? 'rgba(202, 138, 4, 0.42)'
             : entry.kind === 'companion'
               ? 'rgba(16, 185, 129, 0.32)'
@@ -5330,12 +5416,13 @@ export class GameEngine {
         ctx.beginPath();
         ctx.roundRect(cx, ry + 3, tw, 16, 3);
         ctx.fill();
-        ctx.strokeStyle = entry.color;
-        ctx.lineWidth = entry.isFocused ? 1.4 : 0.7;
+        ctx.strokeStyle = isActing ? '#fef08a' : entry.color;
+        ctx.lineWidth = isActing ? 1.8 : entry.isFocused ? 1.4 : 0.7;
         ctx.stroke();
-        ctx.fillStyle = entry.color;
+        ctx.fillStyle = isActing ? '#fffbeb' : entry.color;
         ctx.textAlign = 'center';
         ctx.fillText(tag, cx + tw / 2, ry + rh / 2, tw - 3);
+        ctx.restore();
         ctx.textAlign = 'left';
         cx += tw + 3;
       }
