@@ -13,6 +13,7 @@ import {
   isGodTrialUnlocked,
   isHellRoadUnlocked,
 } from '../data/endgame';
+import { DISPATCH_ROUTES } from '../data/dispatch';
 import {
   GEAR_DEFS,
   GEAR_SETS,
@@ -22,7 +23,13 @@ import {
   getGearSetDef,
   getGearSlotLabel,
 } from '../data/equipment';
-import { getRogueBlessingById } from '../data/roguelike';
+import {
+  getActiveRogueSynergies,
+  getPactRewardMult,
+  getRogueBlessingById,
+  getRogueRelicById,
+  ROGUE_PACTS,
+} from '../data/roguelike';
 import { HIDDEN_WEAPONS, getHiddenWeaponById } from '../data/hiddenWeapons';
 import { ITEMS, getItemById } from '../data/items';
 import { MAPS } from '../data/maps';
@@ -94,7 +101,10 @@ export class UIManager {
   private useHeartPillChecked = false;
   private selectedAvatar: AvatarId = 'swordsman';
   private charTab: 'stats' | 'bones' | 'domains' | 'rings' = 'stats';
-  private petsForgeTab: 'pets' | 'forge' | 'weapons' = 'pets';
+  private petsForgeTab: 'pets' | 'forge' | 'weapons' | 'dispatch' = 'pets';
+  private lockedAffixByGear: Record<string, number> = {};
+  private targetSetId: 'set_swift' | 'set_breaker' | 'set_venom' = 'set_swift';
+  private targetSlot: GearSlot = 'weapon';
   private arenaTab: 'ladder' | 'tournament' = 'ladder';
   private questTab: 'story' | 'bounty' | 'bestiary' = 'story';
   private towerTab: 'tower' | 'raid' | 'rogue' | 'hell' | 'god' = 'tower';
@@ -115,7 +125,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">17.0 · 肉鸽神装</span>
+              <span class="brand-sub">18.0 · 秘境神匠</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -1289,10 +1299,11 @@ export class UIManager {
       this.overlayEl.classList.remove('battle-dock');
       const p = this.engine.player;
       const tabBar = `
-        <div class="tab-bar">
-          <button class="tab-btn ${this.petsForgeTab === 'pets' ? 'active' : ''}" data-pftab="pets">🐾 契约魂灵 (${p.pets.length})</button>
-          <button class="tab-btn ${this.petsForgeTab === 'forge' ? 'active' : ''}" data-pftab="forge">⚒ 魂导器锻造 (${p.ownedGear.length})</button>
-          <button class="tab-btn ${this.petsForgeTab === 'weapons' ? 'active' : ''}" data-pftab="weapons">🎯 唐门暗器</button>
+        <div class="tab-bar pf-tab-bar">
+          <button class="tab-btn ${this.petsForgeTab === 'pets' ? 'active' : ''}" data-pftab="pets">🐾 魂灵(${p.pets.length})</button>
+          <button class="tab-btn ${this.petsForgeTab === 'forge' ? 'active' : ''}" data-pftab="forge">⚒ 锻造(${p.ownedGear.length})</button>
+          <button class="tab-btn ${this.petsForgeTab === 'weapons' ? 'active' : ''}" data-pftab="weapons">🎯 暗器</button>
+          <button class="tab-btn ${this.petsForgeTab === 'dispatch' ? 'active' : ''}" data-pftab="dispatch">🏛 派遣(${p.dispatches?.length ?? 0}/3)</button>
         </div>
       `;
 
@@ -1333,6 +1344,7 @@ export class UIManager {
         `;
       } else if (this.petsForgeTab === 'forge') {
         const stones = p.items['enhance_stone'] ?? 0;
+        const essence = p.craftEssence ?? 0;
         const setSummary = getActiveGearSetSummary(p);
         const setStrip =
           setSummary.badges.length > 0
@@ -1360,8 +1372,14 @@ export class UIManager {
             const rate = Math.round(getEnhanceRate(g.enhanceLevel) * 100);
             const cost = 30 + g.enhanceLevel * 20;
             const setDef = getGearSetDef(g.setId);
+            const lockIdx = this.lockedAffixByGear[g.uid] ?? null;
             const affixHtml = g.affixes?.length
-              ? `<div class="gear-affix-row">${g.affixes.map((a) => `<span class="gear-affix-chip">${a.label}</span>`).join('')}</div>`
+              ? `<div class="gear-affix-row">${g.affixes
+                  .map(
+                    (a, i) =>
+                      `<button class="gear-affix-chip lockable ${lockIdx === i ? 'locked' : ''}" data-lock-gear="${g.uid}" data-lock-idx="${i}" title="点击锁定此词条再洗炼">${lockIdx === i ? '🔒 ' : ''}${a.label}</button>`
+                  )
+                  .join('')}</div>`
               : '';
             return `
               <div class="bounty-row ${isEq ? 'ready' : ''}">
@@ -1374,9 +1392,14 @@ export class UIManager {
                   <div class="bounty-desc">攻+${eff.atk} 防+${eff.def} HP+${eff.hp} 速+${eff.spd} MP+${eff.mp}</div>
                   ${affixHtml}
                 </div>
-                <div class="bounty-act row-btns">
-                  <button class="btn-mini" data-gear-enh="${g.uid}" ${g.enhanceLevel >= 9 ? 'disabled' : ''}>强化(${rate}%·${cost}币)</button>
-                  <button class="btn-claim-bounty" data-gear-eq="${g.uid}" ${isEq ? 'disabled' : ''}>${isEq ? '已穿戴' : '装备'}</button>
+                <div class="bounty-act row-btns gear-act-col">
+                  <button class="btn-mini" data-gear-enh="${g.uid}" ${g.enhanceLevel >= 9 ? 'disabled' : ''}>强化(${rate}%·${cost})</button>
+                  <button class="btn-mini" data-gear-reforge="${g.uid}" ${essence < 35 || p.coins < 120 ? 'disabled' : ''} title="消耗35精粹+120币重洗词条（可先点词条锁定1条）">洗词条</button>
+                  ${
+                    isEq
+                      ? `<button class="btn-claim-bounty" disabled>已穿戴</button>`
+                      : `<button class="btn-claim-bounty" data-gear-eq="${g.uid}">装备</button><button class="btn-mini danger" data-gear-salvage="${g.uid}">分解</button>`
+                  }
                 </div>
               </div>
             `;
@@ -1396,16 +1419,89 @@ export class UIManager {
 
         body = `
           <div class="alloc-header">
-            <span>强化石：<strong class="safe">${stones}</strong> · 魂币：<strong>${p.coins}</strong></span>
-            <div class="gear-eq-row">${eqSummary}</div>
+            <span>精粹：<strong style="color:#c084fc">${essence}</strong> · 强化石：<strong class="safe">${stones}</strong> · 魂币：<strong>${p.coins}</strong></span>
+            <button id="btn-salvage-spare" class="btn-mini">♻ 分解闲置</button>
           </div>
+          <div class="gear-eq-row" style="margin-bottom:4px;">${eqSummary}</div>
           <div class="gear-set-strip">${setStrip}</div>
-          <button id="btn-forge-random-gear" class="btn-forge-random" ${p.coins < 380 || stones < 2 ? 'disabled' : ''}>🎲 秘境锻造 · 随机词条套装神装（380币 + 2强化石）</button>
-          <div class="bounty-list" style="max-height: 175px;">
-            ${ownedRows ? `<div class="qb-section-title">已有魂导器（可强化至 +9）</div>${ownedRows}` : ''}
-            <div class="qb-section-title">铁匠锻造坊 · 打造新魂导器</div>
+          <div class="target-craft-row">
+            <button id="btn-forge-random-gear" class="btn-forge-random compact" ${p.coins < 380 || stones < 2 ? 'disabled' : ''}>🎲 随机神装(380币+2石)</button>
+            <select id="sel-target-set" class="compact-sel">
+              ${GEAR_SETS.map((s) => `<option value="${s.id}" ${this.targetSetId === s.id ? 'selected' : ''}>${s.name}</option>`).join('')}
+            </select>
+            <select id="sel-target-slot" class="compact-sel">
+              <option value="weapon" ${this.targetSlot === 'weapon' ? 'selected' : ''}>兵器</option>
+              <option value="armor" ${this.targetSlot === 'armor' ? 'selected' : ''}>护甲</option>
+              <option value="accessory" ${this.targetSlot === 'accessory' ? 'selected' : ''}>饰品</option>
+            </select>
+            <button id="btn-craft-targeted-set" class="btn-mini btn-save-primary" ${essence < 90 || p.coins < 280 ? 'disabled' : ''}>定向(90精粹)</button>
+          </div>
+          <div class="bounty-list" style="max-height: 150px;">
+            ${ownedRows ? `<div class="qb-section-title">已有魂导器（点词条可🔒锁定洗炼）</div>${ownedRows}` : ''}
+            <div class="qb-section-title">铁匠锻造坊 · 打造基础魂导器</div>
             ${shopRows}
           </div>
+        `;
+      } else if (this.petsForgeTab === 'dispatch') {
+        const active = p.dispatches ?? [];
+        const busyIds = new Set(active.map((d) => `${d.unitKind}:${d.unitId}`));
+        const idleUnits: Array<{ kind: 'companion' | 'pet'; id: string; name: string }> = [];
+        for (const cid of p.unlockedCompanions ?? []) {
+          const cDef = getCompanionById(cid);
+          if (!cDef) continue;
+          if (busyIds.has(`companion:${cid}`)) continue;
+          idleUnits.push({ kind: 'companion', id: cid, name: `${cDef.name}(伙伴)` });
+        }
+        for (const pet of p.pets) {
+          if (busyIds.has(`pet:${pet.uid}`)) continue;
+          idleUnits.push({ kind: 'pet', id: pet.uid, name: `${pet.name}(魂灵)` });
+        }
+        const routeRows = DISPATCH_ROUTES.map((r) => {
+          const activeIdx = active.findIndex((d) => d.routeId === r.id);
+          const d = activeIdx >= 0 ? active[activeIdx] : null;
+          if (d) {
+            const done = d.progress >= d.required;
+            return `
+              <div class="bounty-row ${done ? 'ready' : ''}">
+                <div class="bounty-main">
+                  <div class="bounty-title">
+                    <span class="bounty-tag ${done ? 'mile' : 'rep'}" style="color:${r.accentColor}">${r.icon} ${r.name}</span>
+                    <strong>${this.escapeHtml(d.unitName)}</strong>
+                  </div>
+                  <div class="bounty-desc">进度：${d.progress}/${d.required} 场战斗（每完成 1 场战斗自动推进）</div>
+                </div>
+                <button class="btn-claim-bounty" data-dispatch-claim="${activeIdx}" ${done ? '' : 'disabled'}>${done ? '🎁 领取' : '探索中'}</button>
+              </div>
+            `;
+          }
+          const options = idleUnits
+            .map(
+              (u) =>
+                `<option value="${u.kind}|${u.id}|${this.escapeHtml(u.name)}">${this.escapeHtml(u.name)}</option>`
+            )
+            .join('');
+          return `
+            <div class="bounty-row">
+              <div class="bounty-main">
+                <div class="bounty-title"><span class="bounty-tag rep" style="color:${r.accentColor}">${r.icon} ${r.name}</span>需 ${r.requiredBattles} 战</div>
+                <div class="bounty-desc">${r.subtitle}（精粹+${r.baseEssence} · 灵晶${Math.round(r.crystalChance * 100)}%）</div>
+              </div>
+              <div class="bounty-act row-btns">
+                ${
+                  idleUnits.length > 0
+                    ? `<select class="compact-sel" data-disp-sel="${r.id}">${options}</select><button class="btn-mini btn-save-primary" data-disp-go="${r.id}">派遣</button>`
+                    : `<span class="muted-tiny">无闲置</span>`
+                }
+              </div>
+            </div>
+          `;
+        }).join('');
+        body = `
+          <div class="alloc-header">
+            <span>宗门据点：将闲置伙伴/魂灵派往各地探索（随战斗进度结算）</span>
+            <span>精粹：<strong style="color:#c084fc">${p.craftEssence ?? 0}</strong></span>
+          </div>
+          <div class="bounty-list" style="max-height: 215px;">${routeRows}</div>
         `;
       } else {
         const stones = p.items['enhance_stone'] ?? 0;
@@ -1456,7 +1552,7 @@ export class UIManager {
 
       this.overlayEl.querySelectorAll('[data-pftab]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.petsForgeTab = (btn as HTMLElement).dataset.pftab as 'pets' | 'forge' | 'weapons';
+          this.petsForgeTab = (btn as HTMLElement).dataset.pftab as 'pets' | 'forge' | 'weapons' | 'dispatch';
           this.renderOverlay();
         });
       });
@@ -1475,6 +1571,52 @@ export class UIManager {
       this.overlayEl.querySelectorAll('[data-gear-enh]').forEach((btn) => {
         btn.addEventListener('click', () => this.engine.enhanceGear((btn as HTMLElement).dataset.gearEnh!));
       });
+      this.overlayEl.querySelectorAll('[data-gear-salvage]').forEach((btn) => {
+        btn.addEventListener('click', () => this.engine.salvageGearAction((btn as HTMLElement).dataset.gearSalvage!));
+      });
+      this.overlayEl.querySelector('#btn-salvage-spare')?.addEventListener('click', () => {
+        this.engine.salvageSpareGearAction();
+      });
+      this.overlayEl.querySelectorAll('[data-lock-gear]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const el = btn as HTMLElement;
+          const uid = el.dataset.lockGear!;
+          const idx = Number(el.dataset.lockIdx);
+          if (this.lockedAffixByGear[uid] === idx) delete this.lockedAffixByGear[uid];
+          else this.lockedAffixByGear[uid] = idx;
+          this.renderOverlay();
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-gear-reforge]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const uid = (btn as HTMLElement).dataset.gearReforge!;
+          const lockIdx = this.lockedAffixByGear[uid] ?? null;
+          this.engine.reforgeGearAction(uid, lockIdx);
+        });
+      });
+      this.overlayEl.querySelector('#sel-target-set')?.addEventListener('change', (e) => {
+        this.targetSetId = (e.target as HTMLSelectElement).value as 'set_swift' | 'set_breaker' | 'set_venom';
+      });
+      this.overlayEl.querySelector('#sel-target-slot')?.addEventListener('change', (e) => {
+        this.targetSlot = (e.target as HTMLSelectElement).value as GearSlot;
+      });
+      this.overlayEl.querySelector('#btn-craft-targeted-set')?.addEventListener('click', () => {
+        this.engine.craftTargetedSetAction(this.targetSetId, this.targetSlot);
+      });
+      this.overlayEl.querySelectorAll('[data-disp-go]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const routeId = (btn as HTMLElement).dataset.dispGo!;
+          const sel = this.overlayEl.querySelector(`[data-disp-sel="${routeId}"]`) as HTMLSelectElement | null;
+          if (!sel?.value) return;
+          const [kind, id, name] = sel.value.split('|');
+          this.engine.startDispatchAction(routeId, kind as 'companion' | 'pet', id, name);
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-dispatch-claim]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.claimDispatchAction(Number((btn as HTMLElement).dataset.dispatchClaim));
+        });
+      });
       this.overlayEl.querySelector('#btn-forge-random-gear')?.addEventListener('click', () => {
         this.engine.forgeRandomAffixGearAction();
       });
@@ -1482,6 +1624,123 @@ export class UIManager {
         btn.addEventListener('click', () => this.engine.buyGear((btn as HTMLElement).dataset.buyGear!));
       });
       this.overlayEl.querySelector('#btn-close-pf')?.addEventListener('click', () => {
+        this.engine.closeModalToExplore();
+      });
+      return;
+    }
+
+    if (mode === 'rogue_room') {
+      this.overlayEl.classList.remove('battle-dock');
+      const run = this.engine.player.rogueRun;
+      const phase = run?.roomPhase ?? 'choose_room';
+      if (phase === 'camp') {
+        this.overlayEl.innerHTML = `
+          <div class="modal-card rogue-pick-modal">
+            <div class="shop-header">
+              <span>🏕 灵泉营地（第 ${run?.floor ?? 1} 层）</span>
+              <span class="coins-pill">HP ${Math.round((run?.hpPct ?? 1) * 100)}% · MP ${Math.round((run?.mpPct ?? 1) * 100)}%</span>
+            </div>
+            <div class="rogue-card-grid two-col">
+              <button class="rogue-card" id="btn-camp-heal" style="border-color:#4ade80">
+                <div class="rogue-card-icon">💚</div>
+                <div class="rogue-card-title" style="color:#4ade80">灵泉休整</div>
+                <div class="rogue-card-short">恢复 60% HP / 65% MP</div>
+                <div class="rogue-card-desc">在冰火灵泉边调息疗伤，稳健备战下一层。</div>
+              </button>
+              <button class="rogue-card" id="btn-camp-upgrade" style="border-color:#facc15">
+                <div class="rogue-card-icon">★</div>
+                <div class="rogue-card-title" style="color:#facc15">赐福升金</div>
+                <div class="rogue-card-short">随机强化 1 项已有赐福 +40%</div>
+                <div class="rogue-card-desc">将当前持有的 1 项普通赐福淬炼为金色强化版！</div>
+              </button>
+            </div>
+          </div>
+        `;
+        this.overlayEl.querySelector('#btn-camp-heal')?.addEventListener('click', () => {
+          this.engine.resolveRogueCamp('heal');
+        });
+        this.overlayEl.querySelector('#btn-camp-upgrade')?.addEventListener('click', () => {
+          this.engine.resolveRogueCamp('upgrade');
+        });
+        return;
+      }
+      if (phase === 'altar') {
+        this.overlayEl.innerHTML = `
+          <div class="modal-card rogue-pick-modal">
+            <div class="shop-header">
+              <span>🎲 秘境祭坛与黑市（第 ${run?.floor ?? 1} 层）</span>
+              <span class="coins-pill">HP ${Math.round((run?.hpPct ?? 1) * 100)}% · 魂币 ${this.engine.player.coins}</span>
+            </div>
+            <div class="rogue-card-grid">
+              <button class="rogue-card" id="btn-altar-blood" style="border-color:#f43f5e">
+                <div class="rogue-card-icon">🩸</div>
+                <div class="rogue-card-title" style="color:#f43f5e">血祭奇物</div>
+                <div class="rogue-card-short">扣 25% 血 → 必得奇物</div>
+                <div class="rogue-card-desc">以精血启封远古祭坛，随机获得 1 件强力秘境奇物。</div>
+              </button>
+              <button class="rogue-card" id="btn-altar-buy" style="border-color:#c084fc" ${this.engine.player.coins < 260 ? 'disabled' : ''}>
+                <div class="rogue-card-icon">💰</div>
+                <div class="rogue-card-title" style="color:#c084fc">黑市淘金</div>
+                <div class="rogue-card-short">260 魂币 → 必得奇物</div>
+                <div class="rogue-card-desc">向秘境行商购买 1 件随机奇物，不损气血。</div>
+              </button>
+              <button class="rogue-card" id="btn-altar-leave" style="border-color:#94a3b8">
+                <div class="rogue-card-icon">🚶</div>
+                <div class="rogue-card-title" style="color:#cbd5e1">转身离开</div>
+                <div class="rogue-card-short">无消耗继续下一层</div>
+                <div class="rogue-card-desc">保存实力，直接选择下一层路线。</div>
+              </button>
+            </div>
+          </div>
+        `;
+        this.overlayEl.querySelector('#btn-altar-blood')?.addEventListener('click', () => {
+          this.engine.resolveRogueAltar('blood_relic');
+        });
+        this.overlayEl.querySelector('#btn-altar-buy')?.addEventListener('click', () => {
+          this.engine.resolveRogueAltar('buy_relic');
+        });
+        this.overlayEl.querySelector('#btn-altar-leave')?.addEventListener('click', () => {
+          this.engine.resolveRogueAltar('leave');
+        });
+        return;
+      }
+      const roomMeta: Record<string, { icon: string; name: string; color: string; short: string; desc: string }> = {
+        combat: { icon: '⚔️', name: '常规秘境战', color: '#38bdf8', short: '3选1赐福 · 稳步推进', desc: '迎战双魂兽组合，通关回血回蓝并获得赐福。' },
+        elite: { icon: '🔥', name: '精英奇物房', color: '#f97316', short: '必掉奇物 + 词条神装', desc: '高难强化精英魂兽带盾驻守，收益极其丰厚！' },
+        camp: { icon: '🏕', name: '灵泉营地', color: '#4ade80', short: '回血60% 或 赐福升金', desc: '非战斗休整点，大幅恢复或强化现有赐福。' },
+        altar: { icon: '🎲', name: '秘境祭坛/黑市', color: '#c084fc', short: '血祭或购入秘境奇物', desc: '以血量或魂币交易传说奇物。' },
+      };
+      const cards = (run?.pendingRooms ?? ['combat', 'elite', 'camp'])
+        .map((rk) => {
+          const m = roomMeta[rk] ?? roomMeta.combat;
+          return `
+            <button class="rogue-card" data-rogue-room="${rk}" style="border-color:${m.color}">
+              <div class="rogue-card-icon">${m.icon}</div>
+              <div class="rogue-card-title" style="color:${m.color}">${m.name}</div>
+              <div class="rogue-card-short">${m.short}</div>
+              <div class="rogue-card-desc">${m.desc}</div>
+            </button>
+          `;
+        })
+        .join('');
+      this.overlayEl.innerHTML = `
+        <div class="modal-card rogue-pick-modal">
+          <div class="shop-header">
+            <span>🌀 选择第 ${run?.floor ?? 2} 层分支路线</span>
+            <span class="coins-pill">HP ${Math.round((run?.hpPct ?? 1) * 100)}% · 奇物 ${run?.relics?.length ?? 0}</span>
+          </div>
+          <div class="rogue-card-grid">${cards}</div>
+          <div class="modal-actions">
+            <button id="btn-rogue-room-leave" class="btn-secondary">暂离休整（保留进度）</button>
+          </div>
+        </div>
+      `;
+      this.overlayEl.querySelectorAll('[data-rogue-room]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.selectRogueRoom((btn as HTMLElement).dataset.rogueRoom as 'combat' | 'elite' | 'camp' | 'altar');
+        });
+      });
+      this.overlayEl.querySelector('#btn-rogue-room-leave')?.addEventListener('click', () => {
         this.engine.closeModalToExplore();
       });
       return;
@@ -1628,19 +1887,40 @@ export class UIManager {
         })
         .join('');
 
+      const anom = p.activeAnomaly;
+      const anomBanner = anom
+        ? `
+          <div class="anomaly-banner-card">
+            <div>
+              <strong>🔥 大地图动态异象 · 【${MAPS[anom.mapId].name}】${anom.title}</strong>
+              <div class="bounty-desc">Lv.${anom.level} · ${anom.years}年变异兽王（掉落精粹+${anom.rewardEssence} / 灵晶 / 套装神装）</div>
+            </div>
+            <button id="btn-go-anomaly" class="btn-claim-bounty">⚡ 直传围猎</button>
+          </div>
+        `
+        : '';
+
       this.overlayEl.innerHTML = `
         <div class="modal-card quests-modal">
           <div class="shop-header">
             <span>🗺 斗罗大陆舆图（快速传送 & 地标直达）</span>
             <span class="coins-pill">当前：${MAPS[p.mapId].name}</span>
           </div>
-          <div class="bounty-list" style="max-height: 268px;">${cards}</div>
+          ${anomBanner}
+          <div class="bounty-list" style="max-height: ${anom ? '210px' : '268px'};">${cards}</div>
           <div class="modal-actions">
-            ${p.awakened ? `<button id="btn-roll-encounter" class="btn-mini btn-save-primary" style="margin-right:auto;">🎲 游历奇遇</button>` : ''}
+            ${p.awakened ? `<button id="btn-roll-encounter" class="btn-mini btn-save-primary" style="margin-right:auto;">🎲 游历奇遇</button><button id="btn-roll-anomaly" class="btn-mini">🔥 探查异象</button>` : ''}
             <button id="btn-close-map" class="btn-secondary">关闭 [Esc]</button>
           </div>
         </div>
       `;
+
+      this.overlayEl.querySelector('#btn-go-anomaly')?.addEventListener('click', () => {
+        this.engine.startWorldAnomalyBattle();
+      });
+      this.overlayEl.querySelector('#btn-roll-anomaly')?.addEventListener('click', () => {
+        this.engine.triggerWorldAnomaly();
+      });
 
       this.overlayEl.querySelectorAll('[data-travel]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1765,37 +2045,59 @@ export class UIManager {
         `;
       } else if (this.towerTab === 'rogue') {
         const run = p.rogueRun;
+        const pacts = run?.pacts ?? [];
+        const upSet = new Set(run?.upgradedBlessings ?? []);
         const ownedBlessings = (run?.blessings ?? [])
           .map((id) => getRogueBlessingById(id))
           .filter((x): x is NonNullable<typeof x> => Boolean(x));
+        const activeSyns = getActiveRogueSynergies(run?.blessings ?? []);
+        const ownedRelics = (run?.relics ?? [])
+          .map((id) => getRogueRelicById(id))
+          .filter((x): x is NonNullable<typeof x> => Boolean(x));
+        const rewardMultPct = Math.round((getPactRewardMult(pacts) - 1) * 100);
+        const pactHtml = ROGUE_PACTS.map((pt) => {
+          const on = pacts.includes(pt.id);
+          return `<button class="pact-pill ${on ? 'on' : ''}" data-toggle-pact="${pt.id}" style="border-color:${on ? pt.accentColor : 'rgba(100,116,139,0.45)'};color:${on ? pt.accentColor : '#94a3b8'}" ${run?.active ? 'disabled' : ''}>${pt.icon} ${pt.name}(${pt.shortDesc})</button>`;
+        }).join('');
+        const synHtml = activeSyns.length
+          ? `<div class="rogue-syn-row">${activeSyns.map((s) => `<span class="rogue-syn-badge" style="border-color:${s.accentColor};color:${s.accentColor}">${s.icon} 羁绊·${s.name}</span>`).join('')}</div>`
+          : '';
+        const relicHtml = ownedRelics.length
+          ? `<div class="rogue-owned-wrap">${ownedRelics.map((r) => `<span class="rogue-owned-chip relic" style="border-color:${r.accentColor};color:${r.accentColor}">${r.icon} ${r.name}</span>`).join('')}</div>`
+          : '';
         const blessingHtml = ownedBlessings.length
           ? ownedBlessings
               .map(
                 (b) =>
-                  `<span class="rogue-owned-chip" style="border-color:${b.accentColor};color:${b.accentColor}">${b.icon} ${b.name}</span>`
+                  `<span class="rogue-owned-chip" style="border-color:${upSet.has(b.id) ? '#fde047' : b.accentColor};color:${upSet.has(b.id) ? '#fde047' : b.accentColor}">${upSet.has(b.id) ? '★' : b.icon} ${b.name}</span>`
               )
               .join('')
-          : '<span class="qb-sub">尚无赐福，通关每层可 3 选 1 叠加斗罗流派赐福！</span>';
+          : '<span class="qb-sub">尚无赐福，同流派凑齐 3 个自动觉醒终极羁绊！</span>';
         tBody = `
           <div class="quest-board-current">
-            <div><strong>🌀 星斗无尽秘境（肉鸽爬塔） · 历史最高第 ${rogueBest} 层</strong></div>
-            <div class="qb-sub">每层通关恢复少量血蓝并触发【3选1赐福】；每 3 层遭遇强力首领，必掉【词条套装神装】与【神赐灵晶】！</div>
-            <div class="bounty-reward" style="margin-top:4px;">${
+            <div><strong>🌀 星斗无尽秘境 2.0 · 最高第 ${rogueBest} 层 ${rewardMultPct > 0 ? `<span class="safe">(赏金+${rewardMultPct}%)</span>` : ''}</strong></div>
+            <div class="qb-sub">分支路线（精英奇物 / 灵泉升金 / 黑市祭坛）· 同系3赐福激活羁绊 · 每3层首领必掉奇物与套装神装！</div>
+            <div class="bounty-reward" style="margin-top:3px;">${
               run?.active
-                ? `当前进度：第 ${run.floor} 层 · HP ${Math.round(run.hpPct * 100)}% / MP ${Math.round(run.mpPct * 100)}% · 击杀 ${run.kills} 只`
-                : '状态：未开启新一轮挑战（开战全满血蓝）'
+                ? `当前：第 ${run.floor} 层 · HP ${Math.round(run.hpPct * 100)}% / MP ${Math.round(run.mpPct * 100)}% · 奇物 ${ownedRelics.length}`
+                : '修罗契约（开局前勾选，叠加难度与神话掉率）：'
             }</div>
+            ${!run?.active ? `<div class="pact-row">${pactHtml}</div>` : ''}
           </div>
-          <div class="qb-section-title">本轮已持有赐福（${ownedBlessings.length}/16）：</div>
+          ${synHtml}
+          ${relicHtml ? `<div class="qb-section-title">奇物（${ownedRelics.length}/8）：</div>${relicHtml}` : ''}
+          <div class="qb-section-title">赐福（${ownedBlessings.length}/16）：</div>
           <div class="rogue-owned-wrap">${blessingHtml}</div>
-          ${run?.active ? `<div style="margin-top:8px;"><button id="btn-rogue-abandon" class="btn-mini">放弃当前进度并重开</button></div>` : ''}
+          ${run?.active ? `<div style="margin-top:6px;"><button id="btn-rogue-abandon" class="btn-mini">放弃当前进度并重开</button></div>` : ''}
         `;
         footerAction = `<button id="btn-go-rogue" class="btn-primary">${
           run?.active
             ? run.pendingChoices.length > 0
               ? '✨ 选择本层赐福'
-              : `🌀 继续第 ${run.floor} 层`
-            : '🌀 开启星斗无尽秘境'
+              : run.roomPhase
+                ? '🚪 选择分支房间'
+                : `🌀 继续第 ${run.floor} 层`
+            : '🌀 开启秘境 2.0'
         }</button>`;
       } else if (this.towerTab === 'hell') {
         const rows = HELL_ROAD_STAGES.map((st) => {
@@ -1888,6 +2190,11 @@ export class UIManager {
       });
       this.overlayEl.querySelector('#btn-rogue-abandon')?.addEventListener('click', () => {
         this.engine.abandonRogueRun();
+      });
+      this.overlayEl.querySelectorAll('[data-toggle-pact]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.toggleRoguePact((btn as HTMLElement).dataset.togglePact as 'pact_swift' | 'pact_no_heal' | 'pact_double_shield' | 'pact_iron_foe');
+        });
       });
       this.overlayEl.querySelectorAll('[data-raid-id]').forEach((btn) => {
         btn.addEventListener('click', () => {

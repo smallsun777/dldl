@@ -11,6 +11,7 @@ import { chooseEnemySkill, getEnemySkillKit } from '../data/enemySkills';
 import { getHiddenWeaponById } from '../data/hiddenWeapons';
 import { getEquippedAffixBonuses } from '../data/equipment';
 import { getMartialSoulById, getSoulEvolutionDef } from '../data/martialSouls';
+import { getActiveRogueSynergies } from '../data/roguelike';
 import { createOwnedPet, getPetDefForBeast } from '../data/pets';
 import { getSoulBeastById } from '../data/soulBeasts';
 import { getSoulBoneById } from '../data/soulBones';
@@ -25,6 +26,8 @@ import {
   PlayerState,
   RingColor,
   RingIndex,
+  RoguePactId,
+  RogueRoomKind,
   SoulSkill,
   StatusEffect,
   VfxType,
@@ -152,6 +155,13 @@ export interface BattleState {
   raidEnraged?: boolean;
   rogueFloor?: number;
   rogueBlessings?: string[];
+  rogueRelics?: string[];
+  rogueUpgradedBlessings?: string[];
+  roguePacts?: RoguePactId[];
+  rogueRoomKind?: RogueRoomKind;
+  rogueExtraTurnRounds?: number[];
+  rogueFeatherRevived?: boolean;
+  anomalyId?: string;
   playerRevived?: boolean;
   encounterBonus?: { id: string; coins: number; itemId?: string; itemCount?: number };
   turnQueue: TurnOrderEntry[];
@@ -160,8 +170,52 @@ export interface BattleState {
   actedIdsThisRound: string[];
 }
 
+export function computeBattleAnimWaitMs(
+  battle: BattleState,
+  speedMult = 1,
+  minBaseMs = 460
+): number {
+  const safeSpd = Math.max(0.5, speedMult);
+  let maxVfxRem = 0;
+  for (const a of battle.vfxAnims) {
+    const rem = Math.max(0, a.duration - a.elapsed);
+    if (rem > maxVfxRem) maxVfxRem = rem;
+  }
+  const cutInRem = battle.cutIn
+    ? Math.max(0, battle.cutIn.duration - battle.cutIn.elapsed)
+    : 0;
+  const hitStopMs = Math.max(0, battle.hitStopTimer) * 1000;
+  const animMs = (Math.max(maxVfxRem, cutInRem) * 1000) / safeSpd;
+  const computed = Math.ceil(hitStopMs + animMs + 120);
+  return Math.max(Math.round(minBaseMs / safeSpd), computed);
+}
+
 function hasBlessing(battle: BattleState | null | undefined, id: string): boolean {
   return Boolean(battle?.rogueBlessings?.includes(id));
+}
+
+function blessingScale(battle: BattleState | null | undefined, id: string): number {
+  if (!hasBlessing(battle, id)) return 0;
+  return battle?.rogueUpgradedBlessings?.includes(id) ? 1.4 : 1.0;
+}
+
+function hasRelic(battle: BattleState | null | undefined, id: string): boolean {
+  return Boolean(battle?.rogueRelics?.includes(id));
+}
+
+function hasRogueSynergy(
+  battle: BattleState | null | undefined,
+  category: 'offense' | 'speed' | 'break' | 'survival'
+): boolean {
+  if (!battle?.rogueBlessings?.length) return false;
+  return getActiveRogueSynergies(battle.rogueBlessings).some((s) => s.category === category);
+}
+
+export function shouldGrantRogueSpeedExtraTurn(battle: BattleState): boolean {
+  if (!hasRogueSynergy(battle, 'speed')) return false;
+  if (battle.roundNumber % 3 !== 1) return false;
+  if (battle.rogueExtraTurnRounds?.includes(battle.roundNumber)) return false;
+  return true;
 }
 
 function getEvolutionEffect(player: PlayerState) {
@@ -176,13 +230,39 @@ export function getEffectivePlayerSpd(player: PlayerState, battle?: BattleState 
   if (battle) {
     const haste = hasStatus(battle.playerStatuses, 'haste');
     if (haste) mult += haste.value || 0.45;
-    if (hasBlessing(battle, 'bl_speed_surge')) mult += 0.35;
+    const speedB = blessingScale(battle, 'bl_speed_surge');
+    if (speedB > 0) mult += 0.35 * speedB;
+    if (hasRelic(battle, 'rel_time_hourglass')) mult += 0.22;
+    if (hasRogueSynergy(battle, 'speed')) mult += 0.2;
   }
   return Math.max(1, Math.round(player.baseSpd * mult));
 }
 
 function tryTriggerSoulRevive(player: PlayerState, battle: BattleState): boolean {
-  if (player.hp > 0 || battle.playerRevived) return false;
+  if (player.hp > 0) return false;
+  // Relics Phoenix Feather revive (1 time at 45% HP)
+  if (hasRelic(battle, 'rel_phoenix_feather') && !battle.rogueFeatherRevived) {
+    battle.rogueFeatherRevived = true;
+    const heal = Math.max(1, Math.round(player.maxHp * 0.45));
+    player.hp = heal;
+    battle.playerStatuses = battle.playerStatuses.filter((s) => s.type !== 'poison' && s.type !== 'burn');
+    battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.085);
+    battle.screenFlashTimer = 0.28;
+    battle.shakeTimer = Math.max(battle.shakeTimer, 0.3);
+    battle.cutIn = {
+      label: '🪶 秘境奇物 · 涅槃凤羽',
+      skillName: '浴火重生',
+      accentColor: '#fde047',
+      isResonanceBurst: true,
+      elapsed: 0,
+      duration: 0.95,
+    };
+    spawnVfxParticles(battle, 'fire', 84, 118);
+    addFloating(battle, `🪶凤羽复苏! +${heal}`, 52, 74, '#fde047');
+    pushLog(battle, `🪶【涅槃凤羽】绽放神光！净化异常并以 ${heal} 点生命浴火重生！`);
+    return true;
+  }
+  if (battle.playerRevived) return false;
   if (getEvolutionEffect(player) !== 'revive') return false;
   battle.playerRevived = true;
   const evo = getSoulEvolutionDef(getActiveMartialSoulId(player));
@@ -198,7 +278,7 @@ function tryTriggerSoulRevive(player: PlayerState, battle: BattleState): boolean
     accentColor: evo?.accentColor ?? '#fde047',
     isResonanceBurst: true,
     elapsed: 0,
-    duration: 1.15,
+    duration: 0.95,
   };
   spawnVfxParticles(battle, 'light', 84, 118);
   addFloating(battle, `✦血脉复苏! +${heal}`, 52, 74, evo?.accentColor ?? '#fde047');
@@ -634,7 +714,8 @@ export function applyRaidDamageToEnemy(
   const evoBreak = getEvolutionEffect(player) === 'shield_break' ? 0.28 : 0;
   const breakBonus =
     affix.breakDmg +
-    (hasBlessing(battle, 'bl_shield_breaker') ? 0.45 : 0) +
+    0.45 * blessingScale(battle, 'bl_shield_breaker') +
+    (hasRelic(battle, 'rel_breaker_seal') ? 0.4 : 0) +
     evoBreak;
 
   const curShield = target.shield ?? 0;
@@ -658,6 +739,13 @@ export function applyRaidDamageToEnemy(
       if (target.hp > 0) {
         upsertStatus(target.statuses, { type: 'bind', turns: 1, value: 0 });
         upsertStatus(target.statuses, { type: 'vulnerable', turns: 2, value: 0.4 });
+      }
+      if (hasRogueSynergy(battle, 'break')) {
+        player.mp = Math.min(player.maxMp, player.mp + 25);
+        for (const e of getAliveEnemies(battle)) {
+          upsertStatus(e.statuses, { type: 'vulnerable', turns: 2, value: 0.25 });
+        }
+        pushLog(battle, '🔨【破阵天威！】破盾共鸣恢复 25 MP 并使全体易伤 +25%！');
       }
       battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.09);
       battle.breakJustTriggered = true;
@@ -893,7 +981,12 @@ function tryBreakInterrupt(
   target.hp = Math.max(0, target.hp - staggerDmg);
   upsertStatus(target.statuses, { type: 'bind', turns: 1, value: 0 });
   upsertStatus(target.statuses, { type: 'vulnerable', turns: 2, value: 0.35 });
-  player.mp = Math.min(player.maxMp, player.mp + 12);
+  player.mp = Math.min(player.maxMp, player.mp + 12 + (hasRogueSynergy(battle, 'break') ? 25 : 0));
+  if (hasRogueSynergy(battle, 'break')) {
+    for (const e of getAliveEnemies(battle)) {
+      upsertStatus(e.statuses, { type: 'vulnerable', turns: 2, value: 0.25 });
+    }
+  }
   battle.soulResonance = Math.min(3, battle.soulResonance + 1);
   battle.hitStopTimer = Math.max(battle.hitStopTimer, 0.085);
   battle.breakJustTriggered = true;
@@ -1218,8 +1311,13 @@ function computeDamage(
 function getEffectivePlayerAtk(player: PlayerState, battle: BattleState): number {
   const possess = hasStatus(battle.playerStatuses, 'possess');
   const domainPct = battle.activeDomain?.def.atkPct ?? 0;
-  const edgePct = hasBlessing(battle, 'bl_atk_edge') ? 0.18 : 0;
-  return Math.round(player.baseAtk * (1 + (possess ? possess.value : 0) + domainPct) * (1 + edgePct));
+  const edgePct = 0.18 * blessingScale(battle, 'bl_atk_edge');
+  const synAtkPct = hasRogueSynergy(battle, 'offense') ? 0.25 : 0;
+  return Math.round(
+    player.baseAtk *
+      (1 + (possess ? possess.value : 0) + domainPct) *
+      (1 + edgePct + synAtkPct)
+  );
 }
 
 function getEffectivePlayerDef(player: PlayerState, battle: BattleState): number {
@@ -1234,7 +1332,8 @@ function getPlayerArmorPen(player: PlayerState, battle: BattleState, extraArmorP
   const pen =
     domainDebuff +
     extraArmorPen +
-    (hasBlessing(battle, 'bl_armor_pen') ? 0.2 : 0) +
+    0.2 * blessingScale(battle, 'bl_armor_pen') +
+    (hasRelic(battle, 'rel_breaker_seal') ? 0.14 : 0) +
     (affix.setBreaker3 ? 0.12 : 0);
   return Math.min(0.85, pen);
 }
@@ -1250,7 +1349,7 @@ function getEffectivePlayerCrit(player: PlayerState, battle: BattleState, bonus 
   return (
     player.critRate +
     (battle.activeDomain?.def.critBonus ?? 0) +
-    (hasBlessing(battle, 'bl_crit_eye') ? 0.14 : 0) +
+    0.14 * blessingScale(battle, 'bl_crit_eye') +
     bonus
   );
 }
@@ -1258,7 +1357,8 @@ function getEffectivePlayerCrit(player: PlayerState, battle: BattleState, bonus 
 function getEffectiveCritMult(player: PlayerState, battle: BattleState): number {
   return (
     1.38 +
-    (hasBlessing(battle, 'bl_crit_eye') ? 0.22 : 0) +
+    0.22 * blessingScale(battle, 'bl_crit_eye') +
+    (hasRelic(battle, 'rel_blood_chalice') ? 0.18 : 0) +
     (getEvolutionEffect(player) === 'crit_burst' ? 0.25 : 0)
   );
 }
@@ -1268,7 +1368,8 @@ function getDotSynergyMult(player: PlayerState, battle: BattleState): number {
   return (
     1 +
     affix.dotDmg +
-    (hasBlessing(battle, 'bl_status_amp') ? 0.4 : 0) +
+    0.4 * blessingScale(battle, 'bl_status_amp') +
+    (hasRelic(battle, 'rel_venom_fang') ? 0.35 : 0) +
     (getEvolutionEffect(player) === 'status_amp' ? 0.3 : 0)
   );
 }
@@ -1280,24 +1381,36 @@ function getPlayerSituationMult(
   opts?: { isComboOrBone?: boolean; isFusion?: boolean }
 ): number {
   let mult = 1;
-  if (hasBlessing(battle, 'bl_exec_blade') && target.hp / Math.max(1, target.maxHp) <= 0.4) {
-    mult *= 1.35;
+  const execB = blessingScale(battle, 'bl_exec_blade');
+  if (execB > 0 && target.hp / Math.max(1, target.maxHp) <= 0.4) {
+    mult *= 1 + 0.35 * execB;
   }
-  if (opts?.isComboOrBone && hasBlessing(battle, 'bl_combo_rhythm')) {
-    mult *= 1.26;
+  const comboB = blessingScale(battle, 'bl_combo_rhythm');
+  if (opts?.isComboOrBone && comboB > 0) {
+    mult *= 1 + 0.26 * comboB;
   }
-  if (opts?.isFusion && hasBlessing(battle, 'bl_resonance_fast')) {
-    mult *= 1.2;
+  const resB = blessingScale(battle, 'bl_resonance_fast');
+  if (opts?.isFusion && (resB > 0 || hasRelic(battle, 'rel_resonance_bell'))) {
+    mult *= 1 + 0.2 * resB + (hasRelic(battle, 'rel_resonance_bell') ? 0.22 : 0);
   }
   const affix = getEquippedAffixBonuses(player);
-  if (affix.setSwift3 && getEffectivePlayerSpd(player, battle) > target.spd) {
+  const faster = getEffectivePlayerSpd(player, battle) > target.spd;
+  if (affix.setSwift3 && faster) {
     mult *= 1.15;
   }
+  if (hasRelic(battle, 'rel_time_hourglass') && faster) {
+    mult *= 1.18;
+  }
+  const breakB = blessingScale(battle, 'bl_shield_breaker');
   if (
     isEnemyUnitTelegraphing(target) &&
-    (hasBlessing(battle, 'bl_shield_breaker') || getEvolutionEffect(player) === 'shield_break')
+    (breakB > 0 || hasRelic(battle, 'rel_breaker_seal') || getEvolutionEffect(player) === 'shield_break')
   ) {
-    mult *= 1 + (hasBlessing(battle, 'bl_shield_breaker') ? 0.45 : 0) + (getEvolutionEffect(player) === 'shield_break' ? 0.28 : 0);
+    mult *=
+      1 +
+      0.45 * breakB +
+      (hasRelic(battle, 'rel_breaker_seal') ? 0.4 : 0) +
+      (getEvolutionEffect(player) === 'shield_break' ? 0.28 : 0);
   }
   return mult;
 }
@@ -1306,7 +1419,8 @@ function getEffectiveLifesteal(player: PlayerState, battle: BattleState): number
   const raw =
     getEquippedBoneTotals(player).lifesteal +
     (battle.activeDomain?.def.lifesteal ?? 0) +
-    (hasBlessing(battle, 'bl_vampiric') ? 0.1 : 0);
+    0.1 * blessingScale(battle, 'bl_vampiric') +
+    (hasRelic(battle, 'rel_blood_chalice') ? 0.1 : 0);
   if (battle.raidDungeonId && raw > 0) {
     return raw * (hasBlessing(battle, 'bl_vampiric') ? 0.75 : 0.5);
   }
@@ -1760,13 +1874,13 @@ export function performPlayerSkill(
       soulId: activeSoulId,
       ringColor: possessRingColor,
       elapsed: 0,
-      duration: hasTrueBody ? 1.15 : 0.88,
+      duration: hasTrueBody ? 0.92 : 0.72,
     });
     if (hasTrueBody) {
       battle.screenFlashTimer = 0.22;
       battle.activeRingFlash = getActiveRings(player)[6]?.color ?? 'black';
       battle.activeRingIndex = 7;
-      battle.activeRingTimer = 1.1;
+      battle.activeRingTimer = 0.92;
     }
     battle.cutIn = {
       label: hasTrueBody ? '★ 第七魂技 · 武魂真身降临' : '武魂附体展开',
@@ -1779,7 +1893,7 @@ export function performPlayerSkill(
       ringIndex: hasTrueBody ? 7 : undefined,
       isResonanceBurst: hasTrueBody,
       elapsed: 0,
-      duration: hasTrueBody ? 1.1 : 0.85,
+      duration: hasTrueBody ? 0.9 : 0.72,
     };
     addFloating(
       battle,
@@ -1828,7 +1942,7 @@ export function performPlayerSkill(
       ringIndex: entry.ringIndex,
       isResonanceBurst: true,
       elapsed: 0,
-      duration: 1.2,
+      duration: 0.95,
     };
   } else if (isRing && evalRes) {
     battle.cutIn = {
@@ -1838,7 +1952,7 @@ export function performPlayerSkill(
       ringIndex: entry.ringIndex,
       isResonanceBurst: false,
       elapsed: 0,
-      duration: 0.95,
+      duration: 0.74,
     };
   } else if (entry.kind === 'innate') {
     battle.soulResonance = Math.min(3, battle.soulResonance + 1);
@@ -1848,7 +1962,7 @@ export function performPlayerSkill(
       accentColor: VFX_COLOR_MAP[skill.vfxType] ?? '#38bdf8',
       isResonanceBurst: false,
       elapsed: 0,
-      duration: 0.8,
+      duration: 0.68,
     };
   } else if (entry.kind === 'bone') {
     battle.soulResonance = Math.min(3, battle.soulResonance + 1);
@@ -1858,7 +1972,7 @@ export function performPlayerSkill(
       accentColor: '#34d399',
       isResonanceBurst: false,
       elapsed: 0,
-      duration: 0.92,
+      duration: 0.74,
     };
   } else if (entry.kind === 'god') {
     battle.soulResonance = Math.min(3, battle.soulResonance + 2);
@@ -1871,7 +1985,7 @@ export function performPlayerSkill(
       ringIndex: 10,
       isResonanceBurst: true,
       elapsed: 0,
-      duration: 1.3,
+      duration: 1.05,
     };
   }
 
@@ -1888,7 +2002,7 @@ export function performPlayerSkill(
     ringColor: entry.ringColor,
     hitCount: skill.hitCount,
     elapsed: 0,
-    duration: isResonanceBurst ? 1.25 : 0.96,
+    duration: isResonanceBurst ? 0.96 : 0.72,
   });
   if (isResonanceBurst) {
     battle.vfxAnims.push({
@@ -1900,7 +2014,7 @@ export function performPlayerSkill(
       soulId: activeSoulId,
       ringColor: entry.ringColor,
       elapsed: 0,
-      duration: 1.15,
+      duration: 0.9,
     });
   }
 
@@ -2161,6 +2275,10 @@ export function performPlayerItem(
   battle: BattleState,
   itemId: 'hp_potion' | 'mp_potion' | 'cleanse_pill' | 'haste_pill' | 'resonance_pill'
 ): boolean {
+  if (itemId === 'hp_potion' && battle.roguePacts?.includes('pact_no_heal')) {
+    pushLog(battle, '🚫【禁药契约】生效中，本轮星斗秘境无法使用金疮药！');
+    return false;
+  }
   if ((player.items[itemId] ?? 0) <= 0) {
     pushLog(battle, '该丹药数量不足！');
     return false;
@@ -2357,7 +2475,7 @@ export function performDomainExpansion(
     accentColor: def.accentColor,
     isResonanceBurst: true,
     elapsed: 0,
-    duration: 1.25,
+    duration: 0.95,
   };
   battle.vfxAnims.push({
     vfxType: 'light',
@@ -2366,7 +2484,7 @@ export function performDomainExpansion(
     isBurst: true,
     soulId: getActiveMartialSoulId(player),
     elapsed: 0,
-    duration: 1.2,
+    duration: 0.92,
   });
   spawnVfxParticles(battle, 'light', 156, 118);
 
@@ -2643,7 +2761,7 @@ export function performFusionSkill(
     primaryPortrait: toPortrait(partnerIds[0]),
     secondaryPortrait: partnerIds[1] ? toPortrait(partnerIds[1]) : undefined,
     elapsed: 0,
-    duration: 1.45,
+    duration: 1.1,
   };
 
   const fusionIsAoe = getAliveEnemies(battle).length > 1;
@@ -2656,7 +2774,7 @@ export function performFusionSkill(
     isAoe: fusionIsAoe,
     soulId: fusionSoulId,
     elapsed: 0,
-    duration: 1.25,
+    duration: 1.02,
   });
   battle.vfxAnims.push({
     vfxType: def.vfxSecondary,
@@ -2666,7 +2784,7 @@ export function performFusionSkill(
     isAoe: fusionIsAoe,
     soulId: fusionSoulId,
     elapsed: 0,
-    duration: 1.3,
+    duration: 1.06,
   });
   spawnVfxParticles(battle, def.vfxPrimary, 236, 108);
   spawnVfxParticles(battle, 'light', 236, 108);
@@ -3099,7 +3217,10 @@ export function performSingleEnemyTurn(
     const { dmg, isCrit } = computeDamage(effEnemyAtk, effPDef, mult * packScale, actor.crit);
     let remainingDmg = dmg;
     if (hasBlessing(battle, 'bl_iron_will')) {
-      remainingDmg = Math.max(1, Math.round(remainingDmg * 0.84));
+      remainingDmg = Math.max(1, Math.round(remainingDmg * (1 - 0.16 * blessingScale(battle, 'bl_iron_will'))));
+    }
+    if (hasRelic(battle, 'rel_mirror_aegis')) {
+      remainingDmg = Math.max(1, Math.round(remainingDmg * 0.9));
     }
     const isPerfectBlock = Boolean(guard && useHeavy);
     if (guard) {
@@ -3287,14 +3408,20 @@ export function endBattleRound(player: PlayerState, battle: BattleState): void {
   const regen =
     bones.mpRegen +
     activePartyMpRegen +
-    (hasBlessing(battle, 'bl_mp_flow') ? 14 : 0) +
+    Math.round(14 * blessingScale(battle, 'bl_mp_flow')) +
+    (hasRelic(battle, 'rel_soul_core') ? 15 : 0) +
     (evoRegen ? 6 : 0);
   if (regen > 0) {
     player.mp = Math.min(player.maxMp, player.mp + regen);
   }
   let hpRegen = 0;
   if (hasBlessing(battle, 'bl_regen_spring')) {
-    hpRegen += Math.round(player.maxHp * 0.06);
+    hpRegen += Math.round(player.maxHp * 0.06 * blessingScale(battle, 'bl_regen_spring'));
+  }
+  if (hasRogueSynergy(battle, 'survival')) {
+    hpRegen += Math.round(player.maxHp * 0.08);
+    const sVal = Math.round(player.maxHp * 0.15);
+    upsertStatus(battle.playerStatuses, { type: 'shield', turns: 2, value: sVal });
   }
   if (evoRegen) {
     hpRegen += Math.round(player.maxHp * 0.05);
@@ -3304,7 +3431,7 @@ export function endBattleRound(player: PlayerState, battle: BattleState): void {
     addFloating(battle, `+${hpRegen}HP`, 48, 86, '#4ade80');
   }
   if (hasBlessing(battle, 'bl_resonance_fast')) {
-    addFusionEnergy(battle, 8);
+    addFusionEnergy(battle, Math.round(8 * blessingScale(battle, 'bl_resonance_fast')));
   }
   battle.roundNumber += 1;
 }

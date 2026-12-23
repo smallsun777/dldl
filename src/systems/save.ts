@@ -128,7 +128,16 @@ export function createInitialPlayer(
       hpPct: 1,
       mpPct: 1,
       kills: 0,
+      relics: [],
+      upgradedBlessings: [],
+      pacts: [],
+      pendingRooms: [],
     },
+    craftEssence: 0,
+    dispatches: [],
+    activeAnomaly: null,
+    anomalyCounter: 0,
+    anomaliesCleared: 0,
   };
 }
 
@@ -261,6 +270,16 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
               ? Math.max(0, Math.min(1, parsed.rogueRun.mpPct))
               : 1,
           kills: typeof parsed.rogueRun.kills === 'number' ? parsed.rogueRun.kills : 0,
+          relics: Array.isArray(parsed.rogueRun.relics) ? [...parsed.rogueRun.relics] : [],
+          upgradedBlessings: Array.isArray(parsed.rogueRun.upgradedBlessings)
+            ? [...parsed.rogueRun.upgradedBlessings]
+            : [],
+          pacts: Array.isArray(parsed.rogueRun.pacts) ? [...parsed.rogueRun.pacts] : [],
+          pendingRooms: Array.isArray(parsed.rogueRun.pendingRooms)
+            ? [...parsed.rogueRun.pendingRooms]
+            : [],
+          currentRoom: parsed.rogueRun.currentRoom,
+          roomPhase: parsed.rogueRun.roomPhase,
         }
       : {
           active: false,
@@ -271,7 +290,17 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
           hpPct: 1,
           mpPct: 1,
           kills: 0,
+          relics: [],
+          upgradedBlessings: [],
+          pacts: [],
+          pendingRooms: [],
         },
+    craftEssence: typeof parsed.craftEssence === 'number' ? parsed.craftEssence : 0,
+    dispatches: Array.isArray(parsed.dispatches) ? [...parsed.dispatches] : [],
+    activeAnomaly: parsed.activeAnomaly ?? null,
+    anomalyCounter: typeof parsed.anomalyCounter === 'number' ? parsed.anomalyCounter : 0,
+    anomaliesCleared:
+      typeof parsed.anomaliesCleared === 'number' ? parsed.anomaliesCleared : 0,
   };
   syncUnlockedCompanions(merged);
   syncUnlockedDomains(merged);

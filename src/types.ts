@@ -182,6 +182,14 @@ export interface OwnedGear {
   setId?: GearSetId;
 }
 
+export type RogueRoomKind = 'combat' | 'elite' | 'camp' | 'altar' | 'boss';
+
+export type RoguePactId =
+  | 'pact_swift'
+  | 'pact_no_heal'
+  | 'pact_double_shield'
+  | 'pact_iron_foe';
+
 export interface RogueRunState {
   active: boolean;
   floor: number;
@@ -191,6 +199,32 @@ export interface RogueRunState {
   hpPct: number;
   mpPct: number;
   kills: number;
+  relics?: string[];
+  upgradedBlessings?: string[];
+  pacts?: RoguePactId[];
+  pendingRooms?: RogueRoomKind[];
+  currentRoom?: RogueRoomKind;
+  roomPhase?: 'choose_room' | 'camp' | 'altar';
+}
+
+export interface ActiveDispatchState {
+  routeId: string;
+  unitKind: 'companion' | 'pet';
+  unitId: string;
+  unitName: string;
+  progress: number;
+  required: number;
+}
+
+export interface ActiveWorldAnomaly {
+  id: string;
+  mapId: MapId;
+  title: string;
+  beastId: string;
+  level: number;
+  years: number;
+  rewardEssence: number;
+  rewardCoins: number;
 }
 
 export interface AllocatedStats {
@@ -218,7 +252,8 @@ export type GameMode =
   | 'battle_prep'
   | 'saves'
   | 'encounter'
-  | 'rogue_pick';
+  | 'rogue_pick'
+  | 'rogue_room';
 
 export type GodhoodPath = 'sea_god' | 'asura_god';
 
@@ -527,6 +562,11 @@ export interface PlayerState {
   raidBestHpPct?: Record<string, number>;
   soulEvolved?: boolean;
   rogueRun?: RogueRunState;
+  craftEssence?: number;
+  dispatches?: ActiveDispatchState[];
+  activeAnomaly?: ActiveWorldAnomaly | null;
+  anomalyCounter?: number;
+  anomaliesCleared?: number;
 }
 
 export interface HiddenWeaponDef {

@@ -1,4 +1,4 @@
-import { Rarity } from '../types';
+import { Rarity, RoguePactId, RogueRoomKind } from '../types';
 
 export type RogueBlessingCategory = 'offense' | 'speed' | 'break' | 'survival';
 
@@ -215,10 +215,13 @@ export interface RogueFloorUnitSpec {
 export interface RogueFloorEncounter {
   floor: number;
   isBossFloor: boolean;
+  isEliteRoom?: boolean;
+  roomKind?: RogueRoomKind;
   label: string;
   bgKey: 'bg_forest' | 'bg_stardou' | 'bg_icefire' | 'bg_tower' | 'bg_seagod';
   lead: RogueFloorUnitSpec;
   escorts: RogueFloorUnitSpec[];
+  spdMult?: number;
   shieldPct?: number;
   shieldEveryTurns?: number;
   shieldReflectPct?: number;
@@ -232,6 +235,244 @@ export interface RogueFloorEncounter {
   rewardExp: number;
   dropsGear: boolean;
   dropsCrystal: boolean;
+  dropsRelic?: boolean;
+}
+
+export interface RogueRelicDef {
+  id: string;
+  name: string;
+  icon: string;
+  rarity: Rarity;
+  accentColor: string;
+  shortDesc: string;
+  description: string;
+}
+
+export const ROGUE_RELICS: RogueRelicDef[] = [
+  {
+    id: 'rel_soul_core',
+    name: '星斗魂核',
+    icon: '💎',
+    rarity: '稀有',
+    accentColor: '#38bdf8',
+    shortDesc: '开战共鸣 +2，魂力上限感 +15MP/回',
+    description: '每层秘境开战立刻获得 +2 武魂共鸣，且每回合额外回复 15 魂力。',
+  },
+  {
+    id: 'rel_time_hourglass',
+    name: '流光沙漏',
+    icon: '⏳',
+    rarity: '顶级',
+    accentColor: '#facc15',
+    shortDesc: '速度 +22%，先手伤害 +18%',
+    description: '战斗中速度额外提升 22%，且速度高于目标时最终伤害 +18%。',
+  },
+  {
+    id: 'rel_blood_chalice',
+    name: '赤血圣杯',
+    icon: '🍷',
+    rarity: '顶级',
+    accentColor: '#f43f5e',
+    shortDesc: '吸血 +10%，暴伤 +18%',
+    description: '攻击回复 10% 生命值，暴击伤害系数额外 +18%。',
+  },
+  {
+    id: 'rel_mirror_aegis',
+    name: '玄龟镜盾',
+    icon: '🪞',
+    rarity: '稀有',
+    accentColor: '#2dd4bf',
+    shortDesc: '开战获 35% 护盾，受伤 -10%',
+    description: '每层秘境开战自动展开 35% 最大生命护盾，且全程受伤降低 10%。',
+  },
+  {
+    id: 'rel_venom_fang',
+    name: '万毒蛇牙',
+    icon: '🐍',
+    rarity: '稀有',
+    accentColor: '#4ade80',
+    shortDesc: '毒灼与联动伤害 +35%',
+    description: '中毒、灼烧与元素联动爆发（引爆/蚀骨/破防）威力提升 35%。',
+  },
+  {
+    id: 'rel_breaker_seal',
+    name: '破天古印',
+    icon: '🔱',
+    rarity: '顶级',
+    accentColor: '#fb923c',
+    shortDesc: '破盾/破招 +40%，无视 14% 防',
+    description: '击打护盾或蓄力敌方伤害额外 +40%，所有攻击额外无视 14% 防御。',
+  },
+  {
+    id: 'rel_resonance_bell',
+    name: '聚灵古钟',
+    icon: '🔔',
+    rarity: '稀有',
+    accentColor: '#c084fc',
+    shortDesc: '开战融合能量 +40，融合伤害 +22%',
+    description: '有小队同行时开战融合能量 +40，且武魂融合技伤害提升 22%。',
+  },
+  {
+    id: 'rel_phoenix_feather',
+    name: '涅槃凤羽',
+    icon: '🪶',
+    rarity: '神话',
+    accentColor: '#fde047',
+    shortDesc: '致命受击时以 45% 血复活 1 次',
+    description: '每场秘境战斗限 1 次，致命受击时浴火重生至 45% 生命并净化异常！',
+  },
+];
+
+export function getRogueRelicById(id: string): RogueRelicDef | undefined {
+  return ROGUE_RELICS.find((r) => r.id === id);
+}
+
+export function rollRogueRelic(
+  ownedRelics: string[],
+  rng: () => number = Math.random
+): RogueRelicDef {
+  const pool = ROGUE_RELICS.filter((r) => !ownedRelics.includes(r.id));
+  const src = pool.length > 0 ? pool : ROGUE_RELICS;
+  return src[Math.floor(rng() * src.length)] ?? ROGUE_RELICS[0];
+}
+
+export interface RogueSynergyDef {
+  category: RogueBlessingCategory;
+  name: string;
+  threshold: number;
+  accentColor: string;
+  icon: string;
+  shortDesc: string;
+}
+
+export const ROGUE_SYNERGIES: RogueSynergyDef[] = [
+  {
+    category: 'offense',
+    name: '杀戮共鸣',
+    threshold: 3,
+    accentColor: '#ef4444',
+    icon: '⚔️',
+    shortDesc: '伤害 +25% · 暴击额外无视 25% 防御',
+  },
+  {
+    category: 'speed',
+    name: '风神连动',
+    threshold: 3,
+    accentColor: '#38bdf8',
+    icon: '💨',
+    shortDesc: '速度 +20% · 第 1/4/7... 回合行动后额外再动 1 次',
+  },
+  {
+    category: 'break',
+    name: '破阵天威',
+    threshold: 3,
+    accentColor: '#fbbf24',
+    icon: '🔨',
+    shortDesc: '破盾/破招立刻 +25MP 并对全体施加 25% 易伤',
+  },
+  {
+    category: 'survival',
+    name: '不灭圣体',
+    threshold: 3,
+    accentColor: '#4ade80',
+    icon: '🌿',
+    shortDesc: '每回合结束回血 8% 并展开 15% 护盾',
+  },
+];
+
+export function getActiveRogueSynergies(blessingIds: string[]): RogueSynergyDef[] {
+  const counts: Record<RogueBlessingCategory, number> = {
+    offense: 0,
+    speed: 0,
+    break: 0,
+    survival: 0,
+  };
+  for (const id of blessingIds) {
+    const def = getRogueBlessingById(id);
+    if (def) counts[def.category] += 1;
+  }
+  return ROGUE_SYNERGIES.filter((s) => counts[s.category] >= s.threshold);
+}
+
+export interface RoguePactDef {
+  id: RoguePactId;
+  name: string;
+  icon: string;
+  accentColor: string;
+  shortDesc: string;
+  rewardBonusPct: number;
+  mythicBonusPct: number;
+}
+
+export const ROGUE_PACTS: RoguePactDef[] = [
+  {
+    id: 'pact_swift',
+    name: '疾风契约',
+    icon: '🌪️',
+    accentColor: '#38bdf8',
+    shortDesc: '敌方速度 +30%',
+    rewardBonusPct: 0.2,
+    mythicBonusPct: 0.08,
+  },
+  {
+    id: 'pact_no_heal',
+    name: '禁药契约',
+    icon: '🚫',
+    accentColor: '#f43f5e',
+    shortDesc: '秘境内禁用金疮药',
+    rewardBonusPct: 0.28,
+    mythicBonusPct: 0.12,
+  },
+  {
+    id: 'pact_double_shield',
+    name: '铁壁契约',
+    icon: '🛡️',
+    accentColor: '#fbbf24',
+    shortDesc: '敌方护盾翻倍，普通层也带盾',
+    rewardBonusPct: 0.25,
+    mythicBonusPct: 0.1,
+  },
+  {
+    id: 'pact_iron_foe',
+    name: '修罗契约',
+    icon: '☠️',
+    accentColor: '#c084fc',
+    shortDesc: '敌方 HP+30% · 攻击+18%',
+    rewardBonusPct: 0.35,
+    mythicBonusPct: 0.15,
+  },
+];
+
+export function getRoguePactDef(id: RoguePactId): RoguePactDef | undefined {
+  return ROGUE_PACTS.find((p) => p.id === id);
+}
+
+export function getPactRewardMult(pacts: RoguePactId[] = []): number {
+  return (
+    1 +
+    pacts.reduce((sum, id) => sum + (getRoguePactDef(id)?.rewardBonusPct ?? 0), 0)
+  );
+}
+
+export function getPactMythicBonus(pacts: RoguePactId[] = []): number {
+  return pacts.reduce((sum, id) => sum + (getRoguePactDef(id)?.mythicBonusPct ?? 0), 0);
+}
+
+export function rollNextRogueRooms(
+  nextFloor: number,
+  rng: () => number = Math.random
+): RogueRoomKind[] {
+  if (nextFloor % 3 === 0) return ['boss'];
+  const fightRooms: RogueRoomKind[] = ['combat', 'elite'];
+  const utilRooms: RogueRoomKind[] = ['camp', 'altar'];
+  const picked: RogueRoomKind[] = [];
+  picked.push(fightRooms[Math.floor(rng() * fightRooms.length)]);
+  picked.push(utilRooms[Math.floor(rng() * utilRooms.length)]);
+  const rest = (['combat', 'elite', 'camp', 'altar'] as RogueRoomKind[]).filter(
+    (r) => !picked.includes(r)
+  );
+  picked.push(rest[Math.floor(rng() * rest.length)]);
+  return picked;
 }
 
 const NORMAL_POOL = [
@@ -257,10 +498,18 @@ const BOSS_POOL: Array<{ id: string; telegraph: string; dot?: 'poison' | 'burn' 
 export function buildRogueFloorEncounter(
   playerLevel: number,
   floor: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  roomKind?: RogueRoomKind,
+  pacts: RoguePactId[] = []
 ): RogueFloorEncounter {
   const safeFloor = Math.max(1, floor);
-  const isBossFloor = safeFloor % 3 === 0;
+  const isBossFloor = roomKind === 'boss' || safeFloor % 3 === 0;
+  const isEliteRoom = !isBossFloor && roomKind === 'elite';
+  const ironHp = pacts.includes('pact_iron_foe') ? 1.3 : 1.0;
+  const ironAtk = pacts.includes('pact_iron_foe') ? 1.18 : 1.0;
+  const swiftSpd = pacts.includes('pact_swift') ? 1.3 : 1.0;
+  const doubleShield = pacts.includes('pact_double_shield');
+  const rewardMult = getPactRewardMult(pacts);
   const baseLv = Math.max(12, Math.min(110, Math.round(playerLevel + (safeFloor - 1) * 2.2)));
   const scale = 1 + (safeFloor - 1) * 0.14;
   const bgs: RogueFloorEncounter['bgKey'][] = [
@@ -278,14 +527,15 @@ export function buildRogueFloorEncounter(
     return {
       floor: safeFloor,
       isBossFloor: true,
+      roomKind: 'boss',
       label: `星斗秘境 · 第 ${safeFloor} 层（首领）`,
       bgKey,
       lead: {
         beastId: boss.id,
         level: baseLv + 2,
         years: Math.min(1000000, 12000 + safeFloor * 14000),
-        hpMult: 1.75 * scale,
-        atkMult: 1.25 * (1 + (safeFloor - 1) * 0.08),
+        hpMult: 1.75 * scale * ironHp,
+        atkMult: 1.25 * (1 + (safeFloor - 1) * 0.08) * ironAtk,
         defMult: 1.18 * (1 + (safeFloor - 1) * 0.05),
         telegraphName: boss.telegraph,
       },
@@ -296,22 +546,24 @@ export function buildRogueFloorEncounter(
                 beastId: escortId,
                 level: Math.max(10, baseLv - 2),
                 years: 5000 + safeFloor * 3000,
-                hpMult: 0.9 * (1 + (safeFloor - 1) * 0.06),
-                atkMult: 0.95 * (1 + (safeFloor - 1) * 0.04),
+                hpMult: 0.9 * (1 + (safeFloor - 1) * 0.06) * ironHp,
+                atkMult: 0.95 * (1 + (safeFloor - 1) * 0.04) * ironAtk,
                 defMult: 1.0,
               },
             ]
           : [],
-      shieldPct: 0.18,
+      spdMult: swiftSpd,
+      shieldPct: doubleShield ? 0.36 : 0.18,
       shieldEveryTurns: 4,
       shieldReflectPct: safeFloor >= 9 ? 0.12 : undefined,
       inflictPlayerDot: boss.dot
         ? { type: boss.dot, pct: 0.05, turns: 2, everyTurns: 2 }
         : undefined,
-      rewardCoins: Math.round(220 + safeFloor * 85),
-      rewardExp: Math.round(300 + safeFloor * 120),
+      rewardCoins: Math.round((220 + safeFloor * 85) * rewardMult),
+      rewardExp: Math.round((300 + safeFloor * 120) * rewardMult),
       dropsGear: true,
       dropsCrystal: true,
+      dropsRelic: true,
     };
   }
 
@@ -320,29 +572,37 @@ export function buildRogueFloorEncounter(
   return {
     floor: safeFloor,
     isBossFloor: false,
-    label: `星斗秘境 · 第 ${safeFloor} 层`,
+    isEliteRoom,
+    roomKind: isEliteRoom ? 'elite' : 'combat',
+    label: isEliteRoom
+      ? `星斗秘境 · 第 ${safeFloor} 层（精英奇物房）`
+      : `星斗秘境 · 第 ${safeFloor} 层`,
     bgKey,
     lead: {
       beastId: pick1,
-      level: baseLv,
-      years: Math.min(150000, 800 + safeFloor * 3500),
-      hpMult: 1.05 * scale,
-      atkMult: 1.0 * (1 + (safeFloor - 1) * 0.06),
-      defMult: 1.0 * (1 + (safeFloor - 1) * 0.04),
+      level: isEliteRoom ? baseLv + 2 : baseLv,
+      years: Math.min(180000, (isEliteRoom ? 4500 : 800) + safeFloor * 3500),
+      hpMult: (isEliteRoom ? 1.48 : 1.05) * scale * ironHp,
+      atkMult: (isEliteRoom ? 1.2 : 1.0) * (1 + (safeFloor - 1) * 0.06) * ironAtk,
+      defMult: (isEliteRoom ? 1.15 : 1.0) * (1 + (safeFloor - 1) * 0.04),
+      telegraphName: isEliteRoom ? '精英狂暴强袭' : undefined,
     },
     escorts: [
       {
         beastId: pick2,
-        level: Math.max(8, baseLv - 1),
+        level: Math.max(8, baseLv - (isEliteRoom ? 0 : 1)),
         years: Math.min(120000, 600 + safeFloor * 2800),
-        hpMult: 0.85 * scale,
-        atkMult: 0.9 * (1 + (safeFloor - 1) * 0.05),
+        hpMult: (isEliteRoom ? 1.0 : 0.85) * scale * ironHp,
+        atkMult: (isEliteRoom ? 1.05 : 0.9) * (1 + (safeFloor - 1) * 0.05) * ironAtk,
         defMult: 0.95 * (1 + (safeFloor - 1) * 0.04),
       },
     ],
-    rewardCoins: Math.round(110 + safeFloor * 45),
-    rewardExp: Math.round(160 + safeFloor * 65),
-    dropsGear: false,
+    spdMult: swiftSpd,
+    shieldPct: doubleShield ? (isEliteRoom ? 0.28 : 0.16) : isEliteRoom ? 0.14 : undefined,
+    rewardCoins: Math.round(((isEliteRoom ? 185 : 110) + safeFloor * (isEliteRoom ? 65 : 45)) * rewardMult),
+    rewardExp: Math.round(((isEliteRoom ? 250 : 160) + safeFloor * (isEliteRoom ? 95 : 65)) * rewardMult),
+    dropsGear: isEliteRoom,
     dropsCrystal: false,
+    dropsRelic: isEliteRoom,
   };
 }

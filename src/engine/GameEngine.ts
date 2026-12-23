@@ -18,16 +18,30 @@ import {
   isGodTrialUnlocked,
   isHellRoadUnlocked,
 } from '../data/endgame';
+import { rollWorldAnomaly } from '../data/anomalies';
+import {
+  advanceDispatches,
+  claimDispatchReward,
+  startDispatch,
+} from '../data/dispatch';
 import {
   attemptEnhanceGear,
+  craftTargetedSetGear,
   createOwnedGear,
   getGearDefById,
+  reforgeGearAffixes,
   rollLootGear,
+  salvageGearItem,
+  salvageSpareNonSetGear,
 } from '../data/equipment';
 import {
   buildRogueFloorEncounter,
+  getPactMythicBonus,
+  getPactRewardMult,
   getRogueBlessingById,
   rollBlessingChoices,
+  rollNextRogueRooms,
+  rollRogueRelic,
 } from '../data/roguelike';
 import {
   craftHiddenWeapon,
@@ -83,6 +97,7 @@ import {
   canUseFusionSkill,
   chooseAutoBattleAction,
   clearPlayerGuard,
+  computeBattleAnimWaitMs,
   createBattleBeast,
   createBattleState,
   cycleBattleTarget,
@@ -103,6 +118,7 @@ import {
   performPlayerSkill,
   performSingleEnemyTurn,
   selectBattleTarget,
+  shouldGrantRogueSpeedExtraTurn,
   summonPartyIntoBattle,
 } from '../systems/battle';
 import { findPath, GridPoint } from '../systems/pathfinding';
@@ -155,12 +171,16 @@ import {
   Direction,
   GameMapDef,
   GameMode,
+  GearSetId,
+  GearSlot,
   GodhoodPath,
   MapId,
   NpcDef,
   PendingRingDrop,
   PlayerState,
   RoamingBeast,
+  RoguePactId,
+  RogueRoomKind,
   StatusEffect,
 } from '../types';
 
@@ -550,7 +570,8 @@ export class GameEngine {
       this.mode === 'tower' ||
       this.mode === 'party' ||
       this.mode === 'encounter' ||
-      this.mode === 'rogue_pick'
+      this.mode === 'rogue_pick' ||
+      this.mode === 'rogue_room'
     ) {
       this.dialogue = null;
       this.activeEncounter = null;
@@ -1144,6 +1165,146 @@ export class GameEngine {
     this.onUiUpdate();
   }
 
+  public salvageGearAction(uid: string): void {
+    const res = salvageGearItem(this.player, uid);
+    if (!res.ok) {
+      sfx.playFail();
+      this.showBanner(res.message);
+      this.onUiUpdate();
+      return;
+    }
+    sfx.playUiClick();
+    this.showBanner(res.message);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public salvageSpareGearAction(): void {
+    const res = salvageSpareNonSetGear(this.player);
+    if (!res.ok) {
+      sfx.playFail();
+      this.showBanner(res.message);
+      this.onUiUpdate();
+      return;
+    }
+    sfx.playRingAbsorb();
+    this.showBanner(res.message);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public reforgeGearAction(uid: string, lockedAffixIndex: number | null): void {
+    const res = reforgeGearAffixes(this.player, uid, lockedAffixIndex);
+    if (!res.ok) {
+      sfx.playFail();
+      this.showBanner(res.message);
+      this.onUiUpdate();
+      return;
+    }
+    recalcStats(this.player, false);
+    sfx.playLevelUp();
+    this.showBanner(res.message);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public craftTargetedSetAction(setId: GearSetId, slot: GearSlot): void {
+    const res = craftTargetedSetGear(this.player, setId, slot);
+    if (!res.ok) {
+      sfx.playFail();
+      this.showBanner(res.message);
+      this.onUiUpdate();
+      return;
+    }
+    this.player.story.forgedOnce = true;
+    syncAutoQuestProgress(this.player);
+    sfx.playFusionBurst();
+    this.showBanner(res.message);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public startDispatchAction(
+    routeId: string,
+    unitKind: 'companion' | 'pet',
+    unitId: string,
+    unitName: string
+  ): void {
+    const res = startDispatch(this.player, routeId, unitKind, unitId, unitName);
+    if (!res.ok) {
+      sfx.playFail();
+      this.showBanner(res.message);
+      this.onUiUpdate();
+      return;
+    }
+    sfx.playUiClick();
+    this.showBanner(res.message);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public claimDispatchAction(index: number): void {
+    const res = claimDispatchReward(this.player, index);
+    if (!res.ok) {
+      sfx.playFail();
+      this.showBanner(res.message);
+      this.onUiUpdate();
+      return;
+    }
+    sfx.playLevelUp();
+    this.showBanner(res.message);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public triggerWorldAnomaly(): void {
+    if (!this.player.awakened) {
+      this.showBanner('请先完成武魂觉醒后再探查大陆异象！');
+      return;
+    }
+    const anom = rollWorldAnomaly(this.player);
+    this.player.activeAnomaly = anom;
+    sfx.playAwaken();
+    this.showBanner(`🔥 异象出现！【${MAPS[anom.mapId].name}】${anom.title}，可在舆图直传围猎！`);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public startWorldAnomalyBattle(): void {
+    const anom = this.player.activeAnomaly;
+    if (!anom) {
+      this.showBanner('当前大陆暂无动态异象。');
+      return;
+    }
+    this.clearBattleFinishTimer();
+    this.dialogue = null;
+    const boss = createBattleBeast(anom.beastId, anom.level, anom.years, true);
+    boss.maxHp = Math.round(boss.maxHp * 1.35);
+    boss.hp = boss.maxHp;
+    boss.atk = Math.round(boss.atk * 1.15);
+    boss.maxShield = Math.round(boss.maxHp * 0.16);
+    boss.shield = boss.maxShield;
+    const battle = createBattleState(
+      `anomaly_${anom.id}`,
+      anom.beastId,
+      anom.level,
+      anom.years,
+      undefined,
+      this.player,
+      this.player.partyEnabled,
+      undefined,
+      true,
+      []
+    );
+    battle.beast = boss;
+    battle.enemies[0] = boss;
+    battle.anomalyId = anom.id;
+    battle.logs.push(`🔥【大地图异象·${anom.title}】击败可获精粹 +${anom.rewardEssence}、词条套装神装与灵晶！`);
+    this.battle = battle;
+    sfx.playEncounter();
+    this.beginBattleLoop(battle);
+  }
+
   private ensureRogueRunState() {
     if (!this.player.rogueRun) {
       this.player.rogueRun = {
@@ -1155,9 +1316,34 @@ export class GameEngine {
         hpPct: 1,
         mpPct: 1,
         kills: 0,
+        relics: [],
+        upgradedBlessings: [],
+        pacts: [],
+        pendingRooms: [],
       };
     }
+    if (!Array.isArray(this.player.rogueRun.relics)) this.player.rogueRun.relics = [];
+    if (!Array.isArray(this.player.rogueRun.upgradedBlessings)) {
+      this.player.rogueRun.upgradedBlessings = [];
+    }
+    if (!Array.isArray(this.player.rogueRun.pacts)) this.player.rogueRun.pacts = [];
+    if (!Array.isArray(this.player.rogueRun.pendingRooms)) this.player.rogueRun.pendingRooms = [];
     return this.player.rogueRun;
+  }
+
+  public toggleRoguePact(pactId: RoguePactId): void {
+    const run = this.ensureRogueRunState();
+    if (run.active) {
+      this.showBanner('请先结束当前秘境挑战后再调整修罗契约！');
+      return;
+    }
+    const list = run.pacts!;
+    const idx = list.indexOf(pactId);
+    if (idx >= 0) list.splice(idx, 1);
+    else list.push(pactId);
+    sfx.playUiClick();
+    saveGame(this.player);
+    this.onUiUpdate();
   }
 
   public startOrContinueRogueRun(): void {
@@ -1174,16 +1360,28 @@ export class GameEngine {
       this.onUiUpdate();
       return;
     }
+    if (run.active && run.roomPhase) {
+      this.dialogue = null;
+      this.mode = 'rogue_room';
+      sfx.playUiClick();
+      this.onUiUpdate();
+      return;
+    }
     if (!run.active) {
       run.active = true;
       run.floor = 1;
       run.blessings = [];
       run.pendingChoices = [];
+      run.relics = [];
+      run.upgradedBlessings = [];
+      run.pendingRooms = [];
+      run.currentRoom = 'combat';
+      run.roomPhase = undefined;
       run.hpPct = 1;
       run.mpPct = 1;
       run.kills = 0;
     }
-    this.launchRogueFloorBattle(run.floor);
+    this.launchRogueFloorBattle(run.floor, run.currentRoom ?? 'combat');
   }
 
   public abandonRogueRun(): void {
@@ -1191,6 +1389,9 @@ export class GameEngine {
     run.active = false;
     run.floor = 0;
     run.pendingChoices = [];
+    run.pendingRooms = [];
+    run.roomPhase = undefined;
+    run.currentRoom = undefined;
     run.hpPct = 1;
     run.mpPct = 1;
     recalcStats(this.player, true);
@@ -1210,14 +1411,119 @@ export class GameEngine {
       run.blessings.push(blessingId);
     }
     run.pendingChoices = [];
-    run.floor += 1;
-    saveGame(this.player);
+    const nextFloor = run.floor + 1;
+    run.floor = nextFloor;
     sfx.playRingAbsorb();
-    this.showBanner(`✨ 获得秘境赐福【${def.name}】（${def.shortDesc}）！踏入第 ${run.floor} 层！`);
-    this.launchRogueFloorBattle(run.floor);
+    if (nextFloor % 3 === 0) {
+      run.currentRoom = 'boss';
+      run.roomPhase = undefined;
+      run.pendingRooms = [];
+      saveGame(this.player);
+      this.showBanner(`✨ 获得赐福【${def.name}】！首领层第 ${nextFloor} 层开启！`);
+      this.launchRogueFloorBattle(nextFloor, 'boss');
+      return;
+    }
+    run.pendingRooms = rollNextRogueRooms(nextFloor);
+    run.roomPhase = 'choose_room';
+    this.mode = 'rogue_room';
+    this.showBanner(`✨ 获得赐福【${def.name}】！请选择第 ${nextFloor} 层的分支房间！`);
+    saveGame(this.player);
+    this.onUiUpdate();
   }
 
-  private launchRogueFloorBattle(floorNum: number): void {
+  public selectRogueRoom(roomKind: RogueRoomKind): void {
+    const run = this.ensureRogueRunState();
+    if (!run.active) return;
+    run.currentRoom = roomKind;
+    run.pendingRooms = [];
+    if (roomKind === 'camp' || roomKind === 'altar') {
+      run.roomPhase = roomKind;
+      sfx.playUiClick();
+      this.mode = 'rogue_room';
+      saveGame(this.player);
+      this.onUiUpdate();
+      return;
+    }
+    run.roomPhase = undefined;
+    this.launchRogueFloorBattle(run.floor, roomKind);
+  }
+
+  private advanceAfterNonCombatRogueRoom(bannerPrefix: string): void {
+    const run = this.ensureRogueRunState();
+    run.bestFloor = Math.max(run.bestFloor, run.floor);
+    const nextFloor = run.floor + 1;
+    run.floor = nextFloor;
+    if (nextFloor % 3 === 0) {
+      run.currentRoom = 'boss';
+      run.roomPhase = undefined;
+      run.pendingRooms = [];
+      saveGame(this.player);
+      this.showBanner(`${bannerPrefix} 前往首领层第 ${nextFloor} 层！`);
+      this.launchRogueFloorBattle(nextFloor, 'boss');
+      return;
+    }
+    run.pendingRooms = rollNextRogueRooms(nextFloor);
+    run.roomPhase = 'choose_room';
+    this.mode = 'rogue_room';
+    this.showBanner(`${bannerPrefix} 请选择第 ${nextFloor} 层房间！`);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public resolveRogueCamp(choice: 'heal' | 'upgrade'): void {
+    const run = this.ensureRogueRunState();
+    if (!run.active) return;
+    if (choice === 'heal') {
+      run.hpPct = Math.min(1, run.hpPct + 0.6);
+      run.mpPct = Math.min(1, run.mpPct + 0.65);
+      sfx.playHeal();
+      this.advanceAfterNonCombatRogueRoom('🏕 灵泉休整完毕，血蓝大幅恢复！');
+      return;
+    }
+    const candidates = run.blessings.filter((id) => !run.upgradedBlessings?.includes(id));
+    if (candidates.length === 0) {
+      run.hpPct = Math.min(1, run.hpPct + 0.5);
+      sfx.playHeal();
+      this.advanceAfterNonCombatRogueRoom('🏕 赐福已全部升金，转为恢复 50% 生命！');
+      return;
+    }
+    const pickId = candidates[Math.floor(Math.random() * candidates.length)];
+    run.upgradedBlessings!.push(pickId);
+    const def = getRogueBlessingById(pickId);
+    sfx.playLevelUp();
+    this.advanceAfterNonCombatRogueRoom(`★ 赐福淬炼升金！【${def?.name ?? pickId}】效果强化 +40%！`);
+  }
+
+  public resolveRogueAltar(choice: 'blood_relic' | 'buy_relic' | 'leave'): void {
+    const run = this.ensureRogueRunState();
+    if (!run.active) return;
+    if (choice === 'blood_relic') {
+      run.hpPct = Math.max(0.15, run.hpPct - 0.25);
+      const rel = rollRogueRelic(run.relics ?? []);
+      if (!run.relics!.includes(rel.id)) run.relics!.push(rel.id);
+      sfx.playFusionBurst();
+      this.advanceAfterNonCombatRogueRoom(`🎲 献祭 25% 生命，获秘境奇物【${rel.name}】（${rel.shortDesc}）！`);
+      return;
+    }
+    if (choice === 'buy_relic') {
+      if (this.player.coins < 260) {
+        sfx.playFail();
+        this.showBanner('魂币不足（黑市奇物需要 260 魂币）！');
+        this.onUiUpdate();
+        return;
+      }
+      this.player.coins -= 260;
+      const rel = rollRogueRelic(run.relics ?? []);
+      if (!run.relics!.includes(rel.id)) run.relics!.push(rel.id);
+      sfx.playRingAbsorb();
+      this.advanceAfterNonCombatRogueRoom(`🎲 购得秘境奇物【${rel.name}】（${rel.shortDesc}）！`);
+      return;
+    }
+    sfx.playUiClick();
+    this.advanceAfterNonCombatRogueRoom('你离开秘境祭坛，继续前行。');
+  }
+
+  private launchRogueFloorBattle(floorNum: number, roomKind: RogueRoomKind = 'combat'): void {
     const run = this.ensureRogueRunState();
     this.clearBattleFinishTimer();
     this.dialogue = null;
@@ -1225,7 +1531,8 @@ export class GameEngine {
     this.player.hp = Math.max(1, Math.round(this.player.maxHp * Math.max(0.15, run.hpPct)));
     this.player.mp = Math.max(0, Math.round(this.player.maxMp * run.mpPct));
 
-    const enc = buildRogueFloorEncounter(this.player.level, floorNum);
+    const pacts = run.pacts ?? [];
+    const enc = buildRogueFloorEncounter(this.player.level, floorNum, Math.random, roomKind, pacts);
     const scaleUnit = (u: {
       beastId: string;
       level: number;
@@ -1235,11 +1542,12 @@ export class GameEngine {
       defMult: number;
       telegraphName?: string;
     }) => {
-      const inst = createBattleBeast(u.beastId, u.level, u.years, false);
+      const inst = createBattleBeast(u.beastId, u.level, u.years, enc.isEliteRoom);
       inst.maxHp = Math.round(inst.maxHp * u.hpMult);
       inst.hp = inst.maxHp;
       inst.atk = Math.round(inst.atk * u.atkMult);
       inst.defStat = Math.round(inst.defStat * u.defMult);
+      if (enc.spdMult && enc.spdMult !== 1) inst.spd = Math.round(inst.spd * enc.spdMult);
       if (u.telegraphName) inst.telegraphSkillName = u.telegraphName;
       return inst;
     };
@@ -1254,13 +1562,14 @@ export class GameEngine {
       this.player,
       this.player.partyEnabled,
       undefined,
-      false,
+      enc.isEliteRoom,
       escorts
     );
     battle.beast.maxHp = Math.round(battle.beast.maxHp * enc.lead.hpMult);
     battle.beast.hp = battle.beast.maxHp;
     battle.beast.atk = Math.round(battle.beast.atk * enc.lead.atkMult);
     battle.beast.defStat = Math.round(battle.beast.defStat * enc.lead.defMult);
+    if (enc.spdMult && enc.spdMult !== 1) battle.beast.spd = Math.round(battle.beast.spd * enc.spdMult);
     if (enc.lead.telegraphName) battle.beast.telegraphSkillName = enc.lead.telegraphName;
     if (enc.shieldPct) {
       const sh = Math.round(battle.beast.maxHp * enc.shieldPct);
@@ -1268,14 +1577,34 @@ export class GameEngine {
       battle.beast.shield = sh;
     }
     battle.rogueFloor = floorNum;
+    battle.rogueRoomKind = enc.roomKind;
     battle.rogueBlessings = [...run.blessings];
+    battle.rogueRelics = [...(run.relics ?? [])];
+    battle.rogueUpgradedBlessings = [...(run.upgradedBlessings ?? [])];
+    battle.roguePacts = [...pacts];
+    battle.rogueExtraTurnRounds = [];
+
     if (run.blessings.includes('bl_opening_guard')) {
-      const sh = Math.round(this.player.maxHp * 0.28);
+      const upMult = run.upgradedBlessings?.includes('bl_opening_guard') ? 1.4 : 1.0;
+      const sh = Math.round(this.player.maxHp * 0.28 * upMult);
       battle.playerStatuses.push({ type: 'shield', turns: 3, value: sh });
       battle.logs.push(`🛡【玄武庇佑】展开开局护盾 +${sh}！`);
     }
+    if (run.relics?.includes('rel_mirror_aegis')) {
+      const sh = Math.round(this.player.maxHp * 0.35);
+      battle.playerStatuses.push({ type: 'shield', turns: 3, value: sh });
+      battle.logs.push(`🪞【玄龟镜盾】展开开局镜盾 +${sh}！`);
+    }
+    if (run.relics?.includes('rel_soul_core')) {
+      battle.soulResonance = Math.min(3, battle.soulResonance + 2);
+      battle.logs.push('💎【星斗魂核】开战共鸣 +2！');
+    }
+    if (run.relics?.includes('rel_resonance_bell') && battle.companions.length > 0) {
+      battle.fusionEnergy = Math.min(100, battle.fusionEnergy + 40);
+      battle.logs.push('🔔【聚灵古钟】开战融合能量 +40！');
+    }
     battle.logs.push(
-      `🌀【${enc.label}】${enc.isBossFloor ? '击败首领必掉词条神装与灵晶！' : `当前持有 ${run.blessings.length} 项赐福。`}`
+      `🌀【${enc.label}】${enc.isBossFloor ? '击败首领必掉奇物、神装与灵晶！' : enc.isEliteRoom ? '精英房必掉秘境奇物与神装！' : `持有 ${run.blessings.length} 赐福 · ${run.relics?.length ?? 0} 奇物。`}`
     );
 
     this.battle = battle;
@@ -3285,10 +3614,7 @@ export class GameEngine {
           return;
         }
         this.onUiUpdate();
-        this.battleStepTimer = window.setTimeout(() => {
-          this.battleStepTimer = null;
-          this.advanceBattleQueue(activeBattle);
-        }, Math.round(540 / spd));
+        this.scheduleQueueStep(activeBattle, 500);
         return;
       }
 
@@ -3315,11 +3641,8 @@ export class GameEngine {
           return;
         }
         this.onUiUpdate();
-        const delayMs = res.hasCutIn ? 860 : res.bound ? 380 : 600;
-        this.battleStepTimer = window.setTimeout(() => {
-          this.battleStepTimer = null;
-          this.advanceBattleQueue(activeBattle);
-        }, Math.round(delayMs / spd));
+        const minBase = res.hasCutIn ? 680 : res.bound ? 320 : 500;
+        this.scheduleQueueStep(activeBattle, minBase);
         return;
       }
 
@@ -3353,13 +3676,45 @@ export class GameEngine {
     }, Math.round(340 / spd));
   }
 
+  private scheduleQueueStep(
+    activeBattle: BattleState,
+    minBaseMs: number,
+    guardCount = 0
+  ): void {
+    const spd = this.getBattleSpeedMult();
+    const waitMs =
+      guardCount === 0
+        ? computeBattleAnimWaitMs(activeBattle, spd, minBaseMs)
+        : Math.max(70, Math.round(90 / spd));
+    this.clearBattleStepTimer();
+    this.battleStepTimer = window.setTimeout(() => {
+      this.battleStepTimer = null;
+      if (
+        this.battle !== activeBattle ||
+        this.mode !== 'battle' ||
+        activeBattle.outcome !== 'none'
+      ) {
+        return;
+      }
+      const animBusy =
+        activeBattle.vfxAnims.length > 0 ||
+        activeBattle.cutIn !== null ||
+        activeBattle.hitStopTimer > 0;
+      if (animBusy && guardCount < 15) {
+        this.scheduleQueueStep(activeBattle, minBaseMs, guardCount + 1);
+        return;
+      }
+      this.advanceBattleQueue(activeBattle);
+    }, waitMs);
+  }
+
   private scheduleBattleFinish(activeBattle: BattleState, result: 'win' | 'lose'): void {
     this.clearBattleStepTimer();
     if (this.battle !== activeBattle || this.battleFinishTimer !== null) return;
     activeBattle.turn = 'over';
     this.onUiUpdate();
     const spd = this.getBattleSpeedMult();
-    const delayMs = Math.round((activeBattle.cutIn ? 1480 : 1020) / spd);
+    const delayMs = computeBattleAnimWaitMs(activeBattle, spd, activeBattle.cutIn ? 1020 : 840);
     this.battleFinishTimer = window.setTimeout(() => {
       this.battleFinishTimer = null;
       if (this.battle !== activeBattle || this.mode !== 'battle') return;
@@ -3396,56 +3751,122 @@ export class GameEngine {
       return;
     }
 
+    // 3-piece Speed Synergy: grant 1 extra immediate player action on round 1, 4, 7...
+    if (shouldGrantRogueSpeedExtraTurn(activeBattle)) {
+      if (!activeBattle.rogueExtraTurnRounds) activeBattle.rogueExtraTurnRounds = [];
+      activeBattle.rogueExtraTurnRounds.push(activeBattle.roundNumber);
+      activeBattle.turnQueue.splice(activeBattle.turnQueueCursor, 0, {
+        id: 'player',
+        name: this.player.name,
+        kind: 'player',
+        spd: 999,
+        color: '#38bdf8',
+      });
+      activeBattle.logs.push('⚡【风神连动！】3速赐福共鸣触发额外再行动 1 次！');
+    }
+
     activeBattle.turn = 'busy';
     this.onUiUpdate();
+    this.scheduleQueueStep(activeBattle, 500);
+  }
 
-    const spd = this.getBattleSpeedMult();
-    const delayMs = Math.round((activeBattle.cutIn ? 860 : 620) / spd);
-    this.clearBattleStepTimer();
-    this.battleStepTimer = window.setTimeout(() => {
-      this.battleStepTimer = null;
-      this.advanceBattleQueue(activeBattle);
-    }, delayMs);
+  private tickPostBattleSystems(): string {
+    const notes: string[] = [];
+    const doneCount = advanceDispatches(this.player, 1);
+    if (doneCount > 0) {
+      notes.push(`🏛 ${doneCount} 项宗门派遣已完成，请前往【魂灵 → 派遣】领奖！`);
+    }
+    this.player.anomalyCounter = (this.player.anomalyCounter ?? 0) + 1;
+    if (!this.player.activeAnomaly && this.player.awakened && this.player.anomalyCounter >= 3) {
+      this.player.anomalyCounter = 0;
+      const anom = rollWorldAnomaly(this.player);
+      this.player.activeAnomaly = anom;
+      notes.push(`🔥 异象：【${MAPS[anom.mapId].name}】${anom.title}！`);
+    }
+    return notes.length > 0 ? ` ${notes.join(' ')}` : '';
   }
 
   private handleBattleVictory(): void {
     const b = this.battle;
     if (!b) return;
+    const postNote = this.tickPostBattleSystems();
+
+    // Dynamic World Anomaly Victory handling
+    if (b.anomalyId) {
+      const anom = this.player.activeAnomaly;
+      this.battle = null;
+      recalcStats(this.player, true);
+      const ess = anom?.rewardEssence ?? 50;
+      const coins = anom?.rewardCoins ?? 320;
+      this.player.craftEssence = (this.player.craftEssence ?? 0) + ess;
+      this.player.coins += coins;
+      this.player.items['ring_crystal'] = (this.player.items['ring_crystal'] ?? 0) + 1;
+      const tier = Math.random() < 0.35 ? 'legendary' : 'epic';
+      const loot = rollLootGear(tier);
+      this.player.ownedGear.push(loot);
+      this.player.anomaliesCleared = (this.player.anomaliesCleared ?? 0) + 1;
+      this.player.activeAnomaly = null;
+      gainExp(this.player, Math.max(240, this.player.level * 22));
+      sfx.playFusionBurst();
+      this.mode = 'explore';
+      this.showBanner(
+        `🔥 异象镇压成功！神匠精粹 +${ess}、魂币 +${coins}、神赐灵晶×1、🎁【${loot.name}】！${postNote}`
+      );
+      saveGame(this.player);
+      this.onUiUpdate();
+      return;
+    }
 
     // Roguelike Endless Secret Realm Victory handling
     if (b.rogueFloor) {
       const floorNum = b.rogueFloor;
       const isBoss = floorNum % 3 === 0;
+      const isElite = !isBoss && b.rogueRoomKind === 'elite';
       const run = this.ensureRogueRunState();
+      const pacts = run.pacts ?? [];
+      const rewardMult = getPactRewardMult(pacts);
+      const mythicBonus = getPactMythicBonus(pacts);
       this.battle = null;
       run.kills += b.enemies.length;
       run.bestFloor = Math.max(run.bestFloor, floorNum);
       // Partial HP/MP carry-over recovery between floors
-      const recoverHp = isBoss ? 0.35 : 0.22;
+      const recoverHp = isBoss ? 0.35 : isElite ? 0.28 : 0.22;
       const recoverMp = isBoss ? 0.45 : 0.32;
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * recoverHp));
       this.player.mp = Math.min(this.player.maxMp, this.player.mp + Math.round(this.player.maxMp * recoverMp));
       run.hpPct = Math.max(0.15, Math.min(1, this.player.hp / Math.max(1, this.player.maxHp)));
       run.mpPct = Math.max(0, Math.min(1, this.player.mp / Math.max(1, this.player.maxMp)));
 
-      const rewardCoins = Math.round((isBoss ? 220 : 110) + floorNum * (isBoss ? 85 : 45));
-      const rewardExp = Math.round((isBoss ? 300 : 160) + floorNum * (isBoss ? 120 : 65));
+      const rewardCoins = Math.round(
+        ((isBoss ? 220 : isElite ? 185 : 110) + floorNum * (isBoss ? 85 : isElite ? 65 : 45)) *
+          rewardMult
+      );
+      const rewardExp = Math.round(
+        ((isBoss ? 300 : isElite ? 250 : 160) + floorNum * (isBoss ? 120 : isElite ? 95 : 65)) *
+          rewardMult
+      );
       this.player.coins += rewardCoins;
       gainExp(this.player, rewardExp);
       const notes = [`经验 +${rewardExp}`, `魂币 +${rewardCoins}`];
-      if (isBoss) {
-        this.player.items['ring_crystal'] = (this.player.items['ring_crystal'] ?? 0) + 1;
-        notes.push('神赐灵晶×1');
-        const lootTier = floorNum >= 9 ? 'legendary' : floorNum >= 6 ? 'epic' : 'rare';
+      if (isBoss || isElite) {
+        const rel = rollRogueRelic(run.relics ?? []);
+        if (!run.relics!.includes(rel.id)) run.relics!.push(rel.id);
+        notes.push(`奇物【${rel.name}】`);
+        const lootRoll = Math.random() - mythicBonus;
+        const lootTier = floorNum >= 9 || lootRoll < 0.2 ? 'legendary' : floorNum >= 6 || isElite ? 'epic' : 'rare';
         const loot = rollLootGear(lootTier);
         this.player.ownedGear.push(loot);
         notes.push(`🎁神装【${loot.name}】`);
+      }
+      if (isBoss) {
+        this.player.items['ring_crystal'] = (this.player.items['ring_crystal'] ?? 0) + 1;
+        notes.push('神赐灵晶×1');
       }
       run.pendingChoices = rollBlessingChoices(run.blessings, 3).map((x) => x.id);
       sfx.playFusionBurst();
       this.mode = 'rogue_pick';
       this.showBanner(
-        `🌀 通关星斗秘境第 ${floorNum} 层${isBoss ? '（首领）' : ''}！${notes.join(' · ')}，请选择 1 项赐福！`
+        `🌀 通关星斗秘境第 ${floorNum} 层${isBoss ? '（首领）' : isElite ? '（精英）' : ''}！${notes.join(' · ')}，请选择 1 项赐福！${postNote}`
       );
       saveGame(this.player);
       this.onUiUpdate();
@@ -3968,11 +4389,11 @@ export class GameEngine {
     this.battle = null;
     this.mode = 'explore';
     this.showBanner(
-      questSync.advanced && questSync.message
+      (questSync.advanced && questSync.message
         ? `${questSync.message}${boneText}${compNote}`
         : `击败${b.beast.def.name}！经验 +${expGain}${firstKillTag}，魂币 +${coinGain}${bonusDropText}${
             expRes.levelsGained > 0 ? `（升至 ${this.player.level} 级！）` : ''
-          }${boneText}${bountyAlert}${compNote}`
+          }${boneText}${bountyAlert}${compNote}`) + postNote
     );
     saveGame(this.player);
     this.onUiUpdate();
@@ -3993,6 +4414,9 @@ export class GameEngine {
       run.active = false;
       run.floor = 0;
       run.pendingChoices = [];
+      run.pendingRooms = [];
+      run.roomPhase = undefined;
+      run.currentRoom = undefined;
       run.hpPct = 1;
       run.mpPct = 1;
       const consCoins = Math.max(60, (reached - 1) * 45);

@@ -431,3 +431,175 @@ export function attemptEnhanceGear(
     message: `强化波动！未能升星（装备未损坏，仍保持 +${gear.enhanceLevel} 星）。`,
   };
 }
+
+export function getGearSalvageValue(gear: OwnedGear): { essence: number; coins: number } {
+  const rarityBase: Record<Rarity, number> = {
+    普通: 10,
+    优秀: 16,
+    稀有: 26,
+    顶级: 44,
+    神话: 75,
+  };
+  const essence =
+    (rarityBase[gear.rarity] ?? 15) +
+    (gear.setId ? 10 : 0) +
+    gear.enhanceLevel * 6;
+  const coins = Math.round(essence * 3.5);
+  return { essence, coins };
+}
+
+export function salvageGearItem(
+  player: PlayerState,
+  gearUid: string
+): { ok: boolean; essence: number; coins: number; message: string } {
+  const idx = player.ownedGear.findIndex((g) => g.uid === gearUid);
+  if (idx < 0) return { ok: false, essence: 0, coins: 0, message: '未找到该魂导器。' };
+  const isEquipped = Object.values(player.equippedGear ?? {}).includes(gearUid);
+  if (isEquipped) {
+    return { ok: false, essence: 0, coins: 0, message: '不能分解当前正在穿戴的魂导器！' };
+  }
+  const gear = player.ownedGear[idx];
+  const val = getGearSalvageValue(gear);
+  player.ownedGear.splice(idx, 1);
+  player.craftEssence = (player.craftEssence ?? 0) + val.essence;
+  player.coins += val.coins;
+  return {
+    ok: true,
+    essence: val.essence,
+    coins: val.coins,
+    message: `♻ 已分解【${gear.name}】，获得神匠精粹 +${val.essence}、魂币 +${val.coins}！`,
+  };
+}
+
+export function salvageSpareNonSetGear(player: PlayerState): {
+  ok: boolean;
+  count: number;
+  essence: number;
+  coins: number;
+  message: string;
+} {
+  const equippedSet = new Set(Object.values(player.equippedGear ?? {}).filter(Boolean));
+  let count = 0;
+  let essence = 0;
+  let coins = 0;
+  player.ownedGear = player.ownedGear.filter((g) => {
+    if (equippedSet.has(g.uid)) return true;
+    const isHighSet = Boolean(g.setId) && (g.rarity === '顶级' || g.rarity === '神话');
+    if (isHighSet) return true;
+    const val = getGearSalvageValue(g);
+    essence += val.essence;
+    coins += val.coins;
+    count += 1;
+    return false;
+  });
+  if (count === 0) {
+    return {
+      ok: false,
+      count: 0,
+      essence: 0,
+      coins: 0,
+      message: '没有可批量分解的闲置非顶级套装魂导器。',
+    };
+  }
+  player.craftEssence = (player.craftEssence ?? 0) + essence;
+  player.coins += coins;
+  return {
+    ok: true,
+    count,
+    essence,
+    coins,
+    message: `♻ 批量分解 ${count} 件闲置魂导器！获得神匠精粹 +${essence}、魂币 +${coins}！`,
+  };
+}
+
+export function reforgeGearAffixes(
+  player: PlayerState,
+  gearUid: string,
+  lockedAffixIndex: number | null = null,
+  rng: () => number = Math.random
+): { ok: boolean; message: string; gear?: OwnedGear } {
+  const gear = player.ownedGear.find((g) => g.uid === gearUid);
+  if (!gear) return { ok: false, message: '未找到该魂导器。' };
+  const essenceCost = 35;
+  const coinCost = 120;
+  if ((player.craftEssence ?? 0) < essenceCost) {
+    return { ok: false, message: `洗炼词条需消耗 ${essenceCost} 神匠精粹（可分解多余装备获取）！` };
+  }
+  if (player.coins < coinCost) {
+    return { ok: false, message: `洗炼词条需消耗 ${coinCost} 魂币！` };
+  }
+  player.craftEssence = (player.craftEssence ?? 0) - essenceCost;
+  player.coins -= coinCost;
+
+  const tier: 'rare' | 'epic' | 'legendary' =
+    gear.rarity === '神话' ? 'legendary' : gear.rarity === '顶级' ? 'epic' : 'rare';
+  const prev = gear.affixes ?? [];
+  const locked =
+    lockedAffixIndex !== null && prev[lockedAffixIndex]
+      ? prev[lockedAffixIndex]
+      : null;
+  const targetCount = Math.max(2, prev.length || (tier === 'legendary' ? 3 : 2));
+  const usedKeys = new Set(locked ? [locked.key] : []);
+  const nextAffixes: GearAffix[] = locked ? [{ ...locked }] : [];
+  const candidates = AFFIX_POOL.filter((spec) => !usedKeys.has(spec.key));
+
+  while (nextAffixes.length < targetCount && candidates.length > 0) {
+    const idx = Math.floor(rng() * candidates.length);
+    const spec = candidates.splice(idx, 1)[0];
+    const lo = spec.min[tier];
+    const hi = spec.max[tier];
+    const raw = lo + rng() * (hi - lo);
+    const value = spec.isPct ? Math.round(raw * 100) / 100 : Math.round(raw);
+    nextAffixes.push({ key: spec.key, label: spec.label(value), value });
+  }
+  gear.affixes = nextAffixes;
+  return {
+    ok: true,
+    gear,
+    message: `🔧 洗炼完成！【${gear.name}】词条更新为：${nextAffixes.map((a) => a.label).join('、')}${locked ? `（已保留🔒${locked.label}）` : ''}！`,
+  };
+}
+
+export function craftTargetedSetGear(
+  player: PlayerState,
+  setId: GearSetId,
+  slot: GearSlot,
+  rng: () => number = Math.random
+): { ok: boolean; message: string; gear?: OwnedGear } {
+  const essenceCost = 90;
+  const coinCost = 280;
+  if ((player.craftEssence ?? 0) < essenceCost) {
+    return { ok: false, message: `定向打造需消耗 ${essenceCost} 神匠精粹！` };
+  }
+  if (player.coins < coinCost) {
+    return { ok: false, message: `定向打造需消耗 ${coinCost} 魂币！` };
+  }
+  const slotDefs = GEAR_DEFS.filter((g) => g.slot === slot);
+  const bestDef =
+    slotDefs.find((g) => g.rarity === '顶级' || g.rarity === '神话') ??
+    slotDefs[slotDefs.length - 1] ??
+    GEAR_DEFS[0];
+  const tier: 'epic' | 'legendary' = rng() < 0.32 ? 'legendary' : 'epic';
+  const baseRolled = rollLootGear(tier, setId, rng);
+  const setDef = getGearSetDef(setId)!;
+  const statBonusMult = tier === 'legendary' ? 1.3 : 1.16;
+  const gear: OwnedGear = {
+    ...baseRolled,
+    defId: bestDef.id,
+    slot,
+    name: `${setDef.name.slice(0, 2)}·${bestDef.name.replace(/^神匠·/, '')}`,
+    baseAtk: Math.round(bestDef.baseAtk * statBonusMult),
+    baseDef: Math.round(bestDef.baseDef * statBonusMult),
+    baseHp: Math.round(bestDef.baseHp * statBonusMult),
+    baseSpd: Math.round(bestDef.baseSpd * statBonusMult),
+    baseMp: Math.round(bestDef.baseMp * statBonusMult),
+  };
+  player.craftEssence = (player.craftEssence ?? 0) - essenceCost;
+  player.coins -= coinCost;
+  player.ownedGear.push(gear);
+  return {
+    ok: true,
+    gear,
+    message: `⚒ 定向锻造成功！【${gear.name}】（${gear.rarity} · ${setDef.name}）已入库！`,
+  };
+}
