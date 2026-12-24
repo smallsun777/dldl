@@ -46,7 +46,17 @@ import { TOURNAMENT_MATCHES } from '../data/tournament';
 import { getTowerFloor } from '../data/tower';
 import { GameEngine, VIEWPORT_H, VIEWPORT_W } from '../engine/GameEngine';
 import {
+  FACTIONS,
+  getFactionById,
+  getFactionChapters,
+  getSideChapters,
+  getStoryChapterById,
+  isStoryChapterUnlocked,
+} from '../data/storylines';
+import { getActiveMountDef, MOUNTS } from '../data/mounts';
+import {
   getAvatarPortraitUrl,
+  getBeastSpriteUrl,
   getCompanionPortraitUrl,
   getNpcPortraitUrl,
 } from '../graphics/assets';
@@ -102,13 +112,14 @@ export class UIManager {
   private useHeartPillChecked = false;
   private selectedAvatar: AvatarId = 'swordsman';
   private charTab: 'stats' | 'bones' | 'domains' | 'rings' = 'stats';
-  private petsForgeTab: 'pets' | 'forge' | 'weapons' | 'dispatch' = 'pets';
+  private petsForgeTab: 'pets' | 'mounts' | 'forge' | 'weapons' | 'dispatch' = 'pets';
   private partyRoleFilter: 'all' | '强攻系' | '敏攻系' | '控制系' | '辅助系' = 'all';
+  private selectedFactionView: 'shrek' | 'spirit_hall' | 'haotian' = 'shrek';
   private lockedAffixByGear: Record<string, number> = {};
   private targetSetId: 'set_swift' | 'set_breaker' | 'set_venom' = 'set_swift';
   private targetSlot: GearSlot = 'weapon';
   private arenaTab: 'ladder' | 'tournament' = 'ladder';
-  private questTab: 'story' | 'bounty' | 'bestiary' = 'story';
+  private questTab: 'story' | 'faction' | 'bounty' | 'bestiary' = 'story';
   private towerTab: 'tower' | 'raid' | 'rogue' | 'hell' | 'god' = 'tower';
   private godPath: GodhoodPath = 'sea_god';
   private shopQty: 1 | 5 | 10 = 1;
@@ -127,7 +138,7 @@ export class UIManager {
           <div class="top-bar">
             <div class="brand">
               <span class="brand-badge">斗罗魂师录</span>
-              <span class="brand-sub">19.0 · 史莱克全员</span>
+              <span class="brand-sub">20.0 · 坐骑剧情</span>
             </div>
             <div class="top-actions">
               <button id="btn-char-top" class="btn-mini">👤 角色</button>
@@ -528,6 +539,18 @@ export class UIManager {
           }</span>
         </div>
         <div class="hud-squad-strip" id="hud-squad-open" title="点击打开小队编队与武魂融合技">${squadLine}</div>
+        ${(() => {
+          const am = getActiveMountDef(p);
+          const fDef = getFactionById(p.faction);
+          const mBtn =
+            (p.ownedMounts?.length ?? 0) > 0
+              ? `<button id="btn-hud-mount" class="hud-mount-pill ${p.ridingMount ? 'riding' : ''}">${p.ridingMount ? '🐎 下马' : '🐎 上马'}[M]${am ? ` · ${am.name.split('·')[0]}` : ''}</button>`
+              : '';
+          const fBadge = fDef
+            ? `<span class="hud-faction-pill" style="border-color:${fDef.accentColor};color:${fDef.accentColor}">${fDef.name}</span>`
+            : '';
+          return mBtn || fBadge ? `<div class="hud-mini-meta">${fBadge}${mBtn}</div>` : '';
+        })()}
         <div class="bag-grid">${bagHtml}</div>
       </div>
     `;
@@ -535,6 +558,9 @@ export class UIManager {
     this.hudEl.querySelector('#hud-squad-open')?.addEventListener('click', () => {
       if (this.engine.mode === 'explore') this.engine.openPartyModal();
       else if (this.engine.mode === 'party') this.engine.closeModalToExplore();
+    });
+    this.hudEl.querySelector('#btn-hud-mount')?.addEventListener('click', () => {
+      this.engine.toggleRideMount();
     });
 
     this.hudEl.querySelector('#btn-nav-quest')?.addEventListener('click', () => {
@@ -1323,6 +1349,7 @@ export class UIManager {
       const tabBar = `
         <div class="tab-bar pf-tab-bar">
           <button class="tab-btn ${this.petsForgeTab === 'pets' ? 'active' : ''}" data-pftab="pets">🐾 魂灵(${p.pets.length})</button>
+          <button class="tab-btn ${this.petsForgeTab === 'mounts' ? 'active' : ''}" data-pftab="mounts">🐎 坐骑(${p.ownedMounts?.length ?? 0})</button>
           <button class="tab-btn ${this.petsForgeTab === 'forge' ? 'active' : ''}" data-pftab="forge">⚒ 锻造(${p.ownedGear.length})</button>
           <button class="tab-btn ${this.petsForgeTab === 'weapons' ? 'active' : ''}" data-pftab="weapons">🎯 暗器</button>
           <button class="tab-btn ${this.petsForgeTab === 'dispatch' ? 'active' : ''}" data-pftab="dispatch">🏛 派遣(${p.dispatches?.length ?? 0}/3)</button>
@@ -1363,6 +1390,46 @@ export class UIManager {
             <span>还童丹：<strong class="safe">${pills}</strong> · 契约珠：<strong>${p.items['soul_seal'] ?? 0}</strong></span>
           </div>
           <div class="bounty-list" style="max-height: 210px;">${petRows}</div>
+        `;
+      } else if (this.petsForgeTab === 'mounts') {
+        const owned = new Set(p.ownedMounts ?? []);
+        const activeMount = getActiveMountDef(p);
+        const rows = MOUNTS.map((m) => {
+          const has = owned.has(m.id);
+          const isCur = p.activeMountId === m.id && has;
+          const imgUrl = getBeastSpriteUrl(m.spriteId) ?? '';
+          const tags = [
+            `移速+${Math.round(m.moveSpeedBonus * 100)}%`,
+            ...(m.crossWater ? ['可踏水'] : []),
+            ...(m.flying ? ['凌空'] : []),
+          ].join(' · ');
+          const btnHtml = has
+            ? `<button class="btn-claim-bounty" data-mount-eq="${m.id}" ${isCur && p.ridingMount ? 'disabled' : ''}>${isCur && p.ridingMount ? '骑乘中' : isCur ? '上马' : '骑乘'}</button>`
+            : m.price > 0
+              ? `<button class="btn-buy" data-mount-buy="${m.id}" ${p.coins < m.price ? 'disabled' : ''}>${m.price}币驯服</button>`
+              : `<span class="bounty-pending">剧情/成神</span>`;
+          return `
+            <div class="bounty-row mount-row ${isCur ? 'ready' : ''}">
+              ${imgUrl ? `<img class="mount-thumb" src="${imgUrl}" alt="${m.name}" />` : ''}
+              <div class="bounty-main">
+                <div class="bounty-title">
+                  <span class="bounty-tag mile" style="color:${m.accentColor}">${m.rarity}</span>
+                  <span style="color:${m.accentColor}">${m.name}</span>
+                  <span class="bounty-prog">${tags}</span>
+                </div>
+                <div class="bounty-desc">加成：HP+${m.bonusHp} 攻+${m.bonusAtk} 防+${m.bonusDef} 速+${m.bonusSpd} 暴+${Math.round(m.bonusCrit * 100)}%</div>
+                <div class="bounty-reward">${has ? `✓ ${m.description}` : m.unlockDesc}</div>
+              </div>
+              <div class="bounty-act">${btnHtml}</div>
+            </div>
+          `;
+        }).join('');
+        body = `
+          <div class="alloc-header">
+            <span>当前坐骑：<strong>${activeMount ? `${activeMount.name}${p.ridingMount ? '（骑乘中）' : '（已收起）'}` : '未装备'}</strong> · 快捷键 <kbd>M</kbd> 随时上下马</span>
+            ${activeMount ? `<button id="btn-toggle-mount-modal" class="btn-mini btn-save-primary">${p.ridingMount ? '下马' : '🐎 上马'}</button>` : ''}
+          </div>
+          <div class="bounty-list" style="max-height: 225px;">${rows}</div>
         `;
       } else if (this.petsForgeTab === 'forge') {
         const stones = p.items['enhance_stone'] ?? 0;
@@ -1574,9 +1641,18 @@ export class UIManager {
 
       this.overlayEl.querySelectorAll('[data-pftab]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.petsForgeTab = (btn as HTMLElement).dataset.pftab as 'pets' | 'forge' | 'weapons' | 'dispatch';
+          this.petsForgeTab = (btn as HTMLElement).dataset.pftab as 'pets' | 'mounts' | 'forge' | 'weapons' | 'dispatch';
           this.renderOverlay();
         });
+      });
+      this.overlayEl.querySelector('#btn-toggle-mount-modal')?.addEventListener('click', () => {
+        this.engine.toggleRideMount();
+      });
+      this.overlayEl.querySelectorAll('[data-mount-eq]').forEach((btn) => {
+        btn.addEventListener('click', () => this.engine.equipMountAction((btn as HTMLElement).dataset.mountEq!));
+      });
+      this.overlayEl.querySelectorAll('[data-mount-buy]').forEach((btn) => {
+        btn.addEventListener('click', () => this.engine.buyMountAction((btn as HTMLElement).dataset.mountBuy!));
       });
       this.overlayEl.querySelectorAll('[data-craft-hw]').forEach((btn) => {
         btn.addEventListener('click', () => this.engine.craftHiddenWeaponAction((btn as HTMLElement).dataset.craftHw!));
@@ -2395,10 +2471,11 @@ export class UIManager {
       const curIdx = Math.max(0, MAIN_QUEST_ORDER.indexOf(p.story.step));
 
       const qTabs = `
-        <div class="tab-bar">
-          <button class="tab-btn ${this.questTab === 'story' ? 'active' : ''}" data-qtab="story">📖 七卷主线 (${curIdx + 1}/${MAIN_QUEST_ORDER.length})</button>
-          <button class="tab-btn ${this.questTab === 'bounty' ? 'active' : ''}" data-qtab="bounty">📋 悬赏委托 (${countClaimableBounties(p)})</button>
-          <button class="tab-btn ${this.questTab === 'bestiary' ? 'active' : ''}" data-qtab="bestiary">🐉 魂兽图鉴 (${discoveredCount}/${wildBeasts.length})</button>
+        <div class="tab-bar quest-tab-bar">
+          <button class="tab-btn ${this.questTab === 'story' ? 'active' : ''}" data-qtab="story">📖 主线(${curIdx + 1}/${MAIN_QUEST_ORDER.length})</button>
+          <button class="tab-btn ${this.questTab === 'faction' ? 'active' : ''}" data-qtab="faction">🎭 阵营剧情(${p.completedStoryChapters?.length ?? 0}/13)</button>
+          <button class="tab-btn ${this.questTab === 'bounty' ? 'active' : ''}" data-qtab="bounty">📋 悬赏(${countClaimableBounties(p)})</button>
+          <button class="tab-btn ${this.questTab === 'bestiary' ? 'active' : ''}" data-qtab="bestiary">🐉 图鉴(${discoveredCount})</button>
         </div>
       `;
 
@@ -2450,6 +2527,52 @@ export class UIManager {
             <div class="story-novel-quote">${quest.novelSummary}</div>
           </div>
           <div class="story-timeline">${timelineHtml}</div>
+        `;
+      } else if (this.questTab === 'faction') {
+        const doneSet = new Set(p.completedStoryChapters ?? []);
+        const curFac = p.faction ?? this.selectedFactionView;
+        const facCards = FACTIONS.map((f) => {
+          const chs = getFactionChapters(f.id);
+          const cnt = chs.filter((c) => doneSet.has(c.id)).length;
+          const isPledged = p.faction === f.id;
+          const isViewed = curFac === f.id;
+          return `
+            <button class="faction-card ${isViewed ? 'active' : ''} ${isPledged ? 'pledged' : ''}" data-fac-pick="${f.id}" style="border-color:${isViewed ? f.accentColor : 'rgba(100,116,139,0.4)'}">
+              <div class="faction-card-name" style="color:${f.accentColor}">${f.name} ${isPledged ? '✓' : ''}</div>
+              <div class="faction-card-bonus">${f.bonusDesc}</div>
+              <div class="faction-card-prog">进度 ${cnt}/${chs.length}</div>
+            </button>
+          `;
+        }).join('');
+        const facChapters = getFactionChapters(curFac);
+        const sideChapters = getSideChapters();
+        const renderChapterRow = (ch: ReturnType<typeof getFactionChapters>[number]) => {
+          const done = doneSet.has(ch.id);
+          const open = isStoryChapterUnlocked(p, ch);
+          const pUrl = getCompanionPortraitUrl(ch.speakerPortrait.kind, ch.speakerPortrait.id);
+          return `
+            <div class="bounty-row ${done ? 'ready' : ''}">
+              <img class="party-roster-img" src="${pUrl}" alt="${ch.speakerName}" />
+              <div class="bounty-main">
+                <div class="bounty-title">
+                  <span class="bounty-tag ${done ? 'mile' : 'rep'}" style="color:${ch.accentColor}">${ch.faction === 'side' ? '列传' : `第${ch.actNumber}幕`}</span>
+                  <span style="color:${ch.accentColor}">${ch.title}</span>
+                  ${done ? '<span class="bounty-prog">✓ 已通</span>' : `<span class="bounty-prog">Lv.${ch.minLevel}+</span>`}
+                </div>
+                <div class="bounty-desc">${ch.subtitle}</div>
+              </div>
+              <button class="btn-claim-bounty" data-open-chapter="${ch.id}" ${open ? '' : 'disabled'}>${done ? '重温' : open ? '▶ 演绎' : `Lv.${ch.minLevel}`}</button>
+            </div>
+          `;
+        };
+        qBody = `
+          <div class="faction-card-grid">${facCards}</div>
+          <div class="bounty-list" style="max-height: 205px;">
+            <div class="story-vol-head">${FACTIONS.find((f) => f.id === curFac)?.name ?? '阵营'} · 专属三幕剧情</div>
+            ${facChapters.map(renderChapterRow).join('')}
+            <div class="story-vol-head">斗罗群英 · 人物独立列传（4 篇）</div>
+            ${sideChapters.map(renderChapterRow).join('')}
+          </div>
         `;
       } else if (this.questTab === 'bounty') {
         const bountyHtml = BOUNTY_QUESTS.map((b) => {
@@ -2524,8 +2647,20 @@ export class UIManager {
 
       this.overlayEl.querySelectorAll('[data-qtab]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.questTab = (btn as HTMLElement).dataset.qtab as 'story' | 'bounty' | 'bestiary';
+          this.questTab = (btn as HTMLElement).dataset.qtab as 'story' | 'faction' | 'bounty' | 'bestiary';
           this.renderOverlay();
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-fac-pick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const fid = (btn as HTMLElement).dataset.facPick as 'shrek' | 'spirit_hall' | 'haotian';
+          this.selectedFactionView = fid;
+          this.engine.pledgeFactionAction(fid);
+        });
+      });
+      this.overlayEl.querySelectorAll('[data-open-chapter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.openStoryChapter((btn as HTMLElement).dataset.openChapter!);
         });
       });
       this.overlayEl.querySelector('#btn-quest-nav-modal')?.addEventListener('click', () => {
@@ -2540,6 +2675,73 @@ export class UIManager {
         this.engine.closeModalToExplore();
       });
       return;
+    }
+
+    if (mode === 'story_scene' && this.engine.activeStoryScene) {
+      this.overlayEl.classList.remove('battle-dock');
+      const sc = this.engine.activeStoryScene;
+      const ch = getStoryChapterById(sc.chapterId);
+      if (ch) {
+        const speakerUrl = getCompanionPortraitUrl(ch.speakerPortrait.kind, ch.speakerPortrait.id);
+        const heroUrl = getAvatarPortraitUrl(this.engine.player.avatarId);
+        const selected = sc.selectedChoiceId
+          ? ch.choices.find((c) => c.id === sc.selectedChoiceId)
+          : undefined;
+        const linesHtml = (selected ? selected.responseLines : ch.openingLines)
+          .map((l) => `<p>${this.escapeHtml(l)}</p>`)
+          .join('');
+        const actionsHtml = selected
+          ? `<button id="btn-story-proceed" class="btn-primary">${selected.battle ? `⚔ 迎战：${this.escapeHtml(selected.battle.label)}` : '✨ 领取结局收获'}</button>`
+          : ch.choices
+              .map(
+                (c) => `
+                <button class="story-choice-card" data-story-choice="${c.id}" style="border-color:${ch.accentColor}">
+                  <strong>${this.escapeHtml(c.label)}</strong>
+                  <span>${this.escapeHtml(c.hint)}</span>
+                </button>
+              `
+              )
+              .join('');
+
+        this.overlayEl.innerHTML = `
+          <div class="modal-card story-theater-modal" style="border-color:${ch.accentColor}">
+            <div class="shop-header">
+              <span style="color:${ch.accentColor}">🎭 ${this.escapeHtml(ch.title)}</span>
+              <span class="coins-pill">${this.escapeHtml(ch.speakerName)}</span>
+            </div>
+            <div class="story-portraits-row">
+              <div class="story-actor-box">
+                <img class="story-portrait-img" src="${heroUrl}" alt="${this.escapeHtml(this.engine.player.name)}" />
+                <span>${this.escapeHtml(this.engine.player.name)}</span>
+              </div>
+              <div class="story-vs-crest" style="color:${ch.accentColor}">✦</div>
+              <div class="story-actor-box">
+                <img class="story-portrait-img" src="${speakerUrl}" alt="${this.escapeHtml(ch.speakerName)}" />
+                <span style="color:${ch.accentColor}">${this.escapeHtml(ch.speakerName)}</span>
+              </div>
+            </div>
+            <div class="story-dialogue-box">${linesHtml}</div>
+            <div class="${selected ? 'modal-actions' : 'story-choices-grid'}">
+              ${actionsHtml}
+              ${!selected ? '' : `<button id="btn-story-cancel" class="btn-secondary">暂缓 [Esc]</button>`}
+            </div>
+            ${!selected ? `<div class="modal-actions"><button id="btn-story-cancel" class="btn-secondary">离开 [Esc]</button></div>` : ''}
+          </div>
+        `;
+
+        this.overlayEl.querySelectorAll('[data-story-choice]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.engine.chooseStoryBranch((btn as HTMLElement).dataset.storyChoice!);
+          });
+        });
+        this.overlayEl.querySelector('#btn-story-proceed')?.addEventListener('click', () => {
+          this.engine.proceedStoryScene();
+        });
+        this.overlayEl.querySelector('#btn-story-cancel')?.addEventListener('click', () => {
+          this.engine.closeModalToExplore();
+        });
+        return;
+      }
     }
 
     if (mode === 'dialogue' && this.engine.dialogue) {

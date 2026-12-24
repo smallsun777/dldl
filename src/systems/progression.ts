@@ -1,6 +1,8 @@
 import { getPartyPassiveTotals } from '../data/companions';
 import { getEquippedAffixBonuses, getGearEffectiveStats } from '../data/equipment';
 import { getMartialSoulById, getSoulEvolutionDef } from '../data/martialSouls';
+import { getActiveMountDef } from '../data/mounts';
+import { getFactionById } from '../data/storylines';
 import { getSoulBoneById, SOUL_BONES } from '../data/soulBones';
 import { rollSoulExclusiveRingSkill } from '../data/soulExclusiveSkills';
 import { getSoulSkillById } from '../data/soulSkills';
@@ -242,6 +244,17 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
   const gear = getEquippedGearTotals(player);
   const affix = getEquippedAffixBonuses(player);
   const party = getPartyPassiveTotals(player);
+  const mount = getActiveMountDef(player);
+  const faction = getFactionById(player.faction);
+  const mHp = mount?.bonusHp ?? 0;
+  const mAtk = mount?.bonusAtk ?? 0;
+  const mDef = mount?.bonusDef ?? 0;
+  const mSpd = mount?.bonusSpd ?? 0;
+  const mCrit = mount?.bonusCrit ?? 0;
+  const fHpPct = faction?.passiveBonus.hpPct ?? 0;
+  const fAtkPct = faction?.passiveBonus.atkPct ?? 0;
+  const fDefPct = faction?.passiveBonus.defPct ?? 0;
+  const fCrit = faction?.passiveBonus.crit ?? 0;
   const alloc = player.allocStats ?? { str: 0, vit: 0, agi: 0, spi: 0 };
   const permHp = player.permBonusHp ?? 0;
   const permAtk = player.permBonusAtk ?? 0;
@@ -299,8 +312,9 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
       permHp +
       bones.hp +
       gear.hp +
+      mHp +
       allocHp) *
-      (1 + party.hpPct + (affix.setVenom2 ? 0.12 : 0))
+      (1 + party.hpPct + fHpPct + (affix.setVenom2 ? 0.12 : 0))
   );
   player.maxMp = Math.round(
     (soul.baseStats.mp + lvSteps * soul.growthPerLevel.mp) * twinMult +
@@ -317,8 +331,9 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
       permAtk +
       bones.atk +
       gear.atk +
+      mAtk +
       allocAtk) *
-      (1 + party.atkPct + (affix.setBreaker2 ? 0.1 : 0))
+      (1 + party.atkPct + fAtkPct + (affix.setBreaker2 ? 0.1 : 0))
   );
   player.baseDef = Math.round(
     ((soul.baseStats.def + lvSteps * soul.growthPerLevel.def) * twinMult +
@@ -326,14 +341,16 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
       ringYearBonus * 0.26 +
       bones.def +
       gear.def +
+      mDef +
       allocDef) *
-      (1 + party.defPct)
+      (1 + party.defPct + fDefPct)
   );
   player.baseSpd = Math.round(
     (soul.baseStats.spd + lvSteps * soul.growthPerLevel.spd) * twinMult +
       rankBonusSpd +
       bones.spd +
       gear.spd +
+      mSpd +
       allocSpd +
       (affix.setSwift2 ? 18 : 0)
   );
@@ -346,6 +363,8 @@ export function recalcStats(player: PlayerState, fullRestore = false): void {
       allocCrit +
       party.crit +
       affix.crit +
+      mCrit +
+      fCrit +
       (player.soulEvolved ? 0.04 : 0)
   );
   if (player.soulEvolved) {

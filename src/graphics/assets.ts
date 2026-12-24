@@ -272,6 +272,10 @@ export function getNpcSpriteImage(spriteId: string): HTMLImageElement | null {
   return getReadyImage(url);
 }
 
+export function getBeastSpriteUrl(spriteId: string): string | null {
+  return BEAST_IMAGE_MAP[spriteId] ?? null;
+}
+
 export function getBeastSpriteImage(spriteId: string): HTMLImageElement | null {
   const url = BEAST_IMAGE_MAP[spriteId];
   if (!url) return null;

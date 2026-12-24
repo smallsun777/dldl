@@ -138,6 +138,12 @@ export function createInitialPlayer(
     activeAnomaly: null,
     anomalyCounter: 0,
     anomaliesCleared: 0,
+    ownedMounts: [],
+    activeMountId: null,
+    ridingMount: false,
+    faction: null,
+    completedStoryChapters: [],
+    storyChoices: {},
   };
 }
 
@@ -301,6 +307,19 @@ export function normalizeLoadedPlayer(parsed: PlayerState): PlayerState {
     anomalyCounter: typeof parsed.anomalyCounter === 'number' ? parsed.anomalyCounter : 0,
     anomaliesCleared:
       typeof parsed.anomaliesCleared === 'number' ? parsed.anomaliesCleared : 0,
+    ownedMounts: Array.isArray(parsed.ownedMounts) ? [...parsed.ownedMounts] : [],
+    activeMountId: typeof parsed.activeMountId === 'string' ? parsed.activeMountId : null,
+    ridingMount: Boolean(parsed.ridingMount && parsed.activeMountId),
+    faction:
+      parsed.faction === 'shrek' ||
+      parsed.faction === 'spirit_hall' ||
+      parsed.faction === 'haotian'
+        ? parsed.faction
+        : null,
+    completedStoryChapters: Array.isArray(parsed.completedStoryChapters)
+      ? [...parsed.completedStoryChapters]
+      : [],
+    storyChoices: parsed.storyChoices ? { ...parsed.storyChoices } : {},
   };
   syncUnlockedCompanions(merged);
   syncUnlockedDomains(merged);

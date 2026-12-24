@@ -18,7 +18,8 @@ export function findPath(
   goalX: number,
   goalY: number,
   blockedKeys: Set<string>,
-  goalIsInteractable = false
+  goalIsInteractable = false,
+  allowWater = false
 ): GridPoint[] {
   if (goalX < 0 || goalY < 0 || goalX >= map.width || goalY >= map.height) {
     return [];
@@ -26,7 +27,7 @@ export function findPath(
   if (startX === goalX && startY === goalY) return [];
 
   const targetPassable =
-    isTileWalkable(map.tiles[goalY][goalX]) &&
+    isTileWalkable(map.tiles[goalY][goalX], allowWater) &&
     !blockedKeys.has(`${goalX},${goalY}`);
 
   let goals: GridPoint[] = [];
@@ -48,7 +49,7 @@ export function findPath(
         ny >= 0 &&
         nx < map.width &&
         ny < map.height &&
-        isTileWalkable(map.tiles[ny][nx]) &&
+        isTileWalkable(map.tiles[ny][nx], allowWater) &&
         !blockedKeys.has(`${nx},${ny}`)
       ) {
         goals.push({ x: nx, y: ny });
@@ -89,7 +90,7 @@ export function findPath(
       if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
       const key = `${nx},${ny}`;
       if (cameFrom.has(key)) continue;
-      if (!isTileWalkable(map.tiles[ny][nx])) continue;
+      if (!isTileWalkable(map.tiles[ny][nx], allowWater)) continue;
       if (blockedKeys.has(key)) continue;
       cameFrom.set(key, cur);
       queue.push({ x: nx, y: ny });

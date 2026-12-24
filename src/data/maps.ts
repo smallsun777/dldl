@@ -683,7 +683,8 @@ export const MAPS: Record<MapId, GameMapDef> = {
   sea_god_island: buildSeaGodIslandMap(),
 };
 
-export function isTileWalkable(tile: TileType): boolean {
+export function isTileWalkable(tile: TileType, allowWater = false): boolean {
+  if (allowWater && tile === 'water') return true;
   return (
     tile === 'grass' ||
     tile === 'flower' ||

@@ -253,7 +253,30 @@ export type GameMode =
   | 'saves'
   | 'encounter'
   | 'rogue_pick'
-  | 'rogue_room';
+  | 'rogue_room'
+  | 'story_scene';
+
+export type FactionId = 'shrek' | 'spirit_hall' | 'haotian';
+
+export interface MountDef {
+  id: string;
+  name: string;
+  title: string;
+  rarity: Rarity;
+  spriteId: string;
+  accentColor: string;
+  moveSpeedBonus: number;
+  crossWater?: boolean;
+  flying?: boolean;
+  price: number;
+  unlockDesc: string;
+  bonusHp: number;
+  bonusAtk: number;
+  bonusDef: number;
+  bonusSpd: number;
+  bonusCrit: number;
+  description: string;
+}
 
 export type GodhoodPath = 'sea_god' | 'asura_god';
 
@@ -568,6 +591,12 @@ export interface PlayerState {
   activeAnomaly?: ActiveWorldAnomaly | null;
   anomalyCounter?: number;
   anomaliesCleared?: number;
+  ownedMounts?: string[];
+  activeMountId?: string | null;
+  ridingMount?: boolean;
+  faction?: FactionId | null;
+  completedStoryChapters?: string[];
+  storyChoices?: Record<string, string>;
 }
 
 export interface HiddenWeaponDef {

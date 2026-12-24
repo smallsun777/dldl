@@ -50,7 +50,19 @@ import {
 import { getItemById } from '../data/items';
 import { isTileWalkable, MAPS } from '../data/maps';
 import { getMartialSoulById } from '../data/martialSouls';
+import {
+  buyOrUnlockMount,
+  getActiveMountDef,
+  getMountById,
+  syncUnlockedMounts,
+} from '../data/mounts';
 import { createOwnedPet, gainActivePetExp, rebirthOwnedPet } from '../data/pets';
+import {
+  getFactionById,
+  getStoryChapterById,
+  isStoryChapterUnlocked,
+  StoryRewardDef,
+} from '../data/storylines';
 import { getCurrentQuest } from '../systems/quest';
 import { ARENA_TIERS, getSoulBeastById } from '../data/soulBeasts';
 import { getTournamentMatchById } from '../data/tournament';
@@ -169,6 +181,7 @@ import {
   AvatarId,
   BattleBeastInstance,
   Direction,
+  FactionId,
   GameMapDef,
   GameMode,
   GearSetId,
@@ -225,6 +238,11 @@ export class GameEngine {
   public pendingDrop: PendingRingDrop | null = null;
   public dialogue: DialoguePayload | null = null;
   public activeEncounter: OverworldEncounterDef | null = null;
+  public activeStoryScene: {
+    chapterId: string;
+    stage: 'opening' | 'response';
+    selectedChoiceId?: string;
+  } | null = null;
   public bannerText = '';
   public bannerTimer = 0;
   private stepsSinceEncounter = 0;
@@ -571,10 +589,12 @@ export class GameEngine {
       this.mode === 'party' ||
       this.mode === 'encounter' ||
       this.mode === 'rogue_pick' ||
-      this.mode === 'rogue_room'
+      this.mode === 'rogue_room' ||
+      this.mode === 'story_scene'
     ) {
       this.dialogue = null;
       this.activeEncounter = null;
+      this.activeStoryScene = null;
       this.mode = 'explore';
       this.onUiUpdate();
     }
@@ -1342,6 +1362,216 @@ export class GameEngine {
     if (idx >= 0) list.splice(idx, 1);
     else list.push(pactId);
     sfx.playUiClick();
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public canPlayerCrossWater(): boolean {
+    if (!this.player.ridingMount) return false;
+    return Boolean(getActiveMountDef(this.player)?.crossWater);
+  }
+
+  public toggleRideMount(): void {
+    syncUnlockedMounts(this.player);
+    const active = getActiveMountDef(this.player);
+    if (!active) {
+      const firstId = this.player.ownedMounts?.[0];
+      if (!firstId) {
+        sfx.playFail();
+        this.showBanner('尚未拥有坐骑！可在【魂灵 → 坐骑】驯服或击败兽王解锁。');
+        this.onUiUpdate();
+        return;
+      }
+      this.player.activeMountId = firstId;
+    }
+    const mount = getActiveMountDef(this.player)!;
+    if (this.player.ridingMount) {
+      const map = MAPS[this.player.mapId];
+      const curTile = map.tiles[this.player.tileY]?.[this.player.tileX];
+      if (curTile === 'water') {
+        sfx.playFail();
+        this.showBanner('水面无法下马！请先上岸再收起坐骑。');
+        this.onUiUpdate();
+        return;
+      }
+      this.player.ridingMount = false;
+      sfx.playUiClick();
+      this.showBanner(`已收起坐骑【${mount.name}】。`);
+    } else {
+      this.player.ridingMount = true;
+      sfx.playRingAbsorb();
+      this.showBanner(
+        `🐎 已骑乘【${mount.name}】！（移速 +${Math.round(mount.moveSpeedBonus * 100)}%${mount.crossWater ? ' · 可踏水' : ''}${mount.flying ? ' · 凌空' : ''}）`
+      );
+    }
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public equipMountAction(mountId: string): void {
+    const def = getMountById(mountId);
+    if (!def || !this.player.ownedMounts?.includes(mountId)) return;
+    this.player.activeMountId = mountId;
+    this.player.ridingMount = true;
+    recalcStats(this.player, false);
+    sfx.playRingAbsorb();
+    this.showBanner(`🐎 已切换并骑乘【${def.name}】！（移速 +${Math.round(def.moveSpeedBonus * 100)}%）`);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public buyMountAction(mountId: string): void {
+    const res = buyOrUnlockMount(this.player, mountId);
+    if (!res.ok) {
+      sfx.playFail();
+      this.showBanner(res.message);
+      this.onUiUpdate();
+      return;
+    }
+    this.player.ridingMount = true;
+    recalcStats(this.player, false);
+    sfx.playLevelUp();
+    this.showBanner(res.message);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public pledgeFactionAction(factionId: FactionId): void {
+    const def = getFactionById(factionId);
+    if (!def) return;
+    this.player.faction = factionId;
+    recalcStats(this.player, false);
+    sfx.playRingAbsorb();
+    this.showBanner(`🎭 已加入/切换阵营【${def.name}】（被动：${def.bonusDesc}）！`);
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  public openStoryChapter(chapterId: string): void {
+    const ch = getStoryChapterById(chapterId);
+    if (!ch) return;
+    if (!isStoryChapterUnlocked(this.player, ch)) {
+      sfx.playFail();
+      this.showBanner(`需达到 Lv.${ch.minLevel} 并完成前置章节后再演绎【${ch.title}】！`);
+      this.onUiUpdate();
+      return;
+    }
+    this.dialogue = null;
+    this.activeStoryScene = { chapterId, stage: 'opening' };
+    this.mode = 'story_scene';
+    sfx.playAwaken();
+    this.onUiUpdate();
+  }
+
+  public chooseStoryBranch(choiceId: string): void {
+    if (!this.activeStoryScene) return;
+    const ch = getStoryChapterById(this.activeStoryScene.chapterId);
+    if (!ch) return;
+    const choice = ch.choices.find((c) => c.id === choiceId);
+    if (!choice) return;
+    this.player.storyChoices = this.player.storyChoices ?? {};
+    this.player.storyChoices[ch.id] = choice.id;
+    this.activeStoryScene = {
+      chapterId: ch.id,
+      stage: 'response',
+      selectedChoiceId: choice.id,
+    };
+    sfx.playUiClick();
+    saveGame(this.player);
+    this.onUiUpdate();
+  }
+
+  private applyStoryReward(reward: StoryRewardDef, chapterId: string, firstClear: boolean): string {
+    const mult = firstClear ? 1 : 0.35;
+    const coins = Math.round(reward.coins * mult);
+    const exp = Math.round(reward.exp * mult);
+    this.player.coins += coins;
+    gainExp(this.player, exp);
+    const notes = [`魂币+${coins}`, `经验+${exp}`];
+    if (firstClear) {
+      this.player.completedStoryChapters = this.player.completedStoryChapters ?? [];
+      if (!this.player.completedStoryChapters.includes(chapterId)) {
+        this.player.completedStoryChapters.push(chapterId);
+      }
+      if (reward.essence) {
+        this.player.craftEssence = (this.player.craftEssence ?? 0) + reward.essence;
+        notes.push(`精粹+${reward.essence}`);
+      }
+      if (reward.crystal) {
+        this.player.items['ring_crystal'] = (this.player.items['ring_crystal'] ?? 0) + reward.crystal;
+        notes.push(`神赐灵晶×${reward.crystal}`);
+      }
+      if (reward.permHp) {
+        this.player.permBonusHp += reward.permHp;
+        notes.push(`永久HP+${reward.permHp}`);
+      }
+      if (reward.permAtk) {
+        this.player.permBonusAtk += reward.permAtk;
+        notes.push(`永久攻+${reward.permAtk}`);
+      }
+      if (reward.permMental) {
+        this.player.permBonusMental = (this.player.permBonusMental ?? 0) + reward.permMental;
+        notes.push(`永久精神+${reward.permMental}`);
+      }
+      if (reward.mountId) {
+        this.player.ownedMounts = this.player.ownedMounts ?? [];
+        if (!this.player.ownedMounts.includes(reward.mountId)) {
+          this.player.ownedMounts.push(reward.mountId);
+          this.player.activeMountId = reward.mountId;
+          const m = getMountById(reward.mountId);
+          notes.push(`🐉解锁坐骑【${m?.name ?? reward.mountId}】`);
+        }
+      }
+    }
+    const newMounts = syncUnlockedMounts(this.player);
+    if (newMounts.length > 0) notes.push(`🐎解锁坐骑【${newMounts.join('、')}】`);
+    recalcStats(this.player, firstClear);
+    return notes.join(' · ');
+  }
+
+  public proceedStoryScene(): void {
+    const sc = this.activeStoryScene;
+    if (!sc || !sc.selectedChoiceId) return;
+    const ch = getStoryChapterById(sc.chapterId);
+    const choice = ch?.choices.find((c) => c.id === sc.selectedChoiceId);
+    if (!ch || !choice) return;
+    this.activeStoryScene = null;
+    if (choice.battle) {
+      this.clearBattleFinishTimer();
+      const bt = choice.battle;
+      const lead = createBattleBeast(bt.enemyId, bt.level, bt.years, false);
+      if (bt.hpMult) {
+        lead.maxHp = Math.round(lead.maxHp * bt.hpMult);
+        lead.hp = lead.maxHp;
+      }
+      if (bt.atkMult) lead.atk = Math.round(lead.atk * bt.atkMult);
+      const battle = createBattleState(
+        `story_${ch.id}`,
+        bt.enemyId,
+        bt.level,
+        bt.years,
+        undefined,
+        this.player,
+        this.player.partyEnabled,
+        undefined,
+        false,
+        []
+      );
+      battle.beast = lead;
+      battle.enemies[0] = lead;
+      battle.storyChapterId = ch.id;
+      battle.storyChoiceId = choice.id;
+      battle.logs.push(`🎭【剧情战·${ch.title}】${bt.label} 现身！`);
+      this.battle = battle;
+      sfx.playEncounter();
+      this.beginBattleLoop(battle);
+      return;
+    }
+    const first = !this.player.completedStoryChapters?.includes(ch.id);
+    const rText = this.applyStoryReward(choice.reward, ch.id, first);
+    sfx.playFusionBurst();
+    this.mode = 'quests';
+    this.showBanner(`🎭 ${first ? '完成' : '重温'}【${ch.title}】！${rText}`);
     saveGame(this.player);
     this.onUiUpdate();
   }
@@ -2262,7 +2492,8 @@ export class GameEngine {
       tx,
       ty,
       blocked,
-      interactOnArrival
+      interactOnArrival,
+      this.canPlayerCrossWater()
     );
     if (path.length === 0) {
       if (
@@ -2414,10 +2645,13 @@ export class GameEngine {
       this.moveCooldown = Math.max(0, this.moveCooldown - dt);
     }
 
+    const ridingMount = this.player.ridingMount ? getActiveMountDef(this.player) : undefined;
+    const speedFactor = ridingMount ? 1 + ridingMount.moveSpeedBonus : 1;
+
     const dir = this.getInputDirection();
     if (dir && this.moveCooldown === 0) {
       this.tryMovePlayer(dir);
-      this.moveCooldown = 0.13;
+      this.moveCooldown = 0.13 / speedFactor;
     } else if (!dir && this.autoPath.length > 0 && this.moveCooldown === 0) {
       const next = this.autoPath.shift()!;
       const dx = next.x - this.player.tileX;
@@ -2425,7 +2659,7 @@ export class GameEngine {
       const stepDir: Direction =
         dx > 0 ? 'right' : dx < 0 ? 'left' : dy > 0 ? 'down' : 'up';
       this.tryMovePlayer(stepDir);
-      this.moveCooldown = 0.115;
+      this.moveCooldown = 0.115 / speedFactor;
 
       if (this.autoPath.length === 0 && this.pendingArrivalInteract && this.mode === 'explore') {
         const target = this.pendingArrivalInteract;
@@ -2524,7 +2758,7 @@ export class GameEngine {
     }
 
     const tile = map.tiles[ny][nx];
-    if (!isTileWalkable(tile)) {
+    if (!isTileWalkable(tile, this.canPlayerCrossWater())) {
       this.autoPath = [];
       return;
     }
@@ -3783,6 +4017,10 @@ export class GameEngine {
 
   private tickPostBattleSystems(): string {
     const notes: string[] = [];
+    const newMounts = syncUnlockedMounts(this.player);
+    if (newMounts.length > 0) {
+      notes.push(`🐎 解锁新坐骑【${newMounts.join('、')}】！`);
+    }
     const doneCount = advanceDispatches(this.player, 1);
     if (doneCount > 0) {
       notes.push(`🏛 ${doneCount} 项宗门派遣已完成，请前往【魂灵 → 派遣】领奖！`);
@@ -3801,6 +4039,26 @@ export class GameEngine {
     const b = this.battle;
     if (!b) return;
     const postNote = this.tickPostBattleSystems();
+
+    // Branching Faction / Character Story Chapter Victory handling
+    if (b.storyChapterId) {
+      const ch = getStoryChapterById(b.storyChapterId);
+      const choice = ch?.choices.find((c) => c.id === b.storyChoiceId);
+      this.battle = null;
+      if (ch && choice) {
+        const first = !this.player.completedStoryChapters?.includes(ch.id);
+        const rText = this.applyStoryReward(choice.reward, ch.id, first);
+        sfx.playFusionBurst();
+        this.mode = 'quests';
+        this.showBanner(`🎭 ${first ? '【剧情通关】' : '【剧情重温】'}${ch.title}！${rText}${postNote}`);
+      } else {
+        recalcStats(this.player, true);
+        this.mode = 'quests';
+      }
+      saveGame(this.player);
+      this.onUiUpdate();
+      return;
+    }
 
     // Dynamic World Anomaly Victory handling
     if (b.anomalyId) {
@@ -4935,12 +5193,53 @@ export class GameEngine {
     ctx.fill();
 
     const heroImg = getHeroSpriteImage(this.player.avatarId);
+    const activeMount = this.player.ridingMount ? getActiveMountDef(this.player) : undefined;
+    const mountImg = activeMount ? getBeastSpriteImage(activeMount.spriteId) : null;
+    const curTile = map.tiles[this.player.tileY]?.[this.player.tileX];
     let playerTopY = py - 15;
+    if (activeMount) {
+      const gallopBob = isMoving
+        ? Math.sin(this.animTime * 20) * (activeMount.flying ? 4.5 : 3.2)
+        : Math.sin(this.animTime * (activeMount.flying ? 4.5 : 2.8)) * (activeMount.flying ? 3.5 : 1.2);
+      ctx.save();
+      if (curTile === 'water') {
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.72)';
+        ctx.lineWidth = 2;
+        const ripR = 20 + Math.sin(this.animTime * 6) * 4;
+        ctx.beginPath();
+        ctx.ellipse(px + TILE_SIZE / 2, py + TILE_SIZE - 2, ripR, 7.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      const auraGrad = ctx.createRadialGradient(
+        px + TILE_SIZE / 2,
+        py + TILE_SIZE - 14 + gallopBob,
+        4,
+        px + TILE_SIZE / 2,
+        py + TILE_SIZE - 14 + gallopBob,
+        34
+      );
+      auraGrad.addColorStop(0, `${activeMount.accentColor}44`);
+      auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = auraGrad;
+      ctx.beginPath();
+      ctx.arc(px + TILE_SIZE / 2, py + TILE_SIZE - 14 + gallopBob, 34, 0, Math.PI * 2);
+      ctx.fill();
+      if (mountImg) {
+        const mBox = this.fitImageBox(mountImg, 64, 52);
+        ctx.translate(px + TILE_SIZE / 2, py + TILE_SIZE - mBox.dh + 6 + gallopBob);
+        if (this.player.facing === 'left') ctx.scale(-1, 1);
+        ctx.drawImage(mountImg, -mBox.dw / 2, 0, mBox.dw, mBox.dh);
+      }
+      ctx.restore();
+    }
     if (heroImg) {
-      const { dw, dh } = this.fitImageBox(heroImg, 54, 62);
+      const { dw, dh } = this.fitImageBox(heroImg, activeMount ? 46 : 54, activeMount ? 52 : 62);
       const drawX = px + TILE_SIZE / 2;
-      const drawY = py + TILE_SIZE - dh - 2;
-      const walkBob = isMoving ? Math.sin(this.animTime * 16) * 2.2 : Math.sin(this.animTime * 2.5) * 0.8;
+      const mountLift = activeMount ? (activeMount.flying ? 26 : 18) : 0;
+      const drawY = py + TILE_SIZE - dh - 2 - mountLift;
+      const walkBob = isMoving
+        ? Math.sin(this.animTime * (activeMount ? 20 : 16)) * 2.2
+        : Math.sin(this.animTime * 2.5) * 0.8;
       ctx.save();
       ctx.translate(drawX, drawY + walkBob);
       if (this.player.facing === 'left') ctx.scale(-1, 1);
@@ -4954,7 +5253,7 @@ export class GameEngine {
         this.stepFrame,
         this.player.avatarId
       );
-      ctx.drawImage(playerSprite, px, py - 15, 40, 54);
+      ctx.drawImage(playerSprite, px, py - 15 - (activeMount ? 18 : 0), 40, 54);
     }
 
     const playerTitle = this.player.awakened
@@ -4964,7 +5263,7 @@ export class GameEngine {
       ctx,
       px + TILE_SIZE / 2,
       playerTopY - 2,
-      `[${playerTitle}] ${this.player.name}`,
+      `${activeMount ? '🐎' : ''}[${playerTitle}] ${this.player.name}`,
       '#fef08a',
       'rgba(243, 210, 122, 0.85)'
     );

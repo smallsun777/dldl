@@ -162,6 +162,8 @@ export interface BattleState {
   rogueExtraTurnRounds?: number[];
   rogueFeatherRevived?: boolean;
   anomalyId?: string;
+  storyChapterId?: string;
+  storyChoiceId?: string;
   playerRevived?: boolean;
   encounterBonus?: { id: string; coins: number; itemId?: string; itemCount?: number };
   turnQueue: TurnOrderEntry[];

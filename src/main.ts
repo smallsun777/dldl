@@ -54,6 +54,8 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter') {
     engine.handleActionKey();
+  } else if (e.code === 'KeyM' && engine.mode === 'explore') {
+    engine.toggleRideMount();
   } else if (e.code === 'Escape') {
     engine.closeModalToExplore();
   }
